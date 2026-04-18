@@ -79,9 +79,15 @@ ollama = [
     "llama-index-embeddings-ollama>=0.4",
 ]
 
+# Gradio web UI panel
+ui = [
+    "gradio>=4.0",
+    "httpx>=0.27",
+]
+
 # All features
 all = [
-    "nexus-ai[chroma,reranker,local-embed,ollama]",
+    "nexus-ai[chroma,reranker,local-embed,ollama,ui]",
 ]
 
 # Development

@@ -222,18 +222,21 @@ api:
 ## CLI 命令
 
 ```bash
-nexus index   <root>         # 构建/更新索引（增量，自动跳过未变更文件）
+nexus index   <root>            # 构建/更新索引（增量，自动跳过未变更文件）
 nexus index   <root> --rebuild  # 强制全量重建
 
-nexus query   [query]        # 单次查询或交互式 REPL
-nexus query   -k 10          # 返回 10 条结果
+nexus query   [query]           # 单次查询或交互式 REPL
+nexus query   -k 10             # 返回 10 条结果
 
-nexus serve                  # 启动 REST API（http://localhost:8000）
-nexus mcp                    # 启动 MCP 服务端（stdio）
+nexus serve                     # 启动 REST API（http://localhost:8000）
+nexus mcp                       # 启动 MCP 服务端（stdio）
 nexus mcp     --transport http --port 3000
 
-nexus status                 # 查看索引统计
-nexus init    <root>         # 生成 Agent 配置文件（.claude/ .continue/ .cursor/）
+nexus status                    # 查看索引统计
+nexus init    <root>            # 生成 Agent 配置文件（.claude/ .continue/ .cursor/）
+
+nexus ui                        # 启动 Gradio 管理面板（http://localhost:7860）
+nexus ui      --port 8080       # 自定义端口
 ```
 
 ---

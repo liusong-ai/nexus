@@ -193,6 +193,28 @@ def mcp(transport: str | None, port: int | None, config: str | None) -> None:
         srv.run(transport="stdio")
 
 
+# ── nexus ui ──────────────────────────────────────────────────────────────────
+
+@main.command("ui")
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", type=int, default=7860, show_default=True)
+@click.option("--share", is_flag=True, help="Create a public Gradio share link")
+@click.option("--config", "-c", default=None)
+def ui(host: str, port: int, share: bool, config: str | None) -> None:
+    """Launch the Gradio management panel."""
+    try:
+        from nexus.ui.app import launch
+    except ImportError:
+        console.print(
+            "[red]Gradio is not installed.[/red]  "
+            "Run: [bold]pip install 'nexus-ai\\[ui]'[/bold]"
+        )
+        raise SystemExit(1)
+    cfg = _load_config(config)
+    console.print(f"[bold]Nexus UI[/bold] → http://{host}:{port}")
+    launch(cfg, server_name=host, server_port=port, share=share)
+
+
 # ── nexus init ────────────────────────────────────────────────────────────────
 
 @main.command("init")
@@ -210,3 +232,7 @@ def init_project(root: str, config: str | None) -> None:
     generated = generate_configs(root_path, cfg)
     for path in generated:
         console.print(f"[green]Created[/green] {path}")
+
+
+if __name__ == "__main__":
+    main()

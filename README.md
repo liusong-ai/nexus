@@ -235,6 +235,9 @@ nexus mcp     --transport http --port 3000
 
 nexus status                    # Show index statistics
 nexus init    <root>            # Generate agent configs (.claude/ .continue/ .cursor/)
+
+nexus ui                        # Launch Gradio management panel (http://localhost:7860)
+nexus ui      --port 8080       # Custom port
 ```
 
 ---
