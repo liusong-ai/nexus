@@ -306,6 +306,28 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
                 s_mcp_start.click(mcp_start, [s_mcp_t, s_mcp_port],   s_mcp_status)
                 s_mcp_stop.click(mcp_stop,   outputs=s_mcp_status)
 
+                gr.Markdown("### 生成 Agent 配置文件")
+                gr.Markdown("生成 `.claude/mcp.json`、`.continue/config.json`、`.cursor/mcp.json`")
+                with gr.Row():
+                    init_root = gr.Textbox(
+                        label="项目路径", placeholder="/path/to/your/project", scale=3,
+                    )
+                    init_btn = gr.Button("⚙️ nexus init", variant="primary", scale=1)
+                init_out = gr.Textbox(label="输出", interactive=False, lines=3)
+
+                def do_init(root):
+                    if not root.strip():
+                        return "❌ 请填写项目路径"
+                    r = subprocess.run(
+                        [sys.executable, "-m", "nexus.cli", "init", root.strip()],
+                        capture_output=True, text=True,
+                    )
+                    out = _strip(r.stdout).strip()
+                    err = r.stderr.strip()
+                    return out + (f"\n{err}" if err else "") or "✅ 完成"
+
+                init_btn.click(do_init, init_root, init_out)
+
             # ── 状态 ──────────────────────────────────────────────────────────
             with gr.Tab("📊 状态"):
                 st_project = gr.Textbox(label="项目名称", value="default")
