@@ -261,7 +261,7 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     env["ANTHROPIC_API_KEY"]  = "sk-ant-nexus-local-key"
 
     try:
-        sp.run(["claude"], env=env)
+        sp.run(["claude", "--bare"], env=env)
     except FileNotFoundError:
         console.print(
             "[red]Claude Code CLI not found.[/red]  "
