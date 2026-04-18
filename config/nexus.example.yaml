@@ -1,0 +1,129 @@
+# Nexus Configuration
+# Copy this file to nexus.yaml and edit for your environment.
+
+# ─── Backend ────────────────────────────────────────────────────────────────
+# The LLM and embedding backend. All backends use OpenAI-compatible API.
+# type options: lmstudio | mlx | ollama | openai_compat
+backend:
+  type: lmstudio
+  base_url: "http://localhost:1234/v1"
+  api_key: "lm-studio"               # LM Studio requires any non-empty string
+  llm_model: "qwen2.5-coder-7b-instruct"
+  embed_model: "nomic-embed-text-v1.5"
+  embed_dim: 768                     # must match the embedding model's output size
+  request_timeout: 120               # seconds
+  embed_batch_size: 32               # texts per embedding API call (1 for Ollama)
+  max_retries: 3
+
+  # Optional: separate backend for embeddings (e.g., mlx for LLM, LM Studio for embed)
+  # embed_base_url: "http://localhost:1234/v1"
+  # embed_api_key: "lm-studio"
+
+  # Optional: use local sentence-transformers instead of API for embeddings
+  # embed_provider: local
+  # embed_model: "nomic-ai/nomic-embed-text-v1.5"
+
+# ─── Storage ─────────────────────────────────────────────────────────────────
+# Where Nexus stores vector indexes.
+# type options: chroma | simple
+# chroma: persistent, fast, recommended for projects > 1000 nodes
+# simple: file-based JSON, no extra dependencies, good for small projects
+storage:
+  type: chroma
+  path: "~/.nexus/indexes"           # all project indexes stored here
+
+# ─── Indexing ─────────────────────────────────────────────────────────────────
+index:
+  # Directories to skip during indexing
+  skip_dirs:
+    - node_modules
+    - .git
+    - .venv
+    - venv
+    - __pycache__
+    - dist
+    - build
+    - .next
+    - .nuxt
+    - target
+    - .cargo
+    - vendor
+
+  # File patterns to skip
+  skip_patterns:
+    - "*.test.ts"
+    - "*.test.tsx"
+    - "*.spec.js"
+    - "*.spec.ts"
+    - "*_test.py"
+    - "test_*.py"
+    - "*.min.js"
+    - "*.min.css"
+    - "*.map"
+    - "*.lock"
+    - "*.pyc"
+    - "*.egg-info"
+
+  # File extensions to index (code + docs)
+  include_extensions:
+    - .py
+    - .ts
+    - .tsx
+    - .js
+    - .jsx
+    - .go
+    - .rs
+    - .java
+    - .c
+    - .cpp
+    - .cs
+    - .rb
+    - .php
+    - .swift
+    - .kt
+    - .md
+    - .txt
+    - .rst
+    - .json
+    - .yaml
+    - .yml
+    - .toml
+
+  # Documentation chunking
+  doc_chunk_size: 512
+  doc_chunk_overlap: 64
+
+  # Code symbol settings
+  max_symbol_tokens: 1024    # truncate symbols larger than this
+  min_symbol_lines: 3        # skip trivial one-liners
+  include_file_summary: true # add one summary node per code file
+  include_imports: true      # include import statements in symbol context
+
+# ─── Query / Retrieval ────────────────────────────────────────────────────────
+query:
+  top_k: 5                   # final results returned
+  dense_top_k: 20            # candidates from vector search
+  sparse_top_k: 20           # candidates from BM25 search
+  use_reranker: false        # enable cross-encoder reranking (slower but more accurate)
+  reranker_model: "BAAI/bge-reranker-base"
+  reranker_top_k: 10         # candidates passed to reranker
+
+# ─── MCP Server ────────────────────────────────────────────────────────────────
+mcp:
+  transport: stdio           # stdio | http
+  http_port: 3000            # only used when transport = http
+  prewarm: false             # load index on startup (true) or on first call (false)
+
+# ─── REST API Server ──────────────────────────────────────────────────────────
+api:
+  host: "127.0.0.1"
+  port: 8000
+  cors_origins:
+    - "http://localhost:*"
+  # api_key: ""              # uncomment and set to enable API key auth
+
+# ─── Logging ──────────────────────────────────────────────────────────────────
+logging:
+  level: INFO                # DEBUG | INFO | WARNING | ERROR
+  file: "~/.nexus/nexus.log"
+  max_size_mb: 10
