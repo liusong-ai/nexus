@@ -258,7 +258,7 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
 
     env = os.environ.copy()
     env["ANTHROPIC_BASE_URL"] = base_url
-    env["ANTHROPIC_API_KEY"]  = "nexus-local"
+    env["ANTHROPIC_API_KEY"]  = "sk-ant-nexus-local-key"
 
     try:
         sp.run(["claude"], env=env)
