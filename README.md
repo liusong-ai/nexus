@@ -1,19 +1,17 @@
 # Nexus
 
-**Local AI Infrastructure Platform** — RAG · MCP · Agents · Multi-Backend
+**本地 AI 基础设施平台** — RAG · MCP · Agent 集成 · 多后端
 
-Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides semantic retrieval (RAG), a Model Context Protocol (MCP) server, and a REST API, all designed to be consumed by AI agents and coding assistants without sending any data to the cloud.
+Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供语义检索（RAG）、Model Context Protocol（MCP）服务端和 REST API，专为 AI 编程助手设计，所有数据永远不离开本机。
 
 ---
 
-## What Nexus Is
-
-Nexus is **not** a chatbot or an IDE plugin. It is the **foundation layer** that other tools plug into:
+## 架构概览
 
 ```
 ┌──────────────────────────────────────────────────────────┐
 │            AI Agents & Coding Assistants                 │
-│  Claude Code  │  Codex  │  CONTINUE  │  Cline  │  Roo   │
+│  Claude Code  │  Continue  │  Cursor  │  Cline  │  Roo  │
 └───────────────────────┬──────────────────────────────────┘
                         │  MCP (stdio/HTTP) · REST API
 ┌───────────────────────▼──────────────────────────────────┐
@@ -23,134 +21,346 @@ Nexus is **not** a chatbot or an IDE plugin. It is the **foundation layer** that
                         │  OpenAI-compatible API
 ┌───────────────────────▼──────────────────────────────────┐
 │                Local LLM Backend                         │
-│      LM Studio  │  oMLX / mlx-lm  │  Ollama             │
+│      LM Studio  │  mlx-lm (Apple Silicon)  │  Ollama     │
 └──────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Key Capabilities
+## 核心能力
 
-| Capability | Description |
-|------------|-------------|
-| **Hybrid Search** | Vector + BM25 retrieval, cross-encoder reranking |
-| **Code-Aware Indexing** | Tree-sitter parsing for 20+ languages, symbol-level precision |
-| **MCP Server** | stdio and HTTP transport, rich tool set for agents |
-| **REST API** | OpenAI-compatible context endpoints for Continue and custom agents |
-| **Multi-Backend** | LM Studio, oMLX/mlx-lm, Ollama — switchable via config |
-| **Multi-Project** | Per-project indexes, isolated namespaces |
-| **Incremental Indexing** | File watcher + hash tracking, no full rebuilds |
-| **Fully Offline** | No cloud calls, no telemetry, data never leaves the machine |
-
----
-
-## Supported Agents
-
-| Agent | Protocol | Status |
-|-------|----------|--------|
-| **Claude Code** | MCP (stdio) | Supported |
-| **Cline** | MCP (stdio) | Supported |
-| **Roo Code** | MCP (stdio) | Supported |
-| **CONTINUE** | MCP + HTTP Context Provider | Supported |
-| **Codex CLI** | MCP (stdio) | Supported |
-| **Custom Agents** | REST API | Supported |
+| 能力 | 说明 |
+|------|------|
+| **混合检索** | 向量 + BM25 双路并行，RRF 融合，可选交叉编码器重排 |
+| **代码感知索引** | tree-sitter AST 解析，符号级精度，支持 13 种语言 |
+| **MCP 服务端** | stdio 和 HTTP 双传输，9 个工具覆盖搜索、符号、上下文、管理 |
+| **REST API** | OpenAI 兼容补全端点 + 流式 SSE，Continue 上下文提供者 |
+| **多后端** | LM Studio · mlx-lm · Ollama，配置一行切换 |
+| **多项目** | 每个项目独立索引命名空间 |
+| **增量索引** | SHA-256 hash manifest，只重新索引有变更的文件 |
+| **完全离线** | 无云调用、无遥测，数据不出本机 |
 
 ---
 
-## Supported Backends
+## 支持的 Agent
 
-| Backend | Embedding | LLM | Notes |
-|---------|-----------|-----|-------|
-| **LM Studio** | ✓ | ✓ | OpenAI-compat at `localhost:1234` |
-| **oMLX / mlx-lm** | ✓ | ✓ | OpenAI-compat, Apple Silicon native |
-| **Ollama** | ✓ | ✓ | `localhost:11434`, batch size auto |
-
-All backends use the OpenAI-compatible API — switching is a one-line config change.
+| Agent | 协议 | 状态 |
+|-------|------|------|
+| **Claude Code** | MCP stdio | ✅ 支持 |
+| **Cursor** | MCP stdio | ✅ 支持 |
+| **Cline** | MCP stdio | ✅ 支持 |
+| **Roo Code** | MCP stdio | ✅ 支持 |
+| **Continue** | MCP + HTTP Context Provider | ✅ 支持 |
+| **自定义 Agent** | REST API | ✅ 支持 |
 
 ---
 
-## Quick Start
+## 支持的本地后端
 
-### 1. Install
+| 后端 | Embedding | LLM | 推荐场景 |
+|------|-----------|-----|---------|
+| **LM Studio** | ✅ | ✅ | 通用，GUI 管理模型，Windows/Mac/Linux |
+| **mlx-lm** | ✅（需配合 LM Studio） | ✅ | Apple Silicon，速度最快 |
+| **Ollama** | ✅ | ✅ | 最简单安装，跨平台 |
+
+---
+
+## 快速开始
+
+### 第一步：启动本地 LLM 运行时
+
+选择以下任一方案：
+
+**方案 A — LM Studio（推荐新手）**
+
+1. 下载 [LM Studio](https://lmstudio.ai)
+2. 搜索并下载 `nomic-embed-text-v1.5`（274 MB，embedding）
+3. 可选：下载 `Qwen2.5-Coder-7B-Instruct`（4.7 GB，代码 LLM）
+4. Local Server → Start（默认端口 1234）
+
+**方案 B — mlx-lm + LM Studio（Apple Silicon 最快）**
+
+```bash
+# 终端 1：LLM（mlx-lm，使用 Apple Neural Engine）
+pip install mlx-lm
+mlx_lm.server --model mlx-community/Qwen2.5-Coder-7B-Instruct-4bit --port 8080
+
+# 终端 2：Embedding（LM Studio，加载 nomic-embed-text-v1.5，端口 1234）
+```
+
+**方案 C — Ollama（一行搞定）**
+
+```bash
+brew install ollama
+ollama serve &
+ollama pull nomic-embed-text
+ollama pull qwen2.5-coder:7b
+```
+
+### 第二步：安装 Nexus
 
 ```bash
 git clone https://github.com/yourname/nexus
 cd nexus
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]"
 ```
 
-### 2. Configure backend
+### 第三步：配置
 
 ```bash
 cp config/nexus.example.yaml config/nexus.yaml
-# Edit backend.type to: lmstudio | mlx | ollama
 ```
 
-### 3. Index a project
+按后端填写 `config/nexus.yaml`（见下方[完整配置示例](#完整配置示例)）。
+
+### 第四步：索引项目
 
 ```bash
-nexus index --root /path/to/your/project
+nexus index /path/to/your/project
 ```
 
-### 4. Connect an agent
+### 第五步：连接 Agent
 
 ```bash
-# For Claude Code / Cline / Roo — add MCP server:
-nexus init --root /path/to/your/project
+# Claude Code / Cursor / Cline / Roo — 生成 MCP 配置文件
+nexus init /path/to/your/project
 
-# For CONTINUE — start the API server:
-nexus serve --root /path/to/your/project
+# Continue — 启动 REST API
+nexus serve
 ```
 
-### 5. Query directly (optional)
+### 第六步：查询测试
 
 ```bash
 nexus query "how does authentication work?"
+
+# 或交互式 REPL
+nexus query
 ```
 
 ---
 
-## Project Structure
+## 完整配置示例
+
+### LM Studio
+
+```yaml
+backend:
+  type: lmstudio
+  base_url: "http://localhost:1234/v1"
+  api_key: "lm-studio"
+  llm_model: "qwen2.5-coder-7b-instruct"
+  embed_model: "nomic-embed-text-v1.5"
+  embed_dim: 768
+  embed_batch_size: 32
+  request_timeout: 120
+  max_retries: 3
+```
+
+### mlx-lm + LM Studio Embedding（Apple Silicon 推荐）
+
+```yaml
+backend:
+  type: mlx
+  base_url: "http://localhost:8080/v1"        # mlx-lm
+  api_key: "mlx"
+  llm_model: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"
+  embed_base_url: "http://localhost:1234/v1"  # LM Studio
+  embed_api_key: "lm-studio"
+  embed_model: "nomic-embed-text-v1.5"
+  embed_dim: 768
+  embed_batch_size: 32
+```
+
+### Ollama
+
+```yaml
+backend:
+  type: ollama
+  base_url: "http://localhost:11434"
+  api_key: ""
+  llm_model: "qwen2.5-coder:7b"
+  embed_model: "nomic-embed-text"
+  embed_dim: 768
+  embed_batch_size: 1    # Ollama 不支持 batch，必须为 1
+```
+
+### 存储与检索
+
+```yaml
+storage:
+  type: chroma           # chroma（推荐）| simple（无依赖，小项目）
+  path: "~/.nexus/indexes"
+
+index:
+  skip_dirs: [node_modules, .git, .venv, __pycache__, dist, build]
+  min_symbol_lines: 3
+  max_symbol_tokens: 1024
+  include_file_summary: true
+
+query:
+  top_k: 5
+  dense_top_k: 20
+  sparse_top_k: 20
+  use_reranker: false    # 开启后精度更高但有延迟，需安装 nexus[reranker]
+
+mcp:
+  transport: stdio       # stdio | http
+  http_port: 3000
+
+api:
+  host: "127.0.0.1"
+  port: 8000
+```
+
+---
+
+## CLI 命令
+
+```bash
+nexus index   <root>         # 构建/更新索引（增量，自动跳过未变更文件）
+nexus index   <root> --rebuild  # 强制全量重建
+
+nexus query   [query]        # 单次查询或交互式 REPL
+nexus query   -k 10          # 返回 10 条结果
+
+nexus serve                  # 启动 REST API（http://localhost:8000）
+nexus mcp                    # 启动 MCP 服务端（stdio）
+nexus mcp     --transport http --port 3000
+
+nexus status                 # 查看索引统计
+nexus init    <root>         # 生成 Agent 配置文件（.claude/ .continue/ .cursor/）
+```
+
+---
+
+## MCP 工具列表
+
+| 分类 | 工具 | 说明 |
+|------|------|------|
+| 搜索 | `search` | 混合向量 + BM25 检索 |
+| 搜索 | `search_code` | 按语言/种类过滤的代码搜索 |
+| 符号 | `lookup_symbol` | 按名字精确/模糊查找符号 |
+| 符号 | `get_file_outline` | 返回文件中所有符号大纲 |
+| 符号 | `find_references` | 查找符号的使用位置 |
+| 上下文 | `get_context` | 返回格式化的 prompt 上下文块 |
+| 上下文 | `get_related_context` | 返回与指定文件相关的上下文 |
+| 管理 | `index_status` | 索引统计 |
+| 管理 | `trigger_reindex` | 触发索引构建 |
+| 管理 | `health_check` | 后端健康检查 |
+| 管理 | `list_projects` | 列出所有项目命名空间 |
+
+---
+
+## REST API 端点
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/v1/health` | 后端健康检查 |
+| GET | `/v1/projects` | 列出所有项目 |
+| GET | `/v1/status/{project}` | 索引统计 |
+| POST | `/v1/search` | 混合检索 |
+| POST | `/v1/context` | 格式化上下文（prompt 注入） |
+| POST | `/v1/index` | 触发索引构建 |
+| POST | `/v1/chat/completions` | OpenAI 兼容补全（支持流式 SSE） |
+
+Swagger UI 文档：`http://localhost:8000/docs`
+
+---
+
+## 支持的编程语言
+
+tree-sitter AST 解析，提取函数、方法、类、结构体等符号：
+
+`Python` · `TypeScript` · `TSX` · `JavaScript` · `JSX` · `Go` · `Rust` · `Java` · `C` · `C++` · `C#` · `Ruby` · `Bash`
+
+---
+
+## 故障排查
+
+| 现象 | 解决 |
+|------|------|
+| `Backend healthy: False` | 确认 LM Studio / mlx-lm / Ollama 已启动 |
+| `embed_dim` 不匹配 | 确认 `embed_dim` 与模型实际输出维度一致（nomic=768，bge-m3=1024） |
+| 索引后 `nodes_added: 0` | 检查 `min_symbol_lines`（默认 3），或文件扩展名是否在 `include_extensions` |
+| MCP 工具不出现在 Claude Code | 确认 `.claude/mcp.json` 路径正确，`python` 指向 venv |
+| ChromaDB 报错 | `pip install 'nexus-ai[chroma]'` 或改用 `storage.type: simple` |
+| Ollama 索引极慢 | `embed_batch_size` 必须设为 `1`（Ollama 限制） |
+
+---
+
+## 项目结构
 
 ```
 nexus/
 ├── nexus/
-│   ├── core/              # Config, backend abstraction, storage
-│   ├── rag/               # Indexer, hybrid retriever, reranker, watcher
-│   ├── mcp/               # MCP server and tool definitions
-│   ├── api/               # REST API (FastAPI)
-│   └── agents/            # Agent config generators
-├── scripts/               # CLI entry points
-├── config/                # Configuration templates
-└── docs/                  # Documentation
+│   ├── core/
+│   │   ├── config.py          # NexusConfig 配置树和 YAML 加载器
+│   │   ├── backends/          # LLM + embedding 后端抽象（LMStudio/MLX/Ollama）
+│   │   └── storage/           # 向量存储抽象（Chroma/Simple）
+│   ├── rag/
+│   │   ├── indexer.py         # 索引编排（文件发现、hash 增量、批量 embed）
+│   │   ├── retriever.py       # HybridRetriever（向量 + BM25 + RRF）
+│   │   ├── bm25.py            # BM25Index（rank-bm25，pkl 持久化）
+│   │   ├── reranker.py        # 可选交叉编码器重排
+│   │   ├── watcher.py         # FileWatcher（watchdog + 防抖）
+│   │   └── code/              # tree-sitter 代码解析 pipeline
+│   ├── mcp/
+│   │   ├── server.py          # FastMCP 服务端入口
+│   │   └── tools/             # search / symbols / context / management
+│   ├── api/
+│   │   └── server.py          # FastAPI REST 服务端
+│   ├── agents/
+│   │   └── generator.py       # .claude/ .continue/ .cursor/ 配置生成
+│   ├── runtime.py             # NexusRuntime 单例
+│   └── cli.py                 # Click CLI 入口
+├── tests/unit/                # 46 个单元测试，无需外部服务
+├── config/
+│   └── nexus.example.yaml
+└── docs/
+    ├── getting-started.md
+    ├── backends.md
+    ├── rag.md
+    ├── mcp.md
+    ├── api.md
+    └── agents.md
 ```
 
 ---
 
-## Documentation
+## 开发
 
-- [Getting Started](docs/getting-started.md)
-- [Backend Configuration](docs/backends.md)
-- [RAG Engine](docs/rag.md)
-- [MCP Server](docs/mcp.md)
-- [Agent Integration](docs/agents.md)
-- [REST API Reference](docs/api.md)
-- [Architecture](ARCHITECTURE.md)
+```bash
+# 安装开发依赖
+pip install -e ".[dev]"
 
----
+# 运行单元测试（无需后端）
+pytest tests/unit/ -v
 
-## Design Philosophy
+# 类型检查
+mypy nexus/
 
-1. **Agent-first** — MCP is the primary interface, not an afterthought
-2. **Backend-agnostic** — local model backends are interchangeable
-3. **Code-aware by default** — AST-level understanding, not text chunking
-4. **Hybrid retrieval** — keyword + semantic + reranking, not just cosine similarity
-5. **Always offline** — no external network calls required
+# 代码格式化
+ruff check nexus/ tests/
+```
 
 ---
 
-## Version
+## 文档
 
-`v0.1.0` — Initial architecture release
+- [Getting Started](docs/getting-started.md) — 完整安装和配置向导
+- [Backend Configuration](docs/backends.md) — 后端切换和模型推荐
+- [RAG Engine](docs/rag.md) — 检索调优、重排配置
+- [MCP Server](docs/mcp.md) — 所有工具的参数和返回格式
+- [REST API Reference](docs/api.md) — 端点参考和示例
+- [Agent Integration](docs/agents.md) — 各 Agent 接入详细步骤
+- [Architecture](ARCHITECTURE.md) — 系统架构和设计决策
 
-See [CHANGELOG](CHANGELOG.md) for history.
+---
+
+## 版本
+
+**v0.2.0** — 完整实现：core / RAG / MCP / API / CLI（46 个单元测试）
+
+详见 [CHANGELOG](CHANGELOG.md)。
