@@ -77,7 +77,7 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
     cfg = cfg or NexusConfig.default()
     b = cfg.backend
 
-    with gr.Blocks(title="Nexus 管理面板", theme=gr.themes.Soft()) as demo:
+    with gr.Blocks(title="Nexus 管理面板") as demo:
         gr.Markdown("# ⚡ Nexus — 本地 AI 基础设施管理")
 
         with gr.Tabs():
@@ -178,7 +178,6 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
                     i_stop = gr.Button("⏹ 停止", variant="stop")
                 i_log = gr.Textbox(
                     label="日志", lines=18, interactive=False,
-                    autoscroll=True, show_copy_button=True,
                 )
 
                 _iproc: list[subprocess.Popen | None] = [None]
@@ -226,8 +225,7 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
                     lines=2,
                 )
                 q_btn = gr.Button("🔍 搜索", variant="primary")
-                q_out = gr.Textbox(label="结果", lines=20, interactive=False,
-                                   show_copy_button=True)
+                q_out = gr.Textbox(label="结果", lines=20, interactive=False)
 
                 def do_query(q, project, k):
                     if not q.strip():
@@ -336,4 +334,5 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
 
 def launch(cfg: NexusConfig | None = None, **kwargs) -> None:
     demo = create_ui(cfg)
+    kwargs.setdefault("theme", gr.themes.Soft())
     demo.launch(**kwargs)
