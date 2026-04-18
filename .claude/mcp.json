@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "nexus": {
+      "type": "stdio",
+      "command": "/Users/aistation/AI/workspace/nexus/.venv/bin/python3.14",
+      "args": [
+        "-m",
+        "nexus.mcp.server"
+      ],
+      "env": {}
+    }
+  }
+}

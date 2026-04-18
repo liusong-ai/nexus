@@ -9,6 +9,7 @@ Produces ready-to-use config snippets for:
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from nexus.core.config import NexusConfig
@@ -40,7 +41,7 @@ def _claude_code(root: Path, config: NexusConfig) -> Path:
         server_entry = {
             "nexus": {
                 "type": "stdio",
-                "command": "python",
+                "command": sys.executable,
                 "args": ["-m", "nexus.mcp.server"],
                 "env": {},
             }
@@ -99,7 +100,7 @@ def _cursor_config(root: Path, config: NexusConfig) -> Path:
     else:
         server_entry = {
             "nexus": {
-                "command": "python",
+                "command": sys.executable,
                 "args": ["-m", "nexus.mcp.server"],
             }
         }
