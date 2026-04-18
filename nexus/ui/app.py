@@ -90,9 +90,11 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
                     t_lkey    = gr.Textbox(value=b.api_key, label="API Key", type="password")
 
                 with gr.Row():
+                    _lm_choices = [b.llm_model] if b.llm_model else []
                     t_lmodel  = gr.Dropdown(
-                        choices=[b.llm_model], value=b.llm_model,
+                        choices=_lm_choices, value=b.llm_model or None,
                         label="LLM 模型", allow_custom_value=True, scale=3,
+                        info="可手动输入，或点击「获取模型」从后端拉取",
                     )
                     t_lfetch  = gr.Button("🔄 获取模型", scale=1, min_width=100)
 
@@ -101,9 +103,11 @@ def create_ui(cfg: NexusConfig | None = None) -> gr.Blocks:
                     t_eurl    = gr.Textbox(value=b.embed_base_url or "", label="Embedding 地址（可选）")
                     t_ekey    = gr.Textbox(value=b.embed_api_key or "", label="Embedding Key", type="password")
                 with gr.Row():
+                    _em_choices = [b.embed_model] if b.embed_model else []
                     t_emodel  = gr.Dropdown(
-                        choices=[b.embed_model], value=b.embed_model,
+                        choices=_em_choices, value=b.embed_model or None,
                         label="Embedding 模型", allow_custom_value=True, scale=3,
+                        info="可手动输入，或点击「获取模型」从后端拉取",
                     )
                     t_efetch  = gr.Button("🔄 获取模型", scale=1, min_width=100)
 
