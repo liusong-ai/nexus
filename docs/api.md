@@ -5,57 +5,103 @@ Nexus exposes a FastAPI-based HTTP server for agents and tools that prefer REST 
 ## Start the Server
 
 ```bash
-# Default project
-nexus serve --port 8000
+nexus serve                         # default host/port from nexus.yaml
+nexus serve --host 0.0.0.0 --port 8000
+nexus serve --config /path/to/nexus.yaml
+```
 
-# Specific project
-nexus serve --root /path/to/project --port 8000
+Or directly:
 
-# With streaming enabled (SSE)
-nexus serve --root /path/to/project --port 8000 --stream
+```bash
+python -m nexus.api.server
 ```
 
 Base URL: `http://localhost:8000`
 
 ---
 
+## Authentication
+
+Disabled by default (local use). To enable API key auth:
+
+```yaml
+# config/nexus.yaml
+api:
+  api_key: "your-secret-key"
+```
+
+Include in requests:
+```
+Authorization: Bearer your-secret-key
+```
+
+---
+
 ## Endpoints
 
-### `GET /health`
+### `GET /v1/health`
 
-Health check. Returns server status and backend connectivity.
+Health check. Returns backend reachability status.
 
 **Response:**
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
-  "backend": {
-    "type": "lmstudio",
-    "url": "http://localhost:1234/v1",
-    "reachable": true
-  },
-  "index": {
-    "project": "my-project",
-    "total_nodes": 2259,
-    "is_stale": false
-  }
+  "backend": "lmstudio"
+}
+```
+
+`status` is `"ok"` when the backend responds, `"degraded"` when unreachable.
+
+---
+
+### `GET /v1/projects`
+
+List all available project namespaces.
+
+**Response:**
+```json
+{
+  "projects": ["default", "my-app", "another-project"]
 }
 ```
 
 ---
 
-### `GET /search`
+### `GET /v1/status/{project}`
 
-Hybrid semantic + keyword search. Returns ranked context chunks.
+Index statistics for a project.
 
-**Parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `query` | string | required | Search query |
-| `top_k` | int | 5 | Number of results |
-| `project` | string | default | Project name |
-| `kind` | string | "all" | Filter: `code`, `docs`, or `all` |
+**Response:**
+```json
+{
+  "project": "default",
+  "vector_nodes": 2259,
+  "bm25_nodes": 2259,
+  "indexed_files": 134,
+  "backend": "lmstudio",
+  "storage": "chroma"
+}
+```
+
+---
+
+### `POST /v1/search`
+
+Hybrid semantic + BM25 search. Returns ranked results.
+
+**Request:**
+```json
+{
+  "query": "how does config loading work?",
+  "project": "default",
+  "top_k": 5,
+  "language": "python",
+  "kind": "function"
+}
+```
+
+`language` and `kind` are optional post-retrieval filters.
 
 **Response:**
 ```json
@@ -63,37 +109,15 @@ Hybrid semantic + keyword search. Returns ranked context chunks.
   "query": "how does config loading work?",
   "results": [
     {
-      "content": "# File: nexus/core/config.py | Symbol: ConfigLoader.parse_config\n\ndef parse_config(self, path: Path) -> NexusConfig:\n    ...",
-      "score": 0.92,
-      "source": {
-        "file": "nexus/core/config.py",
-        "start_line": 62,
-        "end_line": 84,
-        "symbol": "ConfigLoader.parse_config",
-        "kind": "method"
-      }
-    }
-  ],
-  "query_time_ms": 23
-}
-```
-
----
-
-### `GET /context`
-
-Continue-compatible context provider endpoint. Returns results in Continue's expected format.
-
-**Parameters:** Same as `/search`
-
-**Response (Continue format):**
-```json
-{
-  "content": [
-    {
-      "name": "nexus/core/config.py:62",
-      "description": "ConfigLoader.parse_config (method)",
-      "content": "def parse_config(self, path: Path) -> NexusConfig:\n    ..."
+      "id": "a3f9b2c1",
+      "score": 0.0312,
+      "text": "# [python] function: load_config\n...",
+      "file_path": "nexus/core/config.py",
+      "name": "load_config",
+      "qualified_name": "load_config",
+      "kind": "function",
+      "start_line": 45,
+      "end_line": 67
     }
   ]
 }
@@ -101,259 +125,136 @@ Continue-compatible context provider endpoint. Returns results in Continue's exp
 
 ---
 
-### `POST /query`
+### `POST /v1/context`
 
-Full RAG: retrieves context and generates an answer using the local LLM.
+Retrieve formatted context for LLM prompt injection.
 
-**Request body:**
+**Request:**
 ```json
 {
-  "question": "How does the config system handle missing keys?",
+  "query": "how does config loading work?",
+  "project": "default",
   "top_k": 5,
-  "project": "my-project",
-  "stream": false
+  "format": "markdown"
 }
 ```
+
+`format` options: `"markdown"` (default) or `"raw"`.
 
 **Response:**
 ```json
 {
-  "answer": "The config system uses Pydantic validation with default values...",
-  "sources": [
-    {
-      "file": "nexus/core/config.py",
-      "line": 62,
-      "symbol": "ConfigLoader.parse_config"
-    }
+  "query": "how does config loading work?",
+  "context": "<context>\n### [1] function: load_config  (nexus/core/config.py:45)\n...\n</context>",
+  "result_count": 5
+}
+```
+
+Compatible with Continue's HTTP context provider — point `.continue/config.json` at `/v1/context`.
+
+---
+
+### `POST /v1/index`
+
+Trigger an index build for a directory.
+
+**Request:**
+```json
+{
+  "root": "/path/to/project",
+  "project": "default",
+  "rebuild": false
+}
+```
+
+Set `rebuild: true` to force a full re-embed (ignores manifest).
+
+**Response:**
+```json
+{
+  "project": "default",
+  "root": "/path/to/project",
+  "files_scanned": 210,
+  "files_indexed": 134,
+  "nodes_added": 2259,
+  "errors": []
+}
+```
+
+---
+
+### `POST /v1/chat/completions`
+
+OpenAI-compatible completion endpoint. Useful for tools that speak the OpenAI API format.
+
+**Request:**
+```json
+{
+  "model": "nexus",
+  "messages": [
+    {"role": "user", "content": "Explain the config system"}
   ],
-  "context_used": 3,
-  "generation_time_ms": 1842
+  "stream": false,
+  "temperature": 0.7
 }
 ```
 
-**Streaming response** (`stream: true`):
-
-Returns Server-Sent Events (SSE):
-```
-data: {"type": "context", "sources": [...]}
-data: {"type": "token", "content": "The config"}
-data: {"type": "token", "content": " system uses"}
-data: {"type": "done", "generation_time_ms": 1842}
-```
-
----
-
-### `GET /symbols`
-
-Find symbols by name.
-
-**Parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `name` | string | required | Symbol name (exact or partial) |
-| `kind` | string | "any" | `function`, `class`, `method`, `interface`, `type`, `any` |
-| `language` | string | — | Filter by language |
-| `project` | string | default | Project name |
-
-**Response:**
+**Response (non-streaming):**
 ```json
 {
-  "symbols": [
+  "id": "chatcmpl-a3f9b2c1",
+  "object": "chat.completion",
+  "created": 1745000000,
+  "model": "nexus",
+  "choices": [
     {
-      "name": "parse_config",
-      "qualified_name": "ConfigLoader.parse_config",
-      "kind": "method",
-      "language": "python",
-      "file": "nexus/core/config.py",
-      "start_line": 62,
-      "end_line": 84,
-      "signature": "def parse_config(self, path: Path) -> NexusConfig:",
-      "docstring": "Load and validate YAML config from path.",
-      "source": "def parse_config(self, path: Path) -> NexusConfig:\n    ..."
+      "index": 0,
+      "message": {"role": "assistant", "content": "The config system..."},
+      "finish_reason": "stop"
     }
   ]
 }
 ```
 
----
+**Streaming** (`"stream": true`):
 
-### `GET /outline`
-
-Get the structural outline of a file.
-
-**Parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `file` | string | required | File path relative to project root |
-| `project` | string | default | Project name |
-
-**Response:**
-```json
-{
-  "file": "nexus/core/config.py",
-  "language": "python",
-  "symbols": [
-    { "name": "NexusConfig", "kind": "class", "start_line": 10, "end_line": 45, "signature": "class NexusConfig:" },
-    { "name": "ConfigLoader", "kind": "class", "start_line": 48, "end_line": 120, "signature": "class ConfigLoader:" },
-    { "name": "ConfigLoader.parse_config", "kind": "method", "start_line": 62, "end_line": 84, "signature": "def parse_config(self, path: Path) -> NexusConfig:" }
-  ]
-}
+Returns Server-Sent Events:
 ```
-
----
-
-### `GET /references`
-
-Find all references to a symbol.
-
-**Parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `symbol` | string | required | Symbol name |
-| `project` | string | default | Project name |
-
-**Response:**
-```json
-{
-  "symbol": "parse_config",
-  "references": [
-    {
-      "file": "nexus/core/config.py",
-      "line": 95,
-      "context": "    return self.parse_config(config_path)",
-      "in_symbol": "ConfigLoader.load"
-    }
-  ],
-  "total": 3
-}
-```
-
----
-
-### `GET /status`
-
-Index status for a project.
-
-**Parameters:**
-| Param | Type | Default | Description |
-|-------|------|---------|-------------|
-| `project` | string | default | Project name |
-
-**Response:**
-```json
-{
-  "project": "my-project",
-  "root_path": "/path/to/my-project",
-  "index_path": "~/.nexus/indexes/my-project",
-  "total_nodes": 2259,
-  "code_nodes": 1847,
-  "doc_nodes": 412,
-  "languages": {
-    "python": 89,
-    "typescript": 41,
-    "go": 12
-  },
-  "last_built": "2026-04-17T14:32:01Z",
-  "last_modified": "2026-04-17T14:32:01Z",
-  "is_stale": false,
-  "backend": "lmstudio"
-}
-```
-
----
-
-### `GET /projects`
-
-List all available project indexes.
-
-**Response:**
-```json
-{
-  "projects": [
-    {
-      "name": "my-project",
-      "root_path": "/path/to/my-project",
-      "total_nodes": 2259,
-      "last_built": "2026-04-17T14:32:01Z"
-    }
-  ]
-}
-```
-
----
-
-### `POST /reindex`
-
-Trigger incremental reindex.
-
-**Request body:**
-```json
-{
-  "project": "my-project",
-  "force_full": false
-}
-```
-
-**Response:**
-```json
-{
-  "status": "started",
-  "job_id": "reindex-20260417-143201"
-}
+data: {"id":"chatcmpl-...","choices":[{"delta":{"content":"The "},...}]}
+data: {"id":"chatcmpl-...","choices":[{"delta":{"content":"config "},...}]}
+data: {"id":"chatcmpl-...","choices":[{"delta":{},"finish_reason":"stop"}]}
+data: [DONE]
 ```
 
 ---
 
 ## Error Responses
 
-All errors follow this format:
-
 ```json
 {
-  "error": {
-    "code": "INDEX_NOT_FOUND",
-    "message": "No index found for project 'my-project'. Run: nexus index --root /path/to/my-project",
-    "recoverable": true
-  }
+  "detail": "Invalid API key"
 }
 ```
 
 HTTP status codes:
+
 | Code | Meaning |
 |------|---------|
 | 200 | Success |
-| 400 | Bad request (missing or invalid parameters) |
-| 404 | Project or resource not found |
-| 503 | Backend unavailable |
+| 400 | Bad request — invalid parameters |
+| 401 | Unauthorized — API key required |
+| 422 | Validation error — request body schema mismatch |
 | 500 | Internal server error |
 
 ---
 
 ## CORS
 
-CORS is enabled for `localhost` origins by default (for browser-based agents):
+Enabled for `http://localhost:*` by default. Add origins in `nexus.yaml`:
 
 ```yaml
 api:
   cors_origins:
     - "http://localhost:*"
-    - "https://localhost:*"
-```
-
-Add additional origins in `config/nexus.yaml` if needed.
-
----
-
-## Authentication
-
-No authentication by default (local use only). To add a simple API key:
-
-```yaml
-api:
-  api_key: "your-secret-key"   # set to enable, omit to disable
-```
-
-Then include in requests:
-```
-Authorization: Bearer your-secret-key
+    - "https://my-agent.internal"
 ```

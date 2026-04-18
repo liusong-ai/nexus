@@ -4,40 +4,76 @@
 
 Nexus exposes its capabilities as a Model Context Protocol (MCP) server. MCP is the standard protocol supported by Claude Code, Cline, Roo Code, and other modern AI agents.
 
-The Nexus MCP server provides **8 tools** across 3 categories:
-- **Search** — find relevant knowledge
-- **Code** — precise symbol and structure queries
-- **Management** — index control and status
+The Nexus MCP server provides **9 tools** across 4 categories:
+
+| Category | Tools |
+|----------|-------|
+| **Search** | `search`, `search_code` |
+| **Symbols** | `lookup_symbol`, `get_file_outline`, `find_references` |
+| **Context** | `get_context`, `get_related_context` |
+| **Management** | `index_status`, `list_projects`, `trigger_reindex`, `health_check` |
 
 ---
 
-## Transport Modes
+## Quick Start
 
-### stdio (local agents)
+### Claude Code (stdio)
 
-For agents running on the same machine. No port conflicts, no network required.
+Add to `.claude/mcp.json` in your project (or run `nexus init`):
 
 ```json
 {
   "mcpServers": {
     "nexus": {
+      "type": "stdio",
       "command": "python",
       "args": ["-m", "nexus.mcp.server"],
-      "env": {
-        "NEXUS_PROJECT": "/path/to/your/project"
-      }
+      "env": {}
     }
   }
 }
 ```
 
-### HTTP (remote or browser-based agents)
+### HTTP transport
 
 ```bash
-nexus serve --mcp --port 3000
+nexus mcp --transport http --port 3000
 ```
 
-Connect via `http://localhost:3000/mcp`.
+Connect via `http://localhost:3000`.
+
+### Auto-generate config
+
+```bash
+nexus init /path/to/your/project
+```
+
+Writes `.claude/mcp.json`, `.continue/config.json`, and `.cursor/mcp.json` in one command.
+
+---
+
+## Transport Modes
+
+### stdio (recommended for local agents)
+
+No port conflicts, no network required. The MCP server process is managed by the agent.
+
+```yaml
+# config/nexus.yaml
+mcp:
+  transport: stdio
+  prewarm: false   # set true to load index on startup
+```
+
+### HTTP
+
+For remote agents or when a persistent server process is preferred.
+
+```yaml
+mcp:
+  transport: http
+  http_port: 3000
+```
 
 ---
 
@@ -45,173 +81,153 @@ Connect via `http://localhost:3000/mcp`.
 
 ### Search Tools
 
-#### `search_knowledge`
+#### `search`
 
-Hybrid semantic + keyword search across the knowledge base. Returns relevant context chunks with source metadata.
+Hybrid semantic + keyword search across the entire knowledge base.
 
-**When to use**: General questions about the codebase — architecture, how something works, where a feature is implemented.
+**Parameters:**
 
-```typescript
-search_knowledge(
-  query: string,           // natural language query
-  top_k?: number = 5,      // number of results
-  project?: string,        // project name (default: current)
-  kind?: "code" | "docs" | "all" = "all"  // filter by content type
-) → {
-  results: Array<{
-    content: string,       // the relevant text chunk
-    score: number,         // relevance score 0-1
-    source: {
-      file: string,
-      start_line: number,
-      end_line: number,
-      symbol?: string,     // qualified symbol name (code only)
-      kind?: string        // function | class | method | ... (code only)
-    }
-  }>,
-  query_time_ms: number
-}
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `query` | string | required | Natural-language or keyword query |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `5` | Maximum results |
+
+**Returns:** `list[dict]` — each item contains `id`, `score`, `text`, `file_path`, `kind`, `name`, `qualified_name`, `start_line`, `end_line`.
+
+**Example:**
 ```
-
-**Example**:
-```
-search_knowledge("how does the config system work?")
-→ Returns top 5 chunks from config-related files with relevance scores
+search("how does the config system work?")
+→ Returns top 5 chunks from config-related files
 ```
 
 ---
 
-#### `ask_knowledge_base`
+#### `search_code`
 
-Full RAG: retrieves context, then generates an answer using the local LLM. Returns both the answer and the source context.
+Search specifically for code symbols with optional language and kind filters.
 
-**When to use**: When you want a synthesized answer, not just raw context. Good for explanations, summaries.
+**Parameters:**
 
-```typescript
-ask_knowledge_base(
-  question: string,        // natural language question
-  top_k?: number = 5,      // context chunks to retrieve
-  project?: string,        // project name
-  stream?: boolean = false // stream the response (HTTP transport only)
-) → {
-  answer: string,
-  sources: Array<{ file: string, line: number, symbol?: string }>,
-  context_used: number     // number of context chunks included
-}
-```
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `query` | string | required | Code-specific query |
+| `language` | string\|null | `null` | Filter: `python`, `typescript`, `go`, etc. |
+| `kind` | string\|null | `null` | Filter: `function`, `method`, `class`, `struct` |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `5` | Maximum results |
 
 ---
 
-### Code Tools
+### Symbol Tools
 
-#### `find_symbol`
+#### `lookup_symbol`
 
-Exact or fuzzy symbol lookup by name. Much faster and more precise than semantic search for known symbol names.
+Look up a code symbol by exact or partial name.
 
-**When to use**: When you know the function/class name and want its source, signature, or location.
+**Parameters:**
 
-```typescript
-find_symbol(
-  name: string,                    // symbol name (exact or partial)
-  kind?: "function" | "class" | "method" | "interface" | "type" | "any" = "any",
-  language?: string,               // filter by language
-  project?: string
-) → {
-  symbols: Array<{
-    name: string,
-    qualified_name: string,        // ClassName.method_name
-    kind: string,
-    language: string,
-    file: string,
-    start_line: number,
-    end_line: number,
-    signature: string,
-    docstring?: string,
-    source: string                 // full source code
-  }>
-}
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `name` | string | required | Exact or partial symbol name |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `5` | Maximum results |
+
+**Example:**
 ```
-
-**Example**:
-```
-find_symbol("parse_config", kind="method")
-→ Returns exact match: ConfigLoader.parse_config with full source
+lookup_symbol("parse_config")
+→ Returns ConfigLoader.parse_config, parse_config_file, etc.
 ```
 
 ---
 
 #### `get_file_outline`
 
-Returns the structural outline of a file — all symbols with their line numbers and signatures. Useful for understanding a file's structure before reading it.
+Return all symbols in a file with their line numbers and signatures.
 
-```typescript
-get_file_outline(
-  file_path: string,       // path relative to project root
-  project?: string
-) → {
-  file: string,
-  language: string,
-  symbols: Array<{
-    name: string,
-    qualified_name: string,
-    kind: string,
-    start_line: number,
-    end_line: number,
-    signature: string
-  }>
-}
-```
+**Parameters:**
 
-**Example**:
-```
-get_file_outline("nexus/core/config.py")
-→ Returns: [NexusConfig (class, 10-45), ConfigLoader (class, 48-120), parse_config (method, 62-84), ...]
-```
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `file_path` | string | required | Relative or absolute path |
+| `project` | string | `"default"` | Project namespace |
+
+**Returns:** List of `{name, kind, start_line, end_line, signature, file_path}`.
 
 ---
 
 #### `find_references`
 
-Find all code locations that reference a given symbol name. Useful for understanding impact before making changes.
+Find code that references or uses a given symbol name.
 
-```typescript
-find_references(
-  symbol: string,          // symbol name to search for
-  project?: string
-) → {
-  references: Array<{
-    file: string,
-    line: number,
-    context: string,       // surrounding 3 lines for context
-    in_symbol: string      // which function/method contains this reference
-  }>,
-  total: number
-}
+**Parameters:**
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `symbol_name` | string | required | Symbol name to search for |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `10` | Maximum results |
+
+---
+
+### Context Tools
+
+#### `get_context`
+
+Retrieve a context window formatted for LLM prompt injection.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `query` | string | required | What the agent needs context for |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `5` | Number of context chunks |
+| `format` | string | `"markdown"` | `"markdown"` or `"raw"` |
+
+**Returns:** Formatted string ready to insert into a system or user prompt.
+
+**Markdown output example:**
 ```
+<context>
+### [1] function: parse_config  (nexus/core/config.py:62)
+def parse_config(path: Path) -> NexusConfig:
+    ...
+</context>
+```
+
+---
+
+#### `get_related_context`
+
+Return code and docs related to a given file.
+
+**Parameters:**
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `file_path` | string | required | File to find related context for |
+| `project` | string | `"default"` | Project namespace |
+| `top_k` | int | `5` | Maximum results |
 
 ---
 
 ### Management Tools
 
-#### `get_index_status`
+#### `index_status`
 
-Returns metadata about the current index state.
+Return statistics about the current index.
 
-```typescript
-get_index_status(
-  project?: string
-) → {
-  project: string,
-  root_path: string,
-  index_path: string,
-  total_nodes: number,
-  code_nodes: number,
-  doc_nodes: number,
-  languages: Record<string, number>,  // { python: 89, typescript: 41 }
-  last_built: string,                 // ISO timestamp
-  last_modified: string,              // last file change in source
-  is_stale: boolean,                  // source newer than index
-  backend: string
+**Returns:**
+```json
+{
+  "project": "default",
+  "vector_nodes": 2259,
+  "bm25_nodes": 2259,
+  "indexed_files": 134,
+  "backend": "lmstudio",
+  "storage": "chroma",
+  "embed_model": "nomic-embed-text-v1.5"
 }
 ```
 
@@ -219,32 +235,48 @@ get_index_status(
 
 #### `list_projects`
 
-List all available project indexes.
+List all available project namespaces.
 
-```typescript
-list_projects() → {
-  projects: Array<{
-    name: string,
-    root_path: string,
-    total_nodes: number,
-    last_built: string
-  }>
-}
-```
+**Returns:** `list[str]` — e.g. `["default", "my-app", "another-project"]`
 
 ---
 
 #### `trigger_reindex`
 
-Trigger an incremental index update for a project. Only re-embeds changed files.
+Trigger a full index build for a directory.
 
-```typescript
-trigger_reindex(
-  project?: string,
-  force_full?: boolean = false  // rebuild entire index from scratch
-) → {
-  status: "started" | "already_running",
-  job_id: string
+**Parameters:**
+
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `root` | string | required | Directory to index |
+| `project` | string | `"default"` | Project namespace |
+| `rebuild` | bool | `false` | Force full rebuild |
+
+**Returns:**
+```json
+{
+  "files_scanned": 210,
+  "files_indexed": 134,
+  "files_skipped": 76,
+  "nodes_added": 2259,
+  "nodes_removed": 0,
+  "errors": []
+}
+```
+
+---
+
+#### `health_check`
+
+Check that the backend LLM/embedding service is reachable.
+
+**Returns:**
+```json
+{
+  "backend": "lmstudio",
+  "base_url": "http://localhost:1234/v1",
+  "healthy": true
 }
 ```
 
@@ -252,66 +284,44 @@ trigger_reindex(
 
 ## Error Handling
 
-All tools return structured errors following the MCP error format:
-
-```json
-{
-  "error": {
-    "code": "INDEX_NOT_FOUND",
-    "message": "No index found for project 'my-project'. Run: nexus index --root /path/to/my-project",
-    "recoverable": true
-  }
-}
-```
-
-Error codes:
-| Code | Meaning |
-|------|---------|
-| `INDEX_NOT_FOUND` | Project has not been indexed yet |
-| `BACKEND_UNAVAILABLE` | LM Studio/Ollama/mlx not running |
-| `PROJECT_NOT_FOUND` | Project name does not exist |
-| `REINDEX_IN_PROGRESS` | Index rebuild already running |
+Unrecoverable backend errors surface as MCP tool errors with descriptive messages. Recoverable conditions (empty results, backend degraded) return empty lists or `healthy: false` without raising.
 
 ---
 
-## Cold Start Behavior
+## Cold Start
 
-The MCP server loads the index on first tool call (lazy loading). This causes a 1-3 second delay on the first call per session. Subsequent calls are fast.
+The MCP server loads the index lazily on first tool call. To pre-warm:
 
-To pre-warm the index:
-```json
-{
-  "mcpServers": {
-    "nexus": {
-      "command": "python",
-      "args": ["-m", "nexus.mcp.server", "--prewarm"],
-      "env": { "NEXUS_PROJECT": "/path/to/project" }
-    }
-  }
-}
+```yaml
+mcp:
+  prewarm: true
+```
+
+Or pass `--prewarm` on the command line:
+
+```bash
+python -m nexus.mcp.server --prewarm
 ```
 
 ---
 
-## Multiple Projects via MCP
+## Multiple Projects
 
-Run one MCP server per project, each on a different named configuration:
+Run one server instance and pass `project` per call, or run multiple server processes each pointing to different configs:
 
 ```json
 {
   "mcpServers": {
     "nexus-frontend": {
+      "type": "stdio",
       "command": "python",
-      "args": ["-m", "nexus.mcp.server"],
-      "env": { "NEXUS_PROJECT": "/path/to/frontend" }
+      "args": ["-m", "nexus.mcp.server", "--config", "/path/to/frontend/nexus.yaml"]
     },
     "nexus-backend": {
+      "type": "stdio",
       "command": "python",
-      "args": ["-m", "nexus.mcp.server"],
-      "env": { "NEXUS_PROJECT": "/path/to/backend" }
+      "args": ["-m", "nexus.mcp.server", "--config", "/path/to/backend/nexus.yaml"]
     }
   }
 }
 ```
-
-Or use the `project` parameter in each tool call with a single server instance.
