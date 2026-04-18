@@ -89,7 +89,7 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 
 #### Alternative A — LM Studio only (Windows / Linux / Mac)
 
-Use a single LM Studio instance for both embedding and LLM (load one model at a time).
+Use a single LM Studio instance for both embedding and LLM — load both models simultaneously (supported since LM Studio 0.3).
 
 #### Alternative B — Ollama (simplest install)
 

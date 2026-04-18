@@ -89,7 +89,7 @@ Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供�
 
 #### 备选方案 A — 仅 LM Studio（Windows / Linux / Mac）
 
-使用单个 LM Studio 实例同时承担 Embedding 和 LLM（每次加载一个模型）。
+使用单个 LM Studio 实例同时承担 Embedding 和 LLM — 两个模型可同时加载（LM Studio 0.3 起支持）。
 
 #### 备选方案 B — Ollama（最简安装）
 

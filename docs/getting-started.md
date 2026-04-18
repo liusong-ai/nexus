@@ -40,7 +40,7 @@ curl -s http://localhost:1234/v1/models | python3 -m json.tool   # LM Studio
 
 ### Alternative A: LM Studio only (Windows / Linux / Mac)
 
-Use a single LM Studio instance for both embedding and LLM. Load one model at a time, or use a model that handles both tasks.
+Use a single LM Studio instance for both embedding and LLM — load both models simultaneously (supported since LM Studio 0.3).
 
 ```yaml
 backend:
