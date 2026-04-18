@@ -93,6 +93,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     app.state.config = cfg
     app.state.runtime = rt
 
+    # Anthropic Messages API proxy (for nexus launch claude)
+    from nexus.api.anthropic_proxy import create_anthropic_router
+    app.include_router(create_anthropic_router(cfg.backend))
+
     # ── Auth dependency ───────────────────────────────────────────────────────
 
     def _check_auth(authorization: str | None = Header(default=None)) -> None:

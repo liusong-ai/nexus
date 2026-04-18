@@ -193,6 +193,85 @@ def mcp(transport: str | None, port: int | None, config: str | None) -> None:
         srv.run(transport="stdio")
 
 
+# ── nexus launch ──────────────────────────────────────────────────────────────
+
+@main.command("launch")
+@click.argument("target", default="claude")
+@click.option("--model", default=None, help="Override local LLM model")
+@click.option("--api-port", type=int, default=None, help="Nexus API port (default from config)")
+@click.option("--config", "-c", default=None)
+def launch(target: str, model: str | None, api_port: int | None, config: str | None) -> None:
+    """Launch an AI agent backed by the local Nexus API proxy.
+
+    Sets ANTHROPIC_BASE_URL → Nexus, then starts the target agent.
+    Currently supported targets: claude (Claude Code CLI).
+
+    Examples:
+
+      nexus launch claude
+
+      nexus launch claude --model qwen3:35b
+    """
+    import os
+    import subprocess as sp
+    import time
+
+    if target != "claude":
+        console.print(f"[red]Unknown target '{target}'. Supported: claude[/red]")
+        raise SystemExit(1)
+
+    cfg = _load_config(config)
+    if model:
+        cfg.backend.llm_model = model
+
+    port = api_port or cfg.api.port
+    host = cfg.api.host
+    base_url = f"http://{host}:{port}"
+
+    # Start Nexus API server in background
+    console.print(f"[bold]Starting Nexus API proxy[/bold] → {base_url}")
+    api_proc = sp.Popen(
+        [sys.executable, "-m", "nexus.cli", "serve", "--host", host, "--port", str(port)],
+        stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+    )
+
+    # Wait for health endpoint (up to 15 s)
+    try:
+        import httpx as _httpx
+        for _ in range(30):
+            try:
+                r = _httpx.get(f"{base_url}/v1/health", timeout=1)
+                if r.status_code == 200:
+                    break
+            except Exception:
+                pass
+            time.sleep(0.5)
+        else:
+            console.print("[red]API server did not start in time.[/red]")
+            api_proc.terminate()
+            raise SystemExit(1)
+    except ImportError:
+        time.sleep(3)   # httpx not available — blind wait
+
+    console.print(f"[green]✅ Nexus API ready[/green]  (model: [cyan]{cfg.backend.llm_model}[/cyan])")
+    console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
+
+    env = os.environ.copy()
+    env["ANTHROPIC_BASE_URL"] = base_url
+    env["ANTHROPIC_API_KEY"]  = "nexus-local"
+
+    try:
+        sp.run(["claude"], env=env)
+    except FileNotFoundError:
+        console.print(
+            "[red]Claude Code CLI not found.[/red]  "
+            "Install it: [bold]npm install -g @anthropic-ai/claude-code[/bold]"
+        )
+    finally:
+        console.print("\n[dim]Stopping Nexus API proxy…[/dim]")
+        api_proc.terminate()
+
+
 # ── nexus ui ──────────────────────────────────────────────────────────────────
 
 @main.command("ui")
