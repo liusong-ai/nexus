@@ -73,26 +73,25 @@ Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供�
 
 ### 第一步：启动本地 LLM 运行时
 
-选择以下任一方案：
+#### 推荐方案：oMLX + LM Studio（Apple Silicon）
 
-**方案 A — LM Studio（推荐新手）**
+**oMLX**（代码 LLM，端口 8080）
+
+1. 从 App Store 或 [GitHub](https://github.com/ml-explore/mlx-examples) 下载 oMLX
+2. 加载 `Qwen2.5-Coder-7B-4bit`（约 4 GB）或任意 mlx-community 模型
+3. 启动服务器 — 运行在 `http://localhost:8080`
+
+**LM Studio**（Embedding 模型，端口 1234）
 
 1. 下载 [LM Studio](https://lmstudio.ai)
-2. 搜索并下载 `nomic-embed-text-v1.5`（274 MB，embedding）
-3. 可选：下载 `Qwen2.5-Coder-7B-Instruct`（4.7 GB，代码 LLM）
-4. Local Server → Start（默认端口 1234）
+2. 搜索并下载 `nomic-embed-text-v1.5`（274 MB）
+3. Local Server → Start（端口 1234）
 
-**方案 B — mlx-lm + LM Studio（Apple Silicon 最快）**
+#### 备选方案 A — 仅 LM Studio（Windows / Linux / Mac）
 
-```bash
-# 终端 1：LLM（mlx-lm，使用 Apple Neural Engine）
-pip install mlx-lm
-mlx_lm.server --model mlx-community/Qwen2.5-Coder-7B-Instruct-4bit --port 8080
+使用单个 LM Studio 实例同时承担 Embedding 和 LLM（每次加载一个模型）。
 
-# 终端 2：Embedding（LM Studio，加载 nomic-embed-text-v1.5，端口 1234）
-```
-
-**方案 C — Ollama（一行搞定）**
+#### 备选方案 B — Ollama（最简安装）
 
 ```bash
 brew install ollama
@@ -162,12 +161,12 @@ backend:
   max_retries: 3
 ```
 
-### mlx-lm + LM Studio Embedding（Apple Silicon 推荐）
+### oMLX + LM Studio Embedding（Apple Silicon 推荐）
 
 ```yaml
 backend:
   type: mlx
-  base_url: "http://localhost:8080/v1"        # mlx-lm
+  base_url: "http://localhost:8080/v1"        # oMLX
   api_key: "mlx"
   llm_model: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"
   embed_base_url: "http://localhost:1234/v1"  # LM Studio

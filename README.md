@@ -73,24 +73,25 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 
 ### Step 1 — Start a local LLM runtime
 
-**Option A — LM Studio (recommended for most users)**
+#### Recommended: oMLX + LM Studio (Apple Silicon)
+
+**oMLX** (code LLM, port 8080)
+
+1. Download oMLX from the App Store or [GitHub](https://github.com/ml-explore/mlx-examples)
+2. Load `Qwen2.5-Coder-7B-4bit` (≈ 4 GB) — or any mlx-community model
+3. Start the server — it runs at `http://localhost:8080`
+
+**LM Studio** (embedding model, port 1234)
 
 1. Download [LM Studio](https://lmstudio.ai)
-2. Search and download `nomic-embed-text-v1.5` (274 MB, embedding)
-3. Optional: download `Qwen2.5-Coder-7B-Instruct` (4.7 GB, code LLM)
-4. Local Server → Start (default port 1234)
+2. Search and download `nomic-embed-text-v1.5` (274 MB)
+3. Local Server → Start (port 1234)
 
-**Option B — mlx-lm + LM Studio (fastest on Apple Silicon)**
+#### Alternative A — LM Studio only (Windows / Linux / Mac)
 
-```bash
-# Terminal 1 — LLM (mlx-lm, uses Apple Neural Engine)
-pip install mlx-lm
-mlx_lm.server --model mlx-community/Qwen2.5-Coder-7B-Instruct-4bit --port 8080
+Use a single LM Studio instance for both embedding and LLM (load one model at a time).
 
-# Terminal 2 — Embedding (LM Studio, load nomic-embed-text-v1.5, port 1234)
-```
-
-**Option C — Ollama (one-liner)**
+#### Alternative B — Ollama (simplest install)
 
 ```bash
 brew install ollama          # macOS; see https://ollama.com for other platforms
@@ -161,12 +162,12 @@ backend:
   max_retries: 3
 ```
 
-### mlx-lm + LM Studio Embedding (Apple Silicon recommended)
+### oMLX + LM Studio Embedding (Apple Silicon recommended)
 
 ```yaml
 backend:
   type: mlx
-  base_url: "http://localhost:8080/v1"        # mlx-lm
+  base_url: "http://localhost:8080/v1"        # oMLX
   api_key: "mlx"
   llm_model: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"
   embed_base_url: "http://localhost:1234/v1"  # LM Studio
