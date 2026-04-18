@@ -370,6 +370,12 @@ See [CHANGELOG](CHANGELOG.md) for history.
 
 ---
 
+## License
+
+Nexus is released under the [MIT License](LICENSE).
+
+---
+
 <div align="center">
   <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
 </div>

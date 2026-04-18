@@ -371,6 +371,12 @@ ruff check nexus/ tests/
 
 ---
 
+## 开源协议
+
+Nexus 基于 [MIT License](LICENSE) 开源。
+
+---
+
 <div align="center">
   <a href="README.md">English</a> | <strong>中文</strong>
 </div>
