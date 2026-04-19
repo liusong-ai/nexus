@@ -399,6 +399,12 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
                 }
             },
             "model": f"nexus/{model_id}",
+            "mcp": {
+                "nexus": {
+                    "command": [sys.executable, "-m", "nexus.mcp.server"],
+                    "enabled": True,
+                }
+            },
         }
         env["OPENCODE_CONFIG_CONTENT"] = _json.dumps(oc_cfg)
         try:
