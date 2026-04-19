@@ -170,8 +170,9 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     async def chat_completions(request: Request):
         body = await request.json()
 
-        # Always override model with the configured local model
-        body["model"] = cfg.backend.llm_model
+        # Fall back to config model only if client didn't specify one
+        if not body.get("model"):
+            body["model"] = cfg.backend.llm_model
 
         oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
         headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
