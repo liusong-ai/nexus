@@ -16,19 +16,15 @@ Run:
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import time
-import uuid
-from typing import AsyncIterator
-
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from nexus.core.config import NexusConfig
-from nexus.runtime import NexusRuntime, get_runtime
+from nexus.runtime import get_runtime
 
 log = logging.getLogger(__name__)
 
@@ -54,20 +50,6 @@ class IndexRequest(BaseModel):
     root: str
     project: str = "default"
     rebuild: bool = False
-
-
-# OpenAI-compatible models
-class ChatMessage(BaseModel):
-    role: str
-    content: str
-
-
-class ChatCompletionRequest(BaseModel):
-    model: str = "nexus"
-    messages: list[ChatMessage]
-    stream: bool = False
-    max_tokens: int | None = None
-    temperature: float = 0.7
 
 
 # ── App factory ───────────────────────────────────────────────────────────────
@@ -182,73 +164,39 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
             "errors": stats.errors[:10],
         }
 
-    # ── OpenAI-compatible completion ─────────────────────────────────────────
+    # ── OpenAI-compatible completion (transparent proxy) ─────────────────────
 
     @app.post("/v1/chat/completions", dependencies=[auth])
-    async def chat_completions(req: ChatCompletionRequest):
-        user_msg = next(
-            (m.content for m in reversed(req.messages) if m.role == "user"), ""
-        )
+    async def chat_completions(request: Request):
+        body = await request.json()
 
-        if req.stream:
-            return StreamingResponse(
-                _stream_completion(rt, user_msg, req),
-                media_type="text/event-stream",
-            )
+        # Always override model with the configured local model
+        body["model"] = cfg.backend.llm_model
 
-        text = await rt.backend.complete(
-            user_msg,
-            temperature=req.temperature,
-            **({"max_tokens": req.max_tokens} if req.max_tokens else {}),
-        )
-        return _completion_response(req.model, text)
+        oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
+        headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
+        stream  = body.get("stream", False)
+
+        async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
+            if stream:
+                oai_resp = await client.send(
+                    client.build_request("POST", oai_url, json=body, headers=headers),
+                    stream=True,
+                )
+
+                async def _passthrough():
+                    try:
+                        async for chunk in oai_resp.aiter_bytes():
+                            yield chunk
+                    finally:
+                        await oai_resp.aclose()
+
+                return StreamingResponse(_passthrough(), media_type="text/event-stream")
+            else:
+                oai_resp = await client.post(oai_url, json=body, headers=headers)
+                return JSONResponse(content=oai_resp.json(), status_code=oai_resp.status_code)
 
     return app
-
-
-# ── OpenAI response helpers ───────────────────────────────────────────────────
-
-def _completion_response(model: str, content: str) -> dict:
-    return {
-        "id": f"chatcmpl-{uuid.uuid4().hex[:8]}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": model,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": -1, "completion_tokens": -1, "total_tokens": -1},
-    }
-
-
-async def _stream_completion(
-    rt: NexusRuntime, prompt: str, req: ChatCompletionRequest
-) -> AsyncIterator[str]:
-    import json
-    cid = f"chatcmpl-{uuid.uuid4().hex[:8]}"
-    created = int(time.time())
-
-    async for token in await rt.backend.stream_complete(
-        prompt,
-        temperature=req.temperature,
-        **({"max_tokens": req.max_tokens} if req.max_tokens else {}),
-    ):
-        chunk = {
-            "id": cid,
-            "object": "chat.completion.chunk",
-            "created": created,
-            "model": req.model,
-            "choices": [{"index": 0, "delta": {"content": token}, "finish_reason": None}],
-        }
-        yield f"data: {json.dumps(chunk)}\n\n"
-
-    done = {
-        "id": cid,
-        "object": "chat.completion.chunk",
-        "created": created,
-        "model": req.model,
-        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-    }
-    yield f"data: {json.dumps(done)}\n\n"
-    yield "data: [DONE]\n\n"
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
