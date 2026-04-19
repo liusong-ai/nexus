@@ -41,6 +41,10 @@ def create_mcp_server(config: NexusConfig | None = None) -> FastMCP:
     context.register(mcp)
     management.register(mcp)
 
+    from nexus.mcp.tools.skills import register_skill_tools
+    n = register_skill_tools(mcp, cfg)
+    log.debug("Registered %d skill tools", n)
+
     if cfg.mcp.prewarm:
         import asyncio
         rt = get_runtime()

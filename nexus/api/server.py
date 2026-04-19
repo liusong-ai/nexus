@@ -164,6 +164,51 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
             "errors": stats.errors[:10],
         }
 
+    # ── Skills ────────────────────────────────────────────────────────────────
+
+    @app.get("/v1/skills", dependencies=[auth])
+    async def list_skills(category: str | None = None, tag: str | None = None):
+        from nexus.skills.registry import get_registry
+        reg = get_registry()
+        skills = reg.list(category=category, tag=tag)
+        return {
+            "skills": [
+                {
+                    "slug": s.slug,
+                    "name": s.name,
+                    "category": s.category,
+                    "description": s.description,
+                    "persona": s.persona,
+                    "tags": s.tags,
+                    "expose": s.expose,
+                }
+                for s in skills
+            ],
+            "categories": reg.categories(),
+        }
+
+    @app.post("/v1/skills/{category}/{name}/run", dependencies=[auth])
+    async def run_skill(
+        category: str,
+        name: str,
+        request: Request,
+    ):
+        from nexus.skills.registry import get_registry
+        from nexus.skills.runner import SkillRunner
+        body = await request.json()
+        reg = get_registry()
+        skill = reg.get(category, name)
+        if not skill:
+            raise HTTPException(status_code=404, detail=f"Skill not found: {category}/{name}")
+        runner = SkillRunner(reg, rt.backend)
+        result = await runner.run(
+            skill,
+            arguments=body.get("arguments", ""),
+            selection=body.get("selection", ""),
+            temperature=body.get("temperature", 0.7),
+        )
+        return {"slug": skill.slug, "result": result}
+
     # ── OpenAI-compatible completion (transparent proxy) ─────────────────────
 
     @app.post("/v1/chat/completions", dependencies=[auth])

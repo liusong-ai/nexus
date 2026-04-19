@@ -454,11 +454,195 @@ def init_project(root: str, config: str | None) -> None:
     in the target directory.
     """
     from nexus.agents.generator import generate_configs
+    from nexus.skills.registry import get_registry
+    from nexus.skills.exporter import SlashCommandExporter
+
     cfg = _load_config(config)
     root_path = Path(root).resolve()
+
     generated = generate_configs(root_path, cfg)
     for path in generated:
         console.print(f"[green]Created[/green] {path}")
+
+    # Sync builtin skills as slash commands
+    reg = get_registry()
+    exporter = SlashCommandExporter(reg)
+    skill_files = exporter.export(root_path)
+    if skill_files:
+        console.print(f"\n[bold]Skills[/bold] → .claude/commands/ "
+                      f"([cyan]{len(skill_files)}[/cyan] files)")
+        for p in sorted(skill_files):
+            console.print(f"  [green]✓[/green] {p.relative_to(root_path)}")
+
+
+# ── nexus skills ──────────────────────────────────────────────────────────────
+
+@main.group("skills")
+def skills_group() -> None:
+    """Manage and sync persona-driven skill templates."""
+
+
+@skills_group.command("list")
+@click.option("--category", "-c", default=None, help="Filter by category")
+@click.option("--tag", "-t", default=None, help="Filter by tag")
+def skills_list(category: str | None, tag: str | None) -> None:
+    """List all available skills."""
+    from nexus.skills.registry import get_registry
+
+    reg = get_registry()
+    skills = reg.list(category=category, tag=tag)
+
+    if not skills:
+        console.print("[yellow]No skills found.[/yellow]")
+        return
+
+    by_cat: dict[str, list] = {}
+    for s in skills:
+        by_cat.setdefault(s.category, []).append(s)
+
+    for cat, cat_skills in sorted(by_cat.items()):
+        table = Table(
+            title=f"[bold cyan]{cat}[/bold cyan]",
+            show_header=True,
+            header_style="bold",
+            box=None,
+            padding=(0, 2),
+        )
+        table.add_column("Name", style="green", no_wrap=True)
+        table.add_column("Persona", style="yellow", no_wrap=True)
+        table.add_column("Tags")
+        table.add_column("Description")
+        for s in sorted(cat_skills, key=lambda x: x.name):
+            table.add_row(
+                s.name,
+                s.persona or "—",
+                ", ".join(s.tags),
+                s.description,
+            )
+        console.print(table)
+        console.print()
+
+
+@skills_group.command("sync")
+@click.argument("root", default=".", type=click.Path())
+@click.option("--category", "-c", default=None, help="Sync only this category")
+@click.option("--no-overwrite", is_flag=True, help="Skip files that already exist")
+def skills_sync(root: str, category: str | None, no_overwrite: bool) -> None:
+    """Export skills as Claude Code slash commands into <root>/.claude/commands/."""
+    from nexus.skills.registry import get_registry
+    from nexus.skills.exporter import SlashCommandExporter
+
+    reg = get_registry()
+    exporter = SlashCommandExporter(reg)
+    root_path = Path(root).resolve()
+    created = exporter.export(root_path, category=category, overwrite=not no_overwrite)
+
+    if not created:
+        console.print("[yellow]No skills exported (nothing to do or all skipped).[/yellow]")
+        return
+
+    console.print(f"[bold]Exported {len(created)} skill(s) to .claude/commands/[/bold]\n")
+    for p in sorted(created):
+        rel = p.relative_to(root_path)
+        console.print(f"  [green]✓[/green] {rel}")
+
+    console.print(
+        f"\n[dim]Use in Claude Code: "
+        f"/[category]/[skill-name]  e.g. /engineering/code-review[/dim]"
+    )
+
+
+@skills_group.command("run")
+@click.argument("slug")  # category/name
+@click.option("--args", "-a", default="", help="Arguments passed to $ARGUMENTS")
+@click.option("--config", "-c", default=None)
+def skills_run(slug: str, args: str, config: str | None) -> None:
+    """Run a skill with the configured LLM backend.
+
+    SLUG format: category/name  e.g.  engineering/code-review
+    """
+    from nexus.skills.registry import get_registry
+    from nexus.skills.runner import SkillRunner
+
+    reg = get_registry()
+    skill = reg.get_by_slug(slug)
+    if not skill:
+        console.print(f"[red]Skill not found:[/red] {slug}")
+        console.print("Run [bold]nexus skills list[/bold] to see available skills.")
+        raise SystemExit(1)
+
+    cfg = _load_config(config)
+
+    async def _run() -> None:
+        from nexus.runtime import get_runtime
+        rt = get_runtime(cfg)
+        runner = SkillRunner(reg, rt.backend)
+        console.print(
+            f"[bold]Running[/bold] [cyan]{slug}[/cyan] "
+            f"(persona: {skill.persona or 'none'}) …\n"
+        )
+        console.rule()
+        async for token in runner.stream(skill, arguments=args):
+            console.print(token, end="")
+        console.print()
+        console.rule()
+
+    asyncio.run(_run())
+
+
+@skills_group.command("new")
+@click.argument("name")
+@click.option("--category", "-c", required=True, help="Category (e.g. engineering)")
+@click.option("--persona", "-p", default=None, help="Persona to inherit")
+@click.option("--description", "-d", default="", help="Short description")
+@click.option("--output", "-o", default=None, help="Output directory (default: ~/.nexus/skills/)")
+def skills_new(
+    name: str,
+    category: str,
+    persona: str | None,
+    description: str,
+    output: str | None,
+) -> None:
+    """Scaffold a new skill file from a template."""
+    base = Path(output) if output else Path.home() / ".nexus" / "skills"
+    cat_dir = base / category
+    cat_dir.mkdir(parents=True, exist_ok=True)
+    dest = cat_dir / f"{name}.md"
+
+    if dest.exists():
+        console.print(f"[yellow]Already exists:[/yellow] {dest}")
+        raise SystemExit(1)
+
+    expose_list = "- slash_command\n  - mcp_tool"
+    tags = f"[{category}]"
+    persona_line = f"persona: {persona}" if persona else "# persona: engineer"
+
+    content = f"""---
+name: {name}
+{persona_line}
+description: {description}
+tags: {tags}
+expose:
+  {expose_list}
+---
+
+## Task
+
+Describe what this skill should do. Use `$ARGUMENTS` for CLI input and `$SELECTION`
+for selected code/text passed by the editor.
+
+$ARGUMENTS
+
+```
+$SELECTION
+```
+"""
+    dest.write_text(content, encoding="utf-8")
+    console.print(f"[green]Created[/green] {dest}")
+    console.print(
+        f"\n[dim]Edit the file, then run:[/dim]\n"
+        f"  nexus skills sync ./your-project"
+    )
 
 
 if __name__ == "__main__":
