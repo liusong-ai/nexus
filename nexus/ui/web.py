@@ -151,6 +151,27 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .toast.ok{border-color:var(--green);color:var(--green)}
 .toast.err{border-color:var(--red);color:var(--red)}
 
+/* ── Skills ── */
+.skill-cat{margin-bottom:28px}
+.skill-cat-title{font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.1em;padding-bottom:8px;border-bottom:1px solid var(--border-s);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between}
+.skill-list{display:flex;flex-direction:column;gap:6px}
+.skill-row{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--surface);border:1px solid var(--border-s);border-radius:8px;cursor:pointer;transition:border-color .15s}
+.skill-row:hover{border-color:var(--border)}
+.skill-row.active{border-color:var(--blue);background:rgba(88,166,255,.05)}
+.skill-meta{flex:1;min-width:0}
+.skill-name{font-size:13px;font-weight:600;color:var(--text)}
+.skill-desc{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skill-persona{font-size:11px;padding:2px 7px;border-radius:10px;background:var(--surface2);color:var(--muted);flex-shrink:0}
+.skill-tags{display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap}
+.skill-tag{font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(88,166,255,.1);color:var(--blue)}
+.skill-editor{background:var(--surface);border:1px solid var(--border-s);border-radius:10px;padding:20px;margin-top:16px}
+.skill-editor-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px}
+.skill-editor-title{font-size:15px;font-weight:700}
+.skill-editor-slug{font-size:12px;color:var(--muted);font-family:monospace}
+textarea.skill-body{width:100%;min-height:380px;background:#010409;color:#e6edf3;border:1px solid var(--border);border-radius:6px;padding:12px 14px;font-family:'JetBrains Mono','SF Mono',monospace;font-size:12px;line-height:1.7;resize:vertical;outline:none;transition:border-color .15s}
+textarea.skill-body:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,166,255,.1)}
+.new-skill-form{background:var(--surface);border:1px solid var(--border-s);border-radius:10px;padding:18px;margin-bottom:20px}
+
 hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
 ::-webkit-scrollbar{width:5px;height:5px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -169,6 +190,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     <div class="nav-item"        data-sec="backend"  onclick="nav('backend')"> <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 9.99 1.31v.532c0 .487.354.877.803.952.372.061.739.142 1.099.241.494.134.862.55.862 1.073v.532c0 .57-.368.997-.846 1.087a6.5 6.5 0 0 0-2.23 1.137c-.423.322-.523.928-.174 1.327l.376.421a1.148 1.148 0 0 1-.083 1.592l-.376.376a1.148 1.148 0 0 1-1.592-.083l-.421-.376c-.399-.35-1.005-.25-1.327.174a6.5 6.5 0 0 0-1.137 2.23c-.09.478-.518.846-1.087.846h-.532c-.523 0-.939-.368-1.073-.862a8.88 8.88 0 0 1-.241-1.099c-.075-.449-.465-.803-.952-.803H1.31c-.665 0-1.215-.546-1.279-1.29A8.2 8.2 0 0 1 0 8a8.2 8.2 0 0 1 .031-.701C.095 6.556.645 6.01 1.31 6.01h.532c.487 0 .877-.354.952-.803.061-.372.142-.739.241-1.099.134-.494.55-.862 1.073-.862h.532c.57 0 .997.368 1.087.846a6.5 6.5 0 0 0 1.137 2.23c.322.423.928.523 1.327.174l.421-.376a1.148 1.148 0 0 1 1.592.083l.376.376a1.148 1.148 0 0 1-.083 1.592l-.376.421c-.35.399-.25 1.005.174 1.327a6.5 6.5 0 0 0 2.23 1.137c.478.09.846.518.846 1.087v.532c0 .523-.368.939-.862 1.073a8.88 8.88 0 0 1-1.099.241c-.449.075-.803.465-.803.952v.532c0 .665-.546 1.215-1.29 1.279A8.2 8.2 0 0 1 8 16a8.2 8.2 0 0 1-.701-.031C6.556 15.905 6.01 15.355 6.01 14.69v-.532c0-.487-.354-.877-.803-.952a8.88 8.88 0 0 1-1.099-.241c-.494-.134-.862-.55-.862-1.073v-.532c0-.57.368-.997.846-1.087a6.5 6.5 0 0 0 2.23-1.137c.423-.322.523-.928.174-1.327l-.376-.421a1.148 1.148 0 0 1 .083-1.592l.376-.376a1.148 1.148 0 0 1 1.592.083l.421.376c.399.35 1.005.25 1.327-.174a6.5 6.5 0 0 0 1.137-2.23c.09-.478.518-.846 1.087-.846h.532c.523 0 .939.368 1.073.862.099.36.18.727.241 1.099.075.449.465.803.952.803h.532c.665 0 1.215.546 1.279 1.29.02.23.031.463.031.701a8.2 8.2 0 0 1-.031.701c-.064.744-.614 1.29-1.279 1.29h-.532c-.487 0-.877.354-.952.803a8.88 8.88 0 0 1-.241 1.099c-.134.494-.55.862-1.073.862h-.532c-.57 0-.997-.368-1.087-.846a6.5 6.5 0 0 0-1.137-2.23c-.322-.423-.928-.523-1.327-.174l-.421.376a1.148 1.148 0 0 1-1.592-.083l-.376-.376a1.148 1.148 0 0 1 .083-1.592l.376-.421c.35-.399.25-1.005-.174-1.327a6.5 6.5 0 0 0-2.23-1.137C1.368 9.997 1 9.57 1 9v-.532c0-.523.368-.939.862-1.073.36-.099.727-.18 1.099-.241.449-.075.803-.465.803-.952V1.31c0-.665.546-1.215 1.29-1.279C5.8.031 5.9.031 6 .031a8 8 0 0 1 2 0ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg></span> 后端配置</div>
     <div class="nav-item"        data-sec="index"    onclick="nav('index')">   <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5Zm8 0A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5Zm-8 8A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5Zm8 0A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5Z"/></svg></span> 索引</div>
     <div class="nav-item"        data-sec="services" onclick="nav('services')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v2A1.5 1.5 0 0 0 1.5 7h13A1.5 1.5 0 0 0 16 5.5v-2A1.5 1.5 0 0 0 14.5 2ZM1.5 9A1.5 1.5 0 0 0 0 10.5v2A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 9ZM3 4.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Zm0 6a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Z"/></svg></span> 服务</div>
+    <div class="nav-item"        data-sec="skills"   onclick="nav('skills')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg></span> Skills</div>
     <div class="nav-item"        data-sec="status"   onclick="nav('status')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 11a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Zm5-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Zm5-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1Z"/></svg></span> 状态</div>
   </nav>
 </aside>
@@ -335,6 +357,75 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     <button class="btn btn-secondary" onclick="runInit()" style="flex-shrink:0"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg> nexus init</button>
   </div>
   <div id="init-out" style="font-size:13px;color:var(--muted);margin-top:8px;line-height:1.8"></div>
+</section>
+
+<!-- ── Skills ─────────────────────────────────────────── -->
+<section class="section" id="sec-skills">
+  <div class="sec-head">
+    <div class="sec-title">Skills</div>
+    <div class="sec-desc">查看、编辑和创建 Persona 驱动的 Skill 模板。</div>
+  </div>
+
+  <!-- New skill form -->
+  <div class="new-skill-form" id="new-skill-form" style="display:none">
+    <div class="form-sec-title" style="margin-bottom:12px">新建 Skill</div>
+    <div class="grid4" style="margin-bottom:10px">
+      <div class="field"><label class="lbl">名称</label><input type="text" id="ns-name" placeholder="my-skill"></div>
+      <div class="field"><label class="lbl">分类</label><input type="text" id="ns-cat" placeholder="engineering"></div>
+      <div class="field"><label class="lbl">Persona</label>
+        <select id="ns-persona">
+          <option value="">— 无 —</option>
+          <option value="engineer">engineer</option>
+          <option value="architect">architect</option>
+          <option value="product">product</option>
+          <option value="qa">qa</option>
+        </select>
+      </div>
+      <div class="field"><label class="lbl">描述</label><input type="text" id="ns-desc" placeholder="简短描述"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-primary btn-sm" onclick="createSkill()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg> 创建</button>
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('new-skill-form').style.display='none'">取消</button>
+    </div>
+  </div>
+
+  <!-- Toolbar -->
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+    <button class="btn btn-primary btn-sm" onclick="toggleNewSkillForm()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg> 新建 Skill</button>
+    <button class="btn btn-secondary btn-sm" onclick="loadSkills()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新</button>
+    <input type="text" id="skill-filter" placeholder="搜索 skill…" style="width:200px" oninput="filterSkills(this.value)">
+    <span id="skills-count" style="font-size:12px;color:var(--muted)"></span>
+  </div>
+
+  <div style="display:flex;gap:16px;align-items:flex-start">
+    <!-- Left: skill list -->
+    <div style="flex:1;min-width:0" id="skills-list-col">
+      <div id="skills-list">
+        <p style="color:var(--muted);font-size:13px">加载中…</p>
+      </div>
+    </div>
+    <!-- Right: editor -->
+    <div style="width:480px;flex-shrink:0" id="skill-editor-col" style="display:none">
+      <div class="skill-editor" id="skill-editor" style="display:none">
+        <div class="skill-editor-head">
+          <div>
+            <div class="skill-editor-title" id="ed-title">—</div>
+            <div class="skill-editor-slug" id="ed-slug">—</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-primary btn-sm" onclick="saveSkill()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-8.5C1 2.784 1.784 2 2.75 2h8.5c.966 0 1.75.784 1.75 1.75v1.5a.75.75 0 0 1-1.5 0v-1.5a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h.75v-3.25A1.75 1.75 0 0 1 5 9h6a1.75 1.75 0 0 1 1.75 1.75v3.25h.5a.25.25 0 0 0 .25-.25v-5.5a.75.75 0 0 1 1.5 0v5.5A1.75 1.75 0 0 1 13.25 15h-10.5A1.75 1.75 0 0 1 1 13.25v-1a.75.75 0 0 1 1.5 0v1c0 .138.112.25.25.25Zm3.5 0v-3.25a.25.25 0 0 1 .25-.25h6a.25.25 0 0 1 .25.25V14Z"/></svg> 保存</button>
+            <button class="btn btn-secondary btn-sm" onclick="closeEditor()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg></button>
+          </div>
+        </div>
+        <div style="margin-bottom:10px;display:flex;gap:8px;font-size:12px;color:var(--muted)">
+          <span id="ed-persona-badge" class="skill-persona"></span>
+          <span id="ed-tags-row" class="skill-tags"></span>
+        </div>
+        <textarea class="skill-body" id="ed-body" spellcheck="false"></textarea>
+        <div id="ed-save-status" style="font-size:12px;color:var(--muted);margin-top:6px;text-align:right"></div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <!-- ── Status ─────────────────────────────────────────── -->
@@ -615,6 +706,130 @@ async function loadStatus() {
   } catch(e) { document.getElementById('stat-grid').innerHTML = `<p style="color:var(--red)">${e.message}</p>` }
 }
 
+// ── Skills ───────────────────────────────────────────────────────────────────
+let _skills = []
+let _activeSlug = null
+
+async function loadSkills() {
+  try {
+    const d = await (await fetch('/ui/api/skills')).json()
+    _skills = d.skills || []
+    document.getElementById('skills-count').textContent = `${_skills.length} 个 skill`
+    renderSkillList(_skills)
+  } catch(e) { document.getElementById('skills-list').innerHTML = `<p style="color:var(--red)">${X(e.message)}</p>` }
+}
+
+function filterSkills(q) {
+  const lq = q.toLowerCase()
+  const filtered = lq ? _skills.filter(s =>
+    s.name.includes(lq) || s.category.includes(lq) ||
+    (s.description||'').toLowerCase().includes(lq) ||
+    (s.tags||[]).some(t => t.includes(lq))
+  ) : _skills
+  renderSkillList(filtered)
+}
+
+function renderSkillList(skills) {
+  const bycat = {}
+  for (const s of skills) (bycat[s.category] = bycat[s.category]||[]).push(s)
+  const el = document.getElementById('skills-list')
+  if (!skills.length) { el.innerHTML = '<p style="color:var(--muted);font-size:13px">无匹配 skill。</p>'; return }
+  el.innerHTML = Object.entries(bycat).sort(([a],[b])=>a.localeCompare(b)).map(([cat, list]) => `
+    <div class="skill-cat">
+      <div class="skill-cat-title">
+        <span>${X(cat)}</span>
+        <span style="color:var(--faint);font-weight:400">${list.length}</span>
+      </div>
+      <div class="skill-list">
+        ${list.sort((a,b)=>a.name.localeCompare(b.name)).map(s => `
+          <div class="skill-row${_activeSlug===s.slug?' active':''}" onclick="openSkill('${X(s.slug)}')">
+            <div class="skill-meta">
+              <div class="skill-name">${X(s.name)}</div>
+              ${s.description?`<div class="skill-desc">${X(s.description)}</div>`:''}
+            </div>
+            ${s.persona?`<span class="skill-persona">${X(s.persona)}</span>`:''}
+            <div class="skill-tags">${(s.tags||[]).slice(0,3).map(t=>`<span class="skill-tag">${X(t)}</span>`).join('')}</div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('')
+}
+
+async function openSkill(slug) {
+  _activeSlug = slug
+  renderSkillList(document.getElementById('skill-filter').value
+    ? _skills.filter(s => {
+        const q = document.getElementById('skill-filter').value.toLowerCase()
+        return s.name.includes(q)||s.category.includes(q)||(s.description||'').toLowerCase().includes(q)
+      }) : _skills)
+  try {
+    const d = await (await fetch(`/ui/api/skills/${encodeURIComponent(slug)}`)).json()
+    if (d.error) { toast(d.error, 'err'); return }
+    const editor = document.getElementById('skill-editor')
+    editor.style.display = 'block'
+    document.getElementById('ed-title').textContent = d.name
+    document.getElementById('ed-slug').textContent = d.slug
+    document.getElementById('ed-body').value = d.content
+    const pb = document.getElementById('ed-persona-badge')
+    pb.textContent = d.persona ? d.persona : ''
+    pb.style.display = d.persona ? '' : 'none'
+    document.getElementById('ed-tags-row').innerHTML = (d.tags||[]).map(t=>`<span class="skill-tag">${X(t)}</span>`).join('')
+    document.getElementById('ed-save-status').textContent = ''
+    document.getElementById('skill-editor-col').style.display = 'block'
+  } catch(e) { toast('加载失败: '+e.message, 'err') }
+}
+
+function closeEditor() {
+  _activeSlug = null
+  document.getElementById('skill-editor').style.display = 'none'
+  document.getElementById('skill-editor-col').style.display = 'none'
+  renderSkillList(_skills)
+}
+
+async function saveSkill() {
+  if (!_activeSlug) return
+  const content = document.getElementById('ed-body').value
+  const st = document.getElementById('ed-save-status')
+  st.textContent = '保存中…'
+  try {
+    const r = await fetch(`/ui/api/skills/${encodeURIComponent(_activeSlug)}`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({content})
+    })
+    const d = await r.json()
+    if (d.error) { st.textContent = '❌ '+d.error; toast(d.error,'err'); return }
+    st.textContent = '✅ 已保存'
+    toast('Skill 已保存')
+    await loadSkills()
+  } catch(e) { st.textContent = '❌ '+e.message; toast(e.message,'err') }
+}
+
+function toggleNewSkillForm() {
+  const f = document.getElementById('new-skill-form')
+  f.style.display = f.style.display === 'none' ? 'block' : 'none'
+}
+
+async function createSkill() {
+  const name = document.getElementById('ns-name').value.trim()
+  const cat  = document.getElementById('ns-cat').value.trim()
+  const persona = document.getElementById('ns-persona').value
+  const desc = document.getElementById('ns-desc').value.trim()
+  if (!name || !cat) { toast('名称和分类必填', 'err'); return }
+  try {
+    const r = await fetch('/ui/api/skills', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({name, category: cat, persona, description: desc})
+    })
+    const d = await r.json()
+    if (d.error) { toast(d.error, 'err'); return }
+    toast('Skill 已创建')
+    document.getElementById('new-skill-form').style.display = 'none'
+    await loadSkills()
+    openSkill(`${cat}/${name}`)
+  } catch(e) { toast(e.message, 'err') }
+}
+
 // ── Utils ────────────────────────────────────────────────────────────────────
 function X(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') }
 
@@ -623,6 +838,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderCards([])
   await loadCfg()
   await pollSvcs()
+  await loadSkills()
   setInterval(pollSvcs, 5000)
 })
 </script>
@@ -781,6 +997,100 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
             "backend":       cfg.backend.type,
             "services":      svcs,
         }
+
+    # ── Skills ───────────────────────────────────────────────────────────────
+
+    @router.get("/api/skills")
+    async def api_list_skills():
+        from nexus.skills.registry import get_registry
+        reg = get_registry()
+        skills = reg.list()
+        return {
+            "skills": [
+                {
+                    "slug":        s.slug,
+                    "name":        s.name,
+                    "category":    s.category,
+                    "description": s.description,
+                    "persona":     s.persona,
+                    "tags":        s.tags,
+                    "expose":      s.expose,
+                    "builtin":     str(s.source_path).startswith(
+                                       str(Path(__file__).parent.parent / "skills" / "builtin")
+                                   ),
+                }
+                for s in skills
+            ]
+        }
+
+    @router.get("/api/skills/{slug:path}")
+    async def api_get_skill(slug: str):
+        from nexus.skills.registry import get_registry
+        reg = get_registry()
+        skill = reg.get_by_slug(slug)
+        if not skill:
+            return JSONResponse({"error": f"Skill not found: {slug}"}, status_code=404)
+        return {
+            "slug":        skill.slug,
+            "name":        skill.name,
+            "category":    skill.category,
+            "description": skill.description,
+            "persona":     skill.persona,
+            "tags":        skill.tags,
+            "expose":      skill.expose,
+            "content":     skill.content,
+            "source_path": str(skill.source_path),
+            "builtin":     str(skill.source_path).startswith(
+                               str(Path(__file__).parent.parent / "skills" / "builtin")
+                           ),
+        }
+
+    @router.post("/api/skills/{slug:path}")
+    async def api_save_skill(slug: str, request: Request):
+        from nexus.skills.registry import get_registry
+        import re as _re
+        body = await request.json()
+        content: str = body.get("content", "")
+        reg = get_registry()
+        skill = reg.get_by_slug(slug)
+        if not skill:
+            return JSONResponse({"error": f"Skill not found: {slug}"}, status_code=404)
+        # Write back to source file, preserving frontmatter
+        src = skill.source_path.read_text(encoding="utf-8")
+        fm_match = _re.match(r"^---\s*\n(.*?)\n---\s*\n", src, _re.DOTALL)
+        if fm_match:
+            new_src = src[:fm_match.end()] + content.strip() + "\n"
+        else:
+            new_src = content.strip() + "\n"
+        skill.source_path.write_text(new_src, encoding="utf-8")
+        reg.reload()
+        return {"ok": True, "slug": slug}
+
+    @router.post("/api/skills")
+    async def api_create_skill(request: Request):
+        from nexus.skills.registry import get_registry
+        body = await request.json()
+        name     = (body.get("name") or "").strip().replace(" ", "-")
+        category = (body.get("category") or "").strip()
+        persona  = (body.get("persona") or "").strip()
+        desc     = (body.get("description") or "").strip()
+        if not name or not category:
+            return JSONResponse({"error": "name 和 category 必填"}, status_code=400)
+        user_dir = Path.home() / ".nexus" / "skills" / category
+        user_dir.mkdir(parents=True, exist_ok=True)
+        dest = user_dir / f"{name}.md"
+        if dest.exists():
+            return JSONResponse({"error": f"已存在: {dest}"}, status_code=409)
+        expose_str = "  - slash_command\n  - mcp_tool"
+        persona_line = f"persona: {persona}" if persona else "# persona: engineer"
+        dest.write_text(
+            f"---\nname: {name}\n{persona_line}\ndescription: {desc}\n"
+            f"tags: [{category}]\nexpose:\n{expose_str}\n---\n\n"
+            f"## Task\n\n描述这个 Skill 的任务内容。\n\n$ARGUMENTS\n\n```\n$SELECTION\n```\n",
+            encoding="utf-8",
+        )
+        get_registry().reload()
+        return {"ok": True, "slug": f"{category}/{name}"}
 
     # ── Init ──────────────────────────────────────────────────────────────────
 
