@@ -296,11 +296,13 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
 
     env = os.environ.copy()
-    env["ANTHROPIC_BASE_URL"] = base_url
-    env["ANTHROPIC_API_KEY"]  = "sk-ant-nexus-local-key"
+    env["ANTHROPIC_BASE_URL"]   = base_url
+    env["ANTHROPIC_AUTH_TOKEN"] = "nexus-local"   # mirrors ollama's approach
+    env["ANTHROPIC_API_KEY"]    = ""              # explicitly empty so SDK uses AUTH_TOKEN
+    env["ANTHROPIC_MODEL"]      = cfg.backend.llm_model  # shown in Claude Code header
 
     try:
-        sp.run(["claude", "--bare"], env=env)
+        sp.run(["claude"], env=env)
     except FileNotFoundError:
         console.print(
             "[red]Claude Code CLI not found.[/red]  "

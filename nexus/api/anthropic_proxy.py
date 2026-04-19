@@ -339,4 +339,20 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
                       "created": 0, "owned_by": "local"}],
         }
 
+    # Claude Code calls this for token budget estimation — must return 200
+    # or it falls into exponential-backoff retry loops on subsequent calls.
+    @router.post("/v1/messages/count_tokens")
+    async def count_tokens(request: Request):
+        body = await request.json()
+        # Rough estimate: 1 token ≈ 4 chars of combined message content
+        text = " ".join(
+            (m.get("content") or "") if isinstance(m.get("content"), str)
+            else " ".join(b.get("text", "") for b in m.get("content", [])
+                          if isinstance(b, dict) and b.get("type") == "text")
+            for m in body.get("messages", [])
+        )
+        if body.get("system"):
+            text += " " + (body["system"] if isinstance(body["system"], str) else "")
+        return JSONResponse({"input_tokens": max(1, len(text) // 4)})
+
     return router
