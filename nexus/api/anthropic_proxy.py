@@ -308,6 +308,9 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
         if body.get("tool_choice"):
             oai_body["tool_choice"] = _to_oai_tool_choice(body["tool_choice"])
 
+        # Always report the local model name back (not the Claude model Claude Code sent)
+        local_model = backend.llm_model
+
         async with httpx.AsyncClient(timeout=backend.request_timeout) as client:
             if stream:
                 oai_resp = await client.send(
@@ -317,7 +320,7 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
                     stream=True,
                 )
                 return StreamingResponse(
-                    _stream(oai_resp, model),
+                    _stream(oai_resp, local_model),
                     media_type="text/event-stream",
                 )
             else:
@@ -325,7 +328,7 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
                     _oai_url(), json=oai_body, headers=_headers()
                 )
                 oai_resp.raise_for_status()
-                return JSONResponse(_oai_to_anthropic(oai_resp.json(), model))
+                return JSONResponse(_oai_to_anthropic(oai_resp.json(), local_model))
 
     # Anthropic SDK also hits /v1/models for listing
     @router.get("/v1/models")

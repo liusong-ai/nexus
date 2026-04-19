@@ -221,8 +221,47 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
         raise SystemExit(1)
 
     cfg = _load_config(config)
+
+    # ── Model picker ──────────────────────────────────────────────────────
     if model:
         cfg.backend.llm_model = model
+    else:
+        # Fetch available models from the configured backend
+        try:
+            import httpx as _httpx
+            b = cfg.backend
+            if b.type == "ollama":
+                resp = _httpx.get(b.base_url.rstrip("/") + "/api/tags", timeout=5)
+                models = [m["name"] for m in resp.json().get("models", [])]
+            else:
+                url = b.base_url.rstrip("/")
+                if not url.endswith("/v1"):
+                    url += "/v1"
+                resp = _httpx.get(
+                    url + "/models",
+                    headers={"Authorization": f"Bearer {b.api_key}"},
+                    timeout=5,
+                )
+                models = [m["id"] for m in resp.json().get("data", [])]
+        except Exception:
+            models = []
+
+        if models:
+            console.print("\n[bold]Select model for Claude Code:[/bold]  (↑/↓ or number)\n")
+            for i, m in enumerate(models, 1):
+                marker = "[green]►[/green]" if m == cfg.backend.llm_model else " "
+                console.print(f"  {marker} {i}. {m}")
+            console.print()
+            choice = click.prompt(
+                "Model number",
+                default="1",
+                show_default=True,
+            ).strip()
+            try:
+                cfg.backend.llm_model = models[int(choice) - 1]
+            except (ValueError, IndexError):
+                cfg.backend.llm_model = models[0]
+            console.print(f"  Using: [cyan]{cfg.backend.llm_model}[/cyan]\n")
 
     port = api_port or cfg.api.port
     host = cfg.api.host
