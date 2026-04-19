@@ -331,16 +331,16 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   <div class="svc-row">
     <div class="svc-info">
       <div class="svc-name">MCP Server</div>
-      <div class="svc-url" id="svc-mcp-url">stdio</div>
+      <div class="svc-url" id="svc-mcp-url">http://127.0.0.1:8080/mcp</div>
     </div>
     <div class="svc-actions">
       <span id="svc-mcp-badge" class="badge badge-gray">未启动</span>
       <select id="svc-mcp-t" style="width:90px" onchange="onMcpTransport()">
-        <option value="stdio">stdio</option>
         <option value="http">http</option>
+        <option value="stdio">stdio</option>
       </select>
-      <input type="number" id="svc-mcp-port" value="8080" style="width:72px" disabled>
-      <button class="btn btn-primary btn-sm" onclick="startSvc('mcp')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
+      <input type="number" id="svc-mcp-port" value="8080" style="width:72px" oninput="onMcpTransport()">
+      <button class="btn btn-primary btn-sm" id="svc-mcp-start" onclick="startSvc('mcp')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
       <button class="btn btn-danger  btn-sm" onclick="stopSvc('mcp')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
     </div>
   </div>
@@ -636,8 +636,20 @@ function idxDone()    { if (_idxSrc) { _idxSrc.close(); _idxSrc = null }; docume
 // ── Services ─────────────────────────────────────────────────────────────────
 function onMcpTransport() {
   const t = document.getElementById('svc-mcp-t').value
-  document.getElementById('svc-mcp-url').textContent = t
-  document.getElementById('svc-mcp-port').disabled = t !== 'http'
+  const port = document.getElementById('svc-mcp-port').value
+  const startBtn = document.getElementById('svc-mcp-start')
+  if (t === 'stdio') {
+    document.getElementById('svc-mcp-url').textContent = 'stdio — 由 Agent 直接调用，无需在此启动'
+    document.getElementById('svc-mcp-port').disabled = true
+    startBtn.disabled = true
+    startBtn.title = 'stdio 模式由 Agent 进程直接启动，不需要在后台运行'
+  } else {
+    const p = document.getElementById('svc-mcp-port').value || '8080'
+    document.getElementById('svc-mcp-url').textContent = `http://127.0.0.1:${p}/mcp`
+    document.getElementById('svc-mcp-port').disabled = false
+    startBtn.disabled = false
+    startBtn.title = ''
+  }
 }
 
 async function startSvc(name) {
