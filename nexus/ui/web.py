@@ -161,15 +161,15 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
 
 <aside class="sidebar">
   <div class="logo">
-    <div class="logo-name">⚡ Nexus</div>
+    <div class="logo-name" style="display:flex;align-items:center;gap:6px"><svg viewBox="0 0 16 16" width="16" height="16" fill="url(#lg)" style="flex-shrink:0"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#58a6ff"/><stop offset="100%" stop-color="#a371f7"/></linearGradient></defs><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg>Nexus</div>
     <div class="logo-sub">Local AI Infrastructure</div>
   </div>
   <nav class="nav">
-    <div class="nav-item active" data-sec="launch"   onclick="nav('launch')">  <span class="nav-icon">🚀</span> Launch</div>
-    <div class="nav-item"        data-sec="backend"  onclick="nav('backend')"> <span class="nav-icon">⚙️</span> 后端配置</div>
-    <div class="nav-item"        data-sec="index"    onclick="nav('index')">   <span class="nav-icon">📚</span> 索引</div>
-    <div class="nav-item"        data-sec="services" onclick="nav('services')"><span class="nav-icon">🖥</span> 服务</div>
-    <div class="nav-item"        data-sec="status"   onclick="nav('status')">  <span class="nav-icon">📊</span> 状态</div>
+    <div class="nav-item active" data-sec="launch"   onclick="nav('launch')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg></span> Launch</div>
+    <div class="nav-item"        data-sec="backend"  onclick="nav('backend')"> <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 9.99 1.31v.532c0 .487.354.877.803.952.372.061.739.142 1.099.241.494.134.862.55.862 1.073v.532c0 .57-.368.997-.846 1.087a6.5 6.5 0 0 0-2.23 1.137c-.423.322-.523.928-.174 1.327l.376.421a1.148 1.148 0 0 1-.083 1.592l-.376.376a1.148 1.148 0 0 1-1.592-.083l-.421-.376c-.399-.35-1.005-.25-1.327.174a6.5 6.5 0 0 0-1.137 2.23c-.09.478-.518.846-1.087.846h-.532c-.523 0-.939-.368-1.073-.862a8.88 8.88 0 0 1-.241-1.099c-.075-.449-.465-.803-.952-.803H1.31c-.665 0-1.215-.546-1.279-1.29A8.2 8.2 0 0 1 0 8a8.2 8.2 0 0 1 .031-.701C.095 6.556.645 6.01 1.31 6.01h.532c.487 0 .877-.354.952-.803.061-.372.142-.739.241-1.099.134-.494.55-.862 1.073-.862h.532c.57 0 .997.368 1.087.846a6.5 6.5 0 0 0 1.137 2.23c.322.423.928.523 1.327.174l.421-.376a1.148 1.148 0 0 1 1.592.083l.376.376a1.148 1.148 0 0 1-.083 1.592l-.376.421c-.35.399-.25 1.005.174 1.327a6.5 6.5 0 0 0 2.23 1.137c.478.09.846.518.846 1.087v.532c0 .523-.368.939-.862 1.073a8.88 8.88 0 0 1-1.099.241c-.449.075-.803.465-.803.952v.532c0 .665-.546 1.215-1.29 1.279A8.2 8.2 0 0 1 8 16a8.2 8.2 0 0 1-.701-.031C6.556 15.905 6.01 15.355 6.01 14.69v-.532c0-.487-.354-.877-.803-.952a8.88 8.88 0 0 1-1.099-.241c-.494-.134-.862-.55-.862-1.073v-.532c0-.57.368-.997.846-1.087a6.5 6.5 0 0 0 2.23-1.137c.423-.322.523-.928.174-1.327l-.376-.421a1.148 1.148 0 0 1 .083-1.592l.376-.376a1.148 1.148 0 0 1 1.592.083l.421.376c.399.35 1.005.25 1.327-.174a6.5 6.5 0 0 0 1.137-2.23c.09-.478.518-.846 1.087-.846h.532c.523 0 .939.368 1.073.862.099.36.18.727.241 1.099.075.449.465.803.952.803h.532c.665 0 1.215.546 1.279 1.29.02.23.031.463.031.701a8.2 8.2 0 0 1-.031.701c-.064.744-.614 1.29-1.279 1.29h-.532c-.487 0-.877.354-.952.803a8.88 8.88 0 0 1-.241 1.099c-.134.494-.55.862-1.073.862h-.532c-.57 0-.997-.368-1.087-.846a6.5 6.5 0 0 0-1.137-2.23c-.322-.423-.928-.523-1.327-.174l-.421.376a1.148 1.148 0 0 1-1.592-.083l-.376-.376a1.148 1.148 0 0 1 .083-1.592l.376-.421c.35-.399.25-1.005-.174-1.327a6.5 6.5 0 0 0-2.23-1.137C1.368 9.997 1 9.57 1 9v-.532c0-.523.368-.939.862-1.073.36-.099.727-.18 1.099-.241.449-.075.803-.465.803-.952V1.31c0-.665.546-1.215 1.29-1.279C5.8.031 5.9.031 6 .031a8 8 0 0 1 2 0ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg></span> 后端配置</div>
+    <div class="nav-item"        data-sec="index"    onclick="nav('index')">   <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5Zm8 0A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5Zm-8 8A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5Zm8 0A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5Z"/></svg></span> 索引</div>
+    <div class="nav-item"        data-sec="services" onclick="nav('services')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v2A1.5 1.5 0 0 0 1.5 7h13A1.5 1.5 0 0 0 16 5.5v-2A1.5 1.5 0 0 0 14.5 2ZM1.5 9A1.5 1.5 0 0 0 0 10.5v2A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 9ZM3 4.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Zm0 6a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Z"/></svg></span> 服务</div>
+    <div class="nav-item"        data-sec="status"   onclick="nav('status')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 11a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Zm5-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Zm5-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1Z"/></svg></span> 状态</div>
   </nav>
 </aside>
 
@@ -183,7 +183,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   </div>
   <div class="card-grid" id="launch-grid"></div>
   <div style="margin-top:14px;display:flex;align-items:center;gap:12px">
-    <button class="btn btn-secondary btn-sm" onclick="refreshModels()">🔄 刷新模型列表</button>
+    <button class="btn btn-secondary btn-sm" onclick="refreshModels()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新模型列表</button>
     <span id="launch-status" style="font-size:12px;color:var(--muted)"></span>
   </div>
 </section>
@@ -221,7 +221,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
         <label class="lbl">LLM 模型</label>
         <select id="cfg-lmodel" style="width:100%"><option value="">— 点击获取 —</option></select>
       </div>
-      <button class="btn btn-secondary btn-sm" onclick="fetchLLMModels()" style="flex-shrink:0;align-self:flex-end;margin-bottom:1px">🔄 获取</button>
+      <button class="btn btn-secondary btn-sm" onclick="fetchLLMModels()" style="flex-shrink:0;align-self:flex-end;margin-bottom:1px"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 获取</button>
     </div>
   </div>
 
@@ -242,7 +242,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
         <label class="lbl">Embedding 模型</label>
         <select id="cfg-emodel" style="width:100%"><option value="">— 点击获取 —</option></select>
       </div>
-      <button class="btn btn-secondary btn-sm" onclick="fetchEmbedModels()" style="flex-shrink:0;align-self:flex-end;margin-bottom:1px">🔄 获取</button>
+      <button class="btn btn-secondary btn-sm" onclick="fetchEmbedModels()" style="flex-shrink:0;align-self:flex-end;margin-bottom:1px"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 获取</button>
     </div>
   </div>
 
@@ -257,8 +257,8 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   </div>
 
   <div style="display:flex;gap:10px;align-items:center">
-    <button class="btn btn-primary"    onclick="saveConfig()">💾 保存配置</button>
-    <button class="btn btn-secondary"  onclick="testConn()">🩺 测试连接</button>
+    <button class="btn btn-primary"    onclick="saveConfig()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-8.5C1 2.784 1.784 2 2.75 2h8.5c.966 0 1.75.784 1.75 1.75v1.5a.75.75 0 0 1-1.5 0v-1.5a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h.75v-3.25A1.75 1.75 0 0 1 5 9h6a1.75 1.75 0 0 1 1.75 1.75v3.25h.5a.25.25 0 0 0 .25-.25v-5.5a.75.75 0 0 1 1.5 0v5.5A1.75 1.75 0 0 1 13.25 15h-10.5A1.75 1.75 0 0 1 1 13.25v-1a.75.75 0 0 1 1.5 0v1c0 .138.112.25.25.25Zm3.5 0v-3.25a.25.25 0 0 1 .25-.25h6a.25.25 0 0 1 .25.25V14Z"/></svg> 保存配置</button>
+    <button class="btn btn-secondary"  onclick="testConn()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 测试连接</button>
     <span id="cfg-status" style="font-size:13px;color:var(--muted)"></span>
   </div>
 </section>
@@ -279,8 +279,8 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     </label>
   </div>
   <div style="display:flex;gap:8px;margin-bottom:14px">
-    <button class="btn btn-primary" id="idx-btn-start" onclick="startIndex()">▶ 开始索引</button>
-    <button class="btn btn-danger"  id="idx-btn-stop"  onclick="stopIndex()" disabled>⏹ 停止</button>
+    <button class="btn btn-primary" id="idx-btn-start" onclick="startIndex()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 开始索引</button>
+    <button class="btn btn-danger"  id="idx-btn-stop"  onclick="stopIndex()" disabled><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
   </div>
   <div id="idx-log" class="log-box">等待开始…</div>
 </section>
@@ -301,8 +301,8 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
       <span id="svc-api-badge" class="badge badge-gray">未启动</span>
       <input type="text"   id="svc-api-host" value="127.0.0.1" style="width:120px">
       <input type="number" id="svc-api-port" value="8000"      style="width:72px">
-      <button class="btn btn-primary btn-sm" onclick="startSvc('api')">▶ 启动</button>
-      <button class="btn btn-danger  btn-sm" onclick="stopSvc('api')">⏹ 停止</button>
+      <button class="btn btn-primary btn-sm" onclick="startSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
+      <button class="btn btn-danger  btn-sm" onclick="stopSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
     </div>
   </div>
 
@@ -318,8 +318,8 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
         <option value="http">http</option>
       </select>
       <input type="number" id="svc-mcp-port" value="8080" style="width:72px" disabled>
-      <button class="btn btn-primary btn-sm" onclick="startSvc('mcp')">▶ 启动</button>
-      <button class="btn btn-danger  btn-sm" onclick="stopSvc('mcp')">⏹ 停止</button>
+      <button class="btn btn-primary btn-sm" onclick="startSvc('mcp')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
+      <button class="btn btn-danger  btn-sm" onclick="stopSvc('mcp')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
     </div>
   </div>
 
@@ -332,7 +332,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   </p>
   <div class="field-row" style="max-width:520px">
     <div class="field"><input type="text" id="init-root" placeholder="/path/to/project"></div>
-    <button class="btn btn-secondary" onclick="runInit()" style="flex-shrink:0">⚙️ nexus init</button>
+    <button class="btn btn-secondary" onclick="runInit()" style="flex-shrink:0"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg> nexus init</button>
   </div>
   <div id="init-out" style="font-size:13px;color:var(--muted);margin-top:8px;line-height:1.8"></div>
 </section>
@@ -345,7 +345,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   </div>
   <div style="display:flex;gap:10px;align-items:center;margin-bottom:20px">
     <input type="text" id="st-project" value="default" style="width:180px">
-    <button class="btn btn-secondary" onclick="loadStatus()">🔄 刷新</button>
+    <button class="btn btn-secondary" onclick="loadStatus()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新</button>
   </div>
   <div class="stat-grid" id="stat-grid"></div>
   <div class="form-sec-title">服务进程</div>
@@ -568,10 +568,13 @@ async function stopSvc(name) {
   } catch(e) { toast('❌ '+e.message,'err') }
 }
 
+const IC_DOT_ON  = `<svg viewBox="0 0 8 8" width="8" height="8" fill="currentColor"><circle cx="4" cy="4" r="4"/></svg>`
+const IC_DOT_OFF = `<svg viewBox="0 0 8 8" width="8" height="8" fill="currentColor"><circle cx="4" cy="4" r="3" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>`
+
 function setBadge(name, status, pid) {
   const el = document.getElementById(`svc-${name}-badge`); if (!el) return
-  if (status === 'running') { el.className='badge badge-green'; el.textContent=`🟢 运行中 (PID ${pid})` }
-  else { el.className='badge badge-gray'; el.textContent='⏹ 已停止' }
+  if (status === 'running') { el.className='badge badge-green'; el.innerHTML=`${IC_DOT_ON} 运行中 (PID ${pid})` }
+  else { el.className='badge badge-gray'; el.innerHTML=`${IC_DOT_OFF} 已停止` }
 }
 
 async function pollSvcs() {
