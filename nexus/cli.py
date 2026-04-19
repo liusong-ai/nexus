@@ -381,19 +381,24 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
         import json as _json
         console.print("[bold]Launching OpenCode[/bold] with local backend …\n")
         oai_base = base_url + "/v1"
-        # OpenCode reads OPENAI_BASE_URL + injects config via OPENCODE_CONFIG_CONTENT
-        env["OPENAI_BASE_URL"]  = oai_base
-        env["OPENAI_API_KEY"]   = "nexus-local"
-        # Inject model config — model ID must carry "openai/" provider prefix
         model_id = cfg.backend.llm_model or "local"
+        # OpenCode requires @ai-sdk/openai-compatible provider config.
+        # OPENCODE_CONFIG_CONTENT is injected as project-level config (no env substitution).
         oc_cfg = {
-            "model": f"openai/{model_id}",
             "provider": {
-                "openai": {
-                    "baseURL": oai_base,
-                    "apiKey":  "nexus-local",
+                "nexus": {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": "Nexus",
+                    "options": {
+                        "baseURL": oai_base,
+                        "apiKey":  "nexus-local",
+                    },
+                    "models": {
+                        model_id: {"name": model_id},
+                    },
                 }
             },
+            "model": f"nexus/{model_id}",
         }
         env["OPENCODE_CONFIG_CONTENT"] = _json.dumps(oc_cfg)
         try:
