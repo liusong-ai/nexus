@@ -188,7 +188,8 @@ def mcp(transport: str | None, port: int | None, config: str | None) -> None:
     console.print(f"[bold]Nexus MCP[/bold] (transport={t})")
     srv = create_mcp_server(cfg)
     if t == "http":
-        srv.run(transport="streamable-http", port=p)
+        import uvicorn
+        uvicorn.run(srv.streamable_http_app(), host="127.0.0.1", port=p)
     else:
         srv.run(transport="stdio")
 

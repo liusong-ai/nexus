@@ -69,9 +69,11 @@ def main() -> None:
     _setup_logging(cfg)
     mcp = create_mcp_server(cfg)
 
-    log.info("Starting Nexus MCP server (transport=%s)", transport)
+    log.info("Starting Nexus MCP server (transport=%s, port=%s)", transport, port)
     if transport == "http":
-        mcp.run(transport="streamable-http", port=port)
+        import uvicorn
+        app = mcp.streamable_http_app()
+        uvicorn.run(app, host="127.0.0.1", port=port)
     else:
         mcp.run(transport="stdio")
 
