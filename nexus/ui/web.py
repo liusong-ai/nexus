@@ -105,20 +105,22 @@ body{font-family:-apple-system,'Segoe UI',system-ui,sans-serif;background:var(--
 .grid4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px}
 .field{margin-bottom:12px}
 label.lbl{display:block;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
-select,input[type=text],input[type=password],input[type=number]{width:100%;background:#010409;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
+select,input[type=text],input[type=password],input[type=number]{width:100%;height:34px;background:#010409;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:0 10px;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;-webkit-appearance:none;appearance:none;line-height:34px}
+select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238b949e' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:30px}
 select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,166,255,.1)}
 .field-row{display:flex;gap:8px;align-items:flex-end;margin-bottom:12px}
 .field-row .field{flex:1;margin-bottom:0}
+.field-row .btn{margin-bottom:0;flex-shrink:0}
 
 /* ── Buttons ── */
-.btn{padding:7px 14px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid;transition:all .15s;white-space:nowrap}
+.btn{height:34px;padding:0 14px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid;transition:all .15s;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .btn-primary{background:#1a7f37;border-color:#2ea043;color:#fff}
 .btn-primary:hover{background:#2ea043}
 .btn-secondary{background:var(--surface2);border-color:var(--border);color:var(--muted)}
 .btn-secondary:hover{color:var(--text);border-color:var(--muted)}
 .btn-danger{background:transparent;border-color:var(--red);color:var(--red)}
 .btn-danger:hover{background:rgba(248,81,73,.1)}
-.btn-sm{padding:5px 10px;font-size:12px}
+.btn-sm{height:28px;padding:0 10px;font-size:12px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ── Badges ── */
