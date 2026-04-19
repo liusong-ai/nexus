@@ -79,10 +79,11 @@ ollama = [
     "llama-index-embeddings-ollama>=0.4",
 ]
 
-# Gradio web UI panel
+# Gradio web UI panel + interactive launch picker
 ui = [
     "gradio>=4.0",
     "httpx>=0.27",
+    "questionary>=2.0",
 ]
 
 # All features

@@ -247,20 +247,27 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
             models = []
 
         if models:
-            console.print("\n[bold]Select model for Claude Code:[/bold]  (↑/↓ or number)\n")
-            for i, m in enumerate(models, 1):
-                marker = "[green]►[/green]" if m == cfg.backend.llm_model else " "
-                console.print(f"  {marker} {i}. {m}")
-            console.print()
-            choice = click.prompt(
-                "Model number",
-                default="1",
-                show_default=True,
-            ).strip()
             try:
-                cfg.backend.llm_model = models[int(choice) - 1]
-            except (ValueError, IndexError):
-                cfg.backend.llm_model = models[0]
+                import questionary
+                default = cfg.backend.llm_model if cfg.backend.llm_model in models else models[0]
+                selected = questionary.select(
+                    "Select model for Claude Code:",
+                    choices=models,
+                    default=default,
+                ).ask()
+                cfg.backend.llm_model = selected or default
+            except ImportError:
+                # fallback: numbered list
+                console.print("\n[bold]Select model for Claude Code:[/bold]\n")
+                for i, m in enumerate(models, 1):
+                    marker = "►" if m == cfg.backend.llm_model else " "
+                    console.print(f"  {marker} {i}. {m}")
+                console.print()
+                choice = click.prompt("Model number", default="1").strip()
+                try:
+                    cfg.backend.llm_model = models[int(choice) - 1]
+                except (ValueError, IndexError):
+                    cfg.backend.llm_model = models[0]
             console.print(f"  Using: [cyan]{cfg.backend.llm_model}[/cyan]\n")
 
     port = api_port or cfg.api.port
