@@ -178,22 +178,17 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
         stream  = body.get("stream", False)
 
-        async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
-            if stream:
-                oai_resp = await client.send(
-                    client.build_request("POST", oai_url, json=body, headers=headers),
-                    stream=True,
-                )
-
-                async def _passthrough():
-                    try:
-                        async for chunk in oai_resp.aiter_bytes():
+        if stream:
+            # Client must stay alive for the full stream — create it inside the generator
+            async def _passthrough():
+                async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
+                    async with client.stream("POST", oai_url, json=body, headers=headers) as resp:
+                        async for chunk in resp.aiter_bytes():
                             yield chunk
-                    finally:
-                        await oai_resp.aclose()
 
-                return StreamingResponse(_passthrough(), media_type="text/event-stream")
-            else:
+            return StreamingResponse(_passthrough(), media_type="text/event-stream")
+        else:
+            async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
                 oai_resp = await client.post(oai_url, json=body, headers=headers)
                 return JSONResponse(content=oai_resp.json(), status_code=oai_resp.status_code)
 
