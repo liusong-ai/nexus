@@ -1,0 +1,93 @@
+api:
+  api_key: null
+  cors_origins:
+  - http://localhost:*
+  host: 127.0.0.1
+  port: 8000
+backend:
+  api_key: '1234'
+  base_url: http://localhost:1234/v1
+  embed_api_key: null
+  embed_base_url: null
+  embed_batch_size: 32
+  embed_dim: 768
+  embed_model: text-embedding-nomic-embed-text-v1.5
+  embed_provider: api
+  llm_model: qwen/qwen3.6-35b-a3b
+  max_retries: 3
+  request_timeout: 120
+  type: lmstudio
+index:
+  doc_chunk_overlap: 64
+  doc_chunk_size: 512
+  include_extensions:
+  - .py
+  - .ts
+  - .tsx
+  - .js
+  - .jsx
+  - .go
+  - .rs
+  - .java
+  - .c
+  - .cpp
+  - .cs
+  - .rb
+  - .php
+  - .swift
+  - .kt
+  - .md
+  - .txt
+  - .rst
+  - .json
+  - .yaml
+  - .yml
+  - .toml
+  include_file_summary: true
+  include_imports: true
+  max_symbol_tokens: 1024
+  min_symbol_lines: 3
+  skip_dirs:
+  - node_modules
+  - .git
+  - .venv
+  - venv
+  - __pycache__
+  - dist
+  - build
+  - .next
+  - .nuxt
+  - target
+  - .cargo
+  - vendor
+  skip_patterns:
+  - '*.test.ts'
+  - '*.test.tsx'
+  - '*.spec.js'
+  - '*.spec.ts'
+  - '*_test.py'
+  - test_*.py
+  - '*.min.js'
+  - '*.min.css'
+  - '*.map'
+  - '*.lock'
+  - '*.pyc'
+  - '*.egg-info'
+logging:
+  file: ~/.nexus/nexus.log
+  level: INFO
+  max_size_mb: 10
+mcp:
+  http_port: 3000
+  prewarm: false
+  transport: stdio
+query:
+  dense_top_k: 20
+  reranker_model: BAAI/bge-reranker-base
+  reranker_top_k: 10
+  sparse_top_k: 20
+  top_k: 5
+  use_reranker: false
+storage:
+  path: ~/.nexus/indexes
+  type: chroma

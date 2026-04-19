@@ -97,6 +97,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     from nexus.api.anthropic_proxy import create_anthropic_router
     app.include_router(create_anthropic_router(cfg.backend))
 
+    # Web UI
+    from nexus.ui.web import create_ui_router
+    app.include_router(create_ui_router(cfg))
+
     # ── Auth dependency ───────────────────────────────────────────────────────
 
     def _check_auth(authorization: str | None = Header(default=None)) -> None:

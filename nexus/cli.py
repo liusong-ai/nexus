@@ -195,20 +195,96 @@ def mcp(transport: str | None, port: int | None, config: str | None) -> None:
 
 # ── nexus launch ──────────────────────────────────────────────────────────────
 
+_LAUNCH_TARGETS = ("claude", "codex", "opencode")
+
+
+def _fetch_models(backend: "BackendConfig") -> list[str]:  # type: ignore[name-defined]
+    try:
+        import httpx as _httpx
+        if backend.type == "ollama":
+            resp = _httpx.get(backend.base_url.rstrip("/") + "/api/tags", timeout=5)
+            return [m["name"] for m in resp.json().get("models", [])]
+        else:
+            url = backend.base_url.rstrip("/")
+            if not url.endswith("/v1"):
+                url += "/v1"
+            resp = _httpx.get(
+                url + "/models",
+                headers={"Authorization": f"Bearer {backend.api_key}"},
+                timeout=5,
+            )
+            return [m["id"] for m in resp.json().get("data", [])]
+    except Exception:
+        return []
+
+
+def _pick_model(models: list[str], current: str, label: str) -> str:
+    if not models:
+        return current
+    try:
+        import questionary
+        default = current if current in models else models[0]
+        selected = questionary.select(label, choices=models, default=default).ask()
+        return selected or default
+    except ImportError:
+        console.print(f"\n[bold]{label}[/bold]\n")
+        for i, m in enumerate(models, 1):
+            marker = "►" if m == current else " "
+            console.print(f"  {marker} {i}. {m}")
+        console.print()
+        choice = click.prompt("Model number", default="1").strip()
+        try:
+            return models[int(choice) - 1]
+        except (ValueError, IndexError):
+            return models[0]
+
+
+def _verify_model(backend: "BackendConfig") -> None:  # type: ignore[name-defined]
+    try:
+        import httpx as _httpx
+        _test = _httpx.post(
+            backend.base_url.rstrip("/") + "/v1/chat/completions",
+            json={"model": backend.llm_model,
+                  "messages": [{"role": "user", "content": "hi"}],
+                  "max_tokens": 1, "stream": False},
+            headers={"Authorization": f"Bearer {backend.api_key}"},
+            timeout=10,
+        )
+        if _test.status_code not in (200, 201):
+            console.print(
+                f"[red]Model '{backend.llm_model}' is not loaded in the backend "
+                f"(HTTP {_test.status_code}).[/red]\n"
+                "Please load it in LM Studio → Local Server first, then retry."
+            )
+            raise SystemExit(1)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        if "Timeout" in type(exc).__name__:
+            console.print(
+                f"[red]Timeout checking model '{backend.llm_model}'.[/red]  "
+                "Make sure it is loaded in LM Studio → Local Server."
+            )
+            raise SystemExit(1)
+
+
 @main.command("launch")
 @click.argument("target", default="claude")
 @click.option("--model", default=None, help="Override local LLM model")
 @click.option("--api-port", type=int, default=None, help="Nexus API port (default from config)")
 @click.option("--config", "-c", default=None)
 def launch(target: str, model: str | None, api_port: int | None, config: str | None) -> None:
-    """Launch an AI agent backed by the local Nexus API proxy.
+    """Launch an AI agent backed by the local Nexus API.
 
-    Sets ANTHROPIC_BASE_URL → Nexus, then starts the target agent.
-    Currently supported targets: claude (Claude Code CLI).
+    Supported targets: claude, codex, opencode.
 
     Examples:
 
       nexus launch claude
+
+      nexus launch codex
+
+      nexus launch opencode
 
       nexus launch claude --model qwen3:35b
     """
@@ -216,8 +292,8 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     import subprocess as sp
     import time
 
-    if target != "claude":
-        console.print(f"[red]Unknown target '{target}'. Supported: claude[/red]")
+    if target not in _LAUNCH_TARGETS:
+        console.print(f"[red]Unknown target '{target}'. Supported: {', '.join(_LAUNCH_TARGETS)}[/red]")
         raise SystemExit(1)
 
     cfg = _load_config(config)
@@ -226,48 +302,10 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     if model:
         cfg.backend.llm_model = model
     else:
-        # Fetch available models from the configured backend
-        try:
-            import httpx as _httpx
-            b = cfg.backend
-            if b.type == "ollama":
-                resp = _httpx.get(b.base_url.rstrip("/") + "/api/tags", timeout=5)
-                models = [m["name"] for m in resp.json().get("models", [])]
-            else:
-                url = b.base_url.rstrip("/")
-                if not url.endswith("/v1"):
-                    url += "/v1"
-                resp = _httpx.get(
-                    url + "/models",
-                    headers={"Authorization": f"Bearer {b.api_key}"},
-                    timeout=5,
-                )
-                models = [m["id"] for m in resp.json().get("data", [])]
-        except Exception:
-            models = []
-
+        models = _fetch_models(cfg.backend)
         if models:
-            try:
-                import questionary
-                default = cfg.backend.llm_model if cfg.backend.llm_model in models else models[0]
-                selected = questionary.select(
-                    "Select model for Claude Code:",
-                    choices=models,
-                    default=default,
-                ).ask()
-                cfg.backend.llm_model = selected or default
-            except ImportError:
-                # fallback: numbered list
-                console.print("\n[bold]Select model for Claude Code:[/bold]\n")
-                for i, m in enumerate(models, 1):
-                    marker = "►" if m == cfg.backend.llm_model else " "
-                    console.print(f"  {marker} {i}. {m}")
-                console.print()
-                choice = click.prompt("Model number", default="1").strip()
-                try:
-                    cfg.backend.llm_model = models[int(choice) - 1]
-                except (ValueError, IndexError):
-                    cfg.backend.llm_model = models[0]
+            label = f"Select model for {target}:"
+            cfg.backend.llm_model = _pick_model(models, cfg.backend.llm_model, label)
             console.print(f"  Using: [cyan]{cfg.backend.llm_model}[/cyan]\n")
 
     port = api_port or cfg.api.port
@@ -297,27 +335,77 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
             api_proc.terminate()
             raise SystemExit(1)
     except ImportError:
-        time.sleep(3)   # httpx not available — blind wait
+        time.sleep(3)
+
+    # Verify the selected model is actually loaded / responsive
+    try:
+        _verify_model(cfg.backend)
+    except SystemExit:
+        api_proc.terminate()
+        raise
 
     console.print(f"[green]✅ Nexus API ready[/green]  (model: [cyan]{cfg.backend.llm_model}[/cyan])")
-    console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
 
     env = os.environ.copy()
-    env["ANTHROPIC_BASE_URL"]   = base_url
-    env["ANTHROPIC_AUTH_TOKEN"] = "nexus-local"   # mirrors ollama's approach
-    env["ANTHROPIC_API_KEY"]    = ""              # explicitly empty so SDK uses AUTH_TOKEN
-    env["ANTHROPIC_MODEL"]      = cfg.backend.llm_model  # shown in Claude Code header
 
-    try:
-        sp.run(["claude"], env=env)
-    except FileNotFoundError:
-        console.print(
-            "[red]Claude Code CLI not found.[/red]  "
-            "Install it: [bold]npm install -g @anthropic-ai/claude-code[/bold]"
-        )
-    finally:
-        console.print("\n[dim]Stopping Nexus API proxy…[/dim]")
-        api_proc.terminate()
+    if target == "claude":
+        console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
+        env["ANTHROPIC_BASE_URL"]   = base_url
+        env["ANTHROPIC_AUTH_TOKEN"] = "nexus-local"
+        env["ANTHROPIC_API_KEY"]    = ""
+        env["ANTHROPIC_MODEL"]      = cfg.backend.llm_model
+        try:
+            sp.run(["claude"], env=env)
+        except FileNotFoundError:
+            console.print(
+                "[red]Claude Code CLI not found.[/red]  "
+                "Install it: [bold]npm install -g @anthropic-ai/claude-code[/bold]"
+            )
+
+    elif target == "codex":
+        console.print("[bold]Launching Codex[/bold] with local backend …\n")
+        oai_base = base_url + "/v1"
+        env["OPENAI_BASE_URL"] = oai_base
+        env["OPENAI_API_BASE"] = oai_base   # older builds
+        env["OPENAI_API_KEY"]  = "nexus-local"
+        env["CODEX_MODEL"]     = cfg.backend.llm_model
+        try:
+            sp.run(["codex", "--oss"], env=env)
+        except FileNotFoundError:
+            console.print(
+                "[red]Codex CLI not found.[/red]  "
+                "Install it: [bold]npm install -g @openai/codex[/bold]"
+            )
+
+    elif target == "opencode":
+        import json as _json
+        console.print("[bold]Launching OpenCode[/bold] with local backend …\n")
+        oai_base = base_url + "/v1"
+        # OpenCode reads OPENAI_BASE_URL + injects config via OPENCODE_CONFIG_CONTENT
+        env["OPENAI_BASE_URL"]  = oai_base
+        env["OPENAI_API_KEY"]   = "nexus-local"
+        # Inject model config — model ID must carry "openai/" provider prefix
+        model_id = cfg.backend.llm_model or "local"
+        oc_cfg = {
+            "model": f"openai/{model_id}",
+            "provider": {
+                "openai": {
+                    "baseURL": oai_base,
+                    "apiKey":  "nexus-local",
+                }
+            },
+        }
+        env["OPENCODE_CONFIG_CONTENT"] = _json.dumps(oc_cfg)
+        try:
+            sp.run(["opencode"], env=env)
+        except FileNotFoundError:
+            console.print(
+                "[red]OpenCode CLI not found.[/red]  "
+                "Install it: [bold]npm install -g opencode-ai[/bold]"
+            )
+
+    console.print("\n[dim]Stopping Nexus API proxy…[/dim]")
+    api_proc.terminate()
 
 
 # ── nexus ui ──────────────────────────────────────────────────────────────────
@@ -325,21 +413,28 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
 @main.command("ui")
 @click.option("--host", default="127.0.0.1", show_default=True)
 @click.option("--port", type=int, default=7860, show_default=True)
-@click.option("--share", is_flag=True, help="Create a public Gradio share link")
+@click.option("--no-open", is_flag=True, help="Don't open browser automatically")
 @click.option("--config", "-c", default=None)
-def ui(host: str, port: int, share: bool, config: str | None) -> None:
-    """Launch the Gradio management panel."""
-    try:
-        from nexus.ui.app import launch
-    except ImportError:
-        console.print(
-            "[red]Gradio is not installed.[/red]  "
-            "Run: [bold]pip install 'nexus-ai\\[ui]'[/bold]"
-        )
-        raise SystemExit(1)
+def ui(host: str, port: int, no_open: bool, config: str | None) -> None:
+    """Launch the Nexus web management panel."""
+    import threading
+    import time
+    import webbrowser
+    import uvicorn
+    from nexus.api.server import create_app
+
     cfg = _load_config(config)
-    console.print(f"[bold]Nexus UI[/bold] → http://{host}:{port}")
-    launch(cfg, server_name=host, server_port=port, share=share)
+    url = f"http://{host}:{port}/ui"
+    console.print(f"[bold]Nexus UI[/bold] → {url}")
+    app = create_app(cfg)
+
+    if not no_open:
+        def _open():
+            time.sleep(1.2)
+            webbrowser.open(url)
+        threading.Thread(target=_open, daemon=True).start()
+
+    uvicorn.run(app, host=host, port=port)
 
 
 # ── nexus init ────────────────────────────────────────────────────────────────
