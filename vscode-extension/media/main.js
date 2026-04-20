@@ -60,6 +60,12 @@ const MODE_HINTS = {
 };
 
 function renderMessages() {
+  // Snapshot scroll state BEFORE rebuilding DOM
+  const { scrollTop, scrollHeight, clientHeight } = els.messages;
+  const wasNearBottom = scrollHeight - scrollTop - clientHeight < 80;
+  const prevScrollTop = scrollTop;
+  const prevScrollHeight = scrollHeight;
+
   els.messages.innerHTML = state.messages
     .map((message, index) => {
       if (message.role === "system") {
@@ -71,7 +77,14 @@ function renderMessages() {
       return `<div class="msg assistant">${renderAssistant(message, index)}</div>`;
     })
     .join("");
-  els.messages.scrollTop = els.messages.scrollHeight;
+
+  if (wasNearBottom) {
+    // User was at (or near) bottom — keep following the stream
+    els.messages.scrollTop = els.messages.scrollHeight;
+  } else {
+    // User scrolled up to read — restore their position
+    els.messages.scrollTop = prevScrollTop + (els.messages.scrollHeight - prevScrollHeight);
+  }
 }
 
 function renderAssistant(message, messageIndex) {
@@ -270,10 +283,11 @@ function renderCodeActions(content, messageIndex) {
   const blocks = getActionableCodeBlocks(content);
   if (!blocks.length) return "";
   const compact = blocks.length > 1;
+  // Always start collapsed — user opens on demand
   return `
     <div class="code-actions${compact ? " compact" : ""}">
-      <details class="code-actions-disclosure"${compact ? "" : " open"}>
-        <summary class="code-actions-summary">${compact ? `${blocks.length} code actions` : "Code actions"}</summary>
+      <details class="code-actions-disclosure">
+        <summary class="code-actions-summary">${blocks.length === 1 ? "Code actions" : `${blocks.length} code actions`}</summary>
         <div class="code-actions-list">
       ${blocks
         .map(
@@ -304,21 +318,40 @@ function renderCodeActions(content, messageIndex) {
 function renderContextBadge(context) {
   const contextChars = context ? (context.fileSnippet || "").length + (context.selectionText || "").length : 0;
   const approxTokens = Math.round(contextChars / 4);
-  const limit = 258000;
+  // Use a realistic local-model context window instead of Claude's 258k
+  const limit = 32000;
   const pct = Math.max(0, Math.min(100, Math.round((approxTokens / limit) * 100)));
   const active = Boolean(els.includeEditorContext.checked && context?.hasEditor);
   const usedLabel = formatTokenCount(approxTokens);
   const limitLabel = formatTokenCount(limit);
+
   if (els.contextMeter && els.contextMeterInner) {
-    els.contextMeter.style.setProperty("--meter-pct", `${pct}%`);
+    els.contextMeter.style.setProperty("--meter-pct", `${active ? Math.max(pct, 3) : 0}%`);
     els.contextMeter.dataset.active = active ? "true" : "false";
+    // Show pct text inside the ring when there is meaningful context
     els.contextMeterInner.textContent = "";
+    // Native title tooltip as fallback when custom tooltip is offscreen
+    els.contextMeter.title = active
+      ? `Context: ~${usedLabel} / ${limitLabel} tokens`
+      : "Context window (inactive)";
   }
+
   if (els.contextTooltipMeta) {
     els.contextTooltipMeta.textContent = active
-      ? `${usedLabel} / ${limitLabel} tokens used`
-      : `0 / ${limitLabel} tokens used`;
+      ? `~${usedLabel} / ${limitLabel} tokens used`
+      : `Context injection disabled`;
   }
+
+  // Show a compact token label next to the meter
+  let tokenLabel = document.getElementById("contextTokenLabel");
+  if (!tokenLabel) {
+    tokenLabel = document.createElement("span");
+    tokenLabel.id = "contextTokenLabel";
+    tokenLabel.style.cssText = "font-size:10px;opacity:.72;white-space:nowrap;color:var(--vscode-descriptionForeground)";
+    els.contextMeter.insertAdjacentElement("afterend", tokenLabel);
+  }
+  tokenLabel.textContent = active && approxTokens > 0 ? `~${usedLabel}` : "";
+
   return context;
 }
 
@@ -719,12 +752,13 @@ function extractCodeBlocks(value) {
 
 function getActionableCodeBlocks(value) {
   const blocks = extractCodeBlocks(value);
-  const codeLanguages = new Set(["js", "jsx", "ts", "tsx", "python", "py", "json", "yaml", "yml", "toml", "sh", "bash", "sql", "html", "css", "md"]);
+  const codeLanguages = new Set(["js", "jsx", "ts", "tsx", "python", "py", "json", "yaml", "yml", "toml", "sh", "bash", "sql", "html", "css"]);
   return blocks.filter((block) => {
     if (block.isPatch) return true;
-    if (!block.code || block.code.trim().length < 40) return false;
-    if (block.lineCount < 3) return false;
-    if (!block.language) return block.lineCount >= 6;
+    // Raise thresholds so brief examples don't produce action cards
+    if (!block.code || block.code.trim().length < 120) return false;
+    if (block.lineCount < 6) return false;
+    if (!block.language) return block.lineCount >= 12;
     return codeLanguages.has(block.language.toLowerCase());
   });
 }
