@@ -35,6 +35,8 @@ class SkillRunner:
         kwargs = {}
         if max_tokens:
             kwargs["max_tokens"] = max_tokens
+        if skill.model:
+            kwargs["model"] = skill.model
         return await self._backend.complete(prompt, temperature=temperature, **kwargs)
 
     async def stream(
@@ -49,6 +51,8 @@ class SkillRunner:
         kwargs = {}
         if max_tokens:
             kwargs["max_tokens"] = max_tokens
+        if skill.model:
+            kwargs["model"] = skill.model
         async for token in await self._backend.stream_complete(
             prompt, temperature=temperature, **kwargs
         ):

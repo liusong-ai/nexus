@@ -20,6 +20,7 @@ class Skill:
     expose: list[str]
     content: str          # markdown body (frontmatter stripped)
     source_path: Path
+    model: str | None = None  # override default LLM model for this skill
 
     @property
     def slug(self) -> str:
@@ -70,6 +71,7 @@ def _parse_file(path: Path, root: Path) -> Skill | None:
         expose=expose,
         content=body,
         source_path=path,
+        model=fm.get("model"),
     )
 
 

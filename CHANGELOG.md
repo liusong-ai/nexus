@@ -17,6 +17,55 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.3.0] — 2026-04-19
+
+### Added
+
+#### Web UI (`nexus/ui/web.py`)
+- Full browser-based management panel at `http://localhost:8000/ui`
+- **Chat page** — RAG + memory augmented chat with streaming; mode selector (Chat / Agent / Plan); skill selector; project selector with empty placeholder; model selector on right toolbar
+- **Directory browser** — clickable filesystem picker for adding project roots; background silent incremental indexing fires on every chat message
+- **Projects page** — list all projects with last-updated timestamp; add/delete projects via UI
+- **Memory page** — browse, search, add, and delete persistent memories
+- **Skills page** — browse and test all available skills
+
+#### Skills System (`nexus/skills/`)
+- File-based skill registry: YAML/Markdown frontmatter definitions with `slug`, `name`, `category`, `description`, `persona`, `tags`, `expose`
+- Built-in skill library: engineering (code-review, debug, refactor, explain, security-review, performance), architect (design-review, ADR, api-design), product (PRD, user-story), QA (test-plan, test-case, bug-report), personas (engineer, architect, product, QA)
+- `SkillRunner` — renders skill prompt template, calls LLM, returns result
+- API: `GET /v1/skills`, `POST /v1/skills/{category}/{name}/run`
+
+#### Memory Manager (`nexus/memory/`)
+- Persistent JSON-backed memory store with semantic recall via embedding similarity
+- Types: fact, preference, context, goal, relationship
+- API: `GET /v1/memory`, `POST /v1/memory`, `DELETE /v1/memory/{id}`
+
+#### Agent & Plan Modes (`nexus/api/agent.py`)
+- `agent_stream()` — autonomous agentic loop: LLM calls tools until task is complete (max 12 iterations); streams SSE events (`tool_call`, `tool_result`, `text`, `done`, `error`)
+- `plan_stream()` — generates numbered plan first, then executes each step as its own agent loop with context accumulation; streams `plan`, `step_start`, `step_done` events
+- 12 built-in tools: `search_code`, `read_file`, `list_directory`, `run_command`, `git_status`, `git_log`, `git_diff`, `web_search`, `fetch_url`, `remember`, `recall`, `sql_query`
+- API: `POST /v1/nexus/agent`, `POST /v1/nexus/plan`
+
+#### Terminal Chat CLI (`nexus chat`)
+- Interactive Rich-based REPL in the terminal — similar to Claude Code / OpenCode
+- Slash commands: `/mode chat|agent|plan`, `/project`, `/model`, `/tools`, `/clear`, `/help`, `/exit`
+- Streams chat, agent tool calls, and plan step progress directly in the terminal
+
+#### New MCP Tools
+- **Git** (`nexus/mcp/tools/git.py`): `git_status`, `git_log`, `git_diff`, `git_blame`, `git_branches`, `git_show`
+- **Terminal** (`nexus/mcp/tools/terminal.py`): `run_command` (safe-mode whitelist), `list_directory`
+- **Web** (`nexus/mcp/tools/web.py`): `web_search` (DuckDuckGo, no API key), `fetch_url`, `search_docs`
+- **SQL** (`nexus/mcp/tools/sql.py`): `sql_query`, `sql_schema` — supports SQLite, PostgreSQL, MySQL
+
+#### Other
+- `GET /v1/status/{project}` now returns `last_updated` timestamp
+- `DELETE /v1/projects/{name}` — delete a project and evict from runtime cache
+- `POST /v1/nexus/chat` — RAG + memory augmented chat endpoint (streaming SSE)
+- Anthropic Messages API proxy (`nexus/api/anthropic_proxy.py`) for `nexus launch claude`
+- `ToolsConfig` in `NexusConfig` — `terminal_allow_all` flag for safe-mode override
+
+---
+
 ## [0.2.0] — 2026-04-17
 
 ### Added

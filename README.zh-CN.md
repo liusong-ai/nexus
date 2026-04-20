@@ -37,8 +37,13 @@ Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供�
 |------|------|
 | **混合检索** | 向量 + BM25 双路并行，RRF 融合，可选交叉编码器重排 |
 | **代码感知索引** | tree-sitter AST 解析，符号级精度，支持 13 种语言 |
-| **MCP 服务端** | stdio 和 HTTP 双传输，9 个工具覆盖搜索、符号、上下文、管理 |
-| **REST API** | OpenAI 兼容补全端点 + 流式 SSE，Continue 上下文提供者 |
+| **MCP 服务端** | stdio 和 HTTP 双传输，20+ 工具覆盖搜索、符号、上下文、Git、终端、Web、SQL |
+| **REST API** | OpenAI 兼容补全 + 流式 SSE，Agent/Plan 端点，Skills，Memory |
+| **Web UI** | 浏览器管理面板 — 对话、项目、记忆、技能 |
+| **Agent & Plan 模式** | 自主工具调用循环 和 多步骤计划执行 |
+| **Skills 系统** | 文件驱动的技能库（工程、架构、产品、QA），支持自定义 |
+| **持久记忆** | 语义记忆召回，自动注入每次对话 |
+| **终端对话** | Rich 交互式 REPL（`nexus chat`），支持 chat/agent/plan 三种模式 |
 | **多后端** | LM Studio · mlx-lm · Ollama，配置一行切换 |
 | **多项目** | 每个项目独立索引命名空间 |
 | **增量索引** | SHA-256 hash manifest，只重新索引有变更的文件 |
@@ -228,15 +233,17 @@ nexus index   <root> --rebuild  # 强制全量重建
 nexus query   [query]           # 单次查询或交互式 REPL
 nexus query   -k 10             # 返回 10 条结果
 
-nexus serve                     # 启动 REST API（http://localhost:8000）
+nexus serve                     # 启动 REST API + Web UI（http://localhost:8000）
 nexus mcp                       # 启动 MCP 服务端（stdio）
 nexus mcp     --transport http --port 3000
 
+nexus chat                      # 终端交互对话（对话模式）
+nexus chat    --mode agent      # Agent 模式 — 自主工具调用循环
+nexus chat    --mode plan       # Plan 模式 — 生成计划后逐步执行
+nexus chat    --project myproj  # 指定活跃项目
+
 nexus status                    # 查看索引统计
 nexus init    <root>            # 生成 Agent 配置文件（.claude/ .continue/ .cursor/）
-
-nexus ui                        # 启动 Gradio 管理面板（http://localhost:7860）
-nexus ui      --port 8080       # 自定义端口
 ```
 
 ---
@@ -256,6 +263,19 @@ nexus ui      --port 8080       # 自定义端口
 | 管理 | `trigger_reindex` | 触发索引构建 |
 | 管理 | `health_check` | 后端健康检查 |
 | 管理 | `list_projects` | 列出所有项目命名空间 |
+| Git | `git_status` | 工作区状态 |
+| Git | `git_log` | 提交历史 |
+| Git | `git_diff` | 文件或暂存区差异 |
+| Git | `git_blame` | 逐行作者信息 |
+| Git | `git_branches` | 列出所有分支 |
+| Git | `git_show` | 查看指定提交内容 |
+| 终端 | `run_command` | 执行 Shell 命令（安全模式白名单） |
+| 终端 | `list_directory` | 列出目录文件 |
+| Web | `web_search` | DuckDuckGo 搜索（无需 API Key） |
+| Web | `fetch_url` | 获取并提取网页正文 |
+| Web | `search_docs` | 站点限定的文档搜索 |
+| SQL | `sql_query` | 执行 SQL（SQLite / PostgreSQL / MySQL） |
+| SQL | `sql_schema` | 查看数据库结构 |
 
 ---
 
@@ -264,12 +284,22 @@ nexus ui      --port 8080       # 自定义端口
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/v1/health` | 后端健康检查 |
+| GET | `/v1/models` | 列出可用模型（代理自后端） |
 | GET | `/v1/projects` | 列出所有项目 |
-| GET | `/v1/status/{project}` | 索引统计 |
+| DELETE | `/v1/projects/{name}` | 删除项目 |
+| GET | `/v1/status/{project}` | 索引统计（含最后更新时间） |
 | POST | `/v1/search` | 混合检索 |
 | POST | `/v1/context` | 格式化上下文（prompt 注入） |
 | POST | `/v1/index` | 触发索引构建 |
-| POST | `/v1/chat/completions` | OpenAI 兼容补全（支持流式 SSE） |
+| POST | `/v1/chat/completions` | OpenAI 兼容补全（流式 SSE） |
+| POST | `/v1/nexus/chat` | RAG + 记忆增强对话（流式 SSE） |
+| POST | `/v1/nexus/agent` | Agent 模式 — 自主工具调用（流式 SSE） |
+| POST | `/v1/nexus/plan` | Plan 模式 — 计划生成 + 执行（流式 SSE） |
+| GET | `/v1/skills` | 列出所有技能 |
+| POST | `/v1/skills/{category}/{name}/run` | 运行技能 |
+| GET | `/v1/memory` | 查询/搜索记忆 |
+| POST | `/v1/memory` | 新增记忆 |
+| DELETE | `/v1/memory/{id}` | 删除记忆 |
 
 Swagger UI 文档：`http://localhost:8000/docs`
 
@@ -314,14 +344,26 @@ nexus/
 │   │   └── code/              # tree-sitter 代码解析 pipeline
 │   ├── mcp/
 │   │   ├── server.py          # FastMCP 服务端入口
-│   │   └── tools/             # search / symbols / context / management
+│   │   └── tools/             # search / symbols / context / git / terminal / web / sql
 │   ├── api/
-│   │   └── server.py          # FastAPI REST 服务端
+│   │   ├── server.py          # FastAPI REST 服务端
+│   │   ├── agent.py           # Agent & Plan 流式循环，12 个内置工具
+│   │   └── anthropic_proxy.py # Anthropic Messages API 代理
+│   ├── ui/
+│   │   └── web.py             # 浏览器管理界面（对话、项目、记忆、技能）
+│   ├── skills/
+│   │   ├── registry.py        # 文件驱动的技能注册表
+│   │   ├── runner.py          # 技能执行引擎
+│   │   └── builtin/           # 内置技能库（工程/架构/产品/QA）
+│   ├── memory/
+│   │   └── manager.py         # 持久记忆存储，支持语义召回
+│   ├── terminal/
+│   │   └── chat.py            # Rich 交互式终端对话
 │   ├── agents/
 │   │   └── generator.py       # .claude/ .continue/ .cursor/ 配置生成
 │   ├── runtime.py             # NexusRuntime 单例
 │   └── cli.py                 # Click CLI 入口
-├── tests/unit/                # 46 个单元测试，无需外部服务
+├── tests/unit/                # 单元测试，无需外部服务
 ├── config/
 │   └── nexus.example.yaml
 └── docs/
@@ -367,7 +409,7 @@ ruff check nexus/ tests/
 
 ## 版本
 
-**v0.2.0** — 完整实现：core / RAG / MCP / API / CLI（46 个单元测试）
+**v0.3.0** — Web UI · Agent & Plan 模式 · Skills · Memory · 终端对话 · Git/终端/Web/SQL MCP 工具
 
 详见 [CHANGELOG](CHANGELOG.md)。
 

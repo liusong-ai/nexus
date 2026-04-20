@@ -37,8 +37,13 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 |---------|-------------|
 | **Hybrid Search** | Vector + BM25 dual-path retrieval, RRF fusion, optional cross-encoder reranking |
 | **Code-Aware Indexing** | tree-sitter AST parsing, symbol-level precision, 13 languages |
-| **MCP Server** | stdio and HTTP transports, 11 tools covering search, symbols, context, management |
-| **REST API** | OpenAI-compatible completion + streaming SSE, Continue context provider |
+| **MCP Server** | stdio and HTTP transports, 20+ tools covering search, symbols, context, git, terminal, web, SQL |
+| **REST API** | OpenAI-compatible completion + streaming SSE, agent/plan endpoints, skills, memory |
+| **Web UI** | Browser management panel — chat, projects, memory, skills |
+| **Agent & Plan Modes** | Autonomous tool-calling loop and multi-step plan execution |
+| **Skills System** | File-based skill library (engineering, architect, product, QA) with custom skill support |
+| **Persistent Memory** | Semantic memory recall injected into every conversation |
+| **Terminal Chat** | Rich-based interactive REPL (`nexus chat`) with chat/agent/plan modes |
 | **Multi-Backend** | LM Studio · mlx-lm · Ollama — switch with one config line |
 | **Multi-Project** | Per-project isolated index namespaces |
 | **Incremental Indexing** | SHA-256 hash manifest, only re-embeds changed files |
@@ -229,15 +234,17 @@ nexus index   <root> --rebuild  # Force full rebuild
 nexus query   [text]            # Single query or interactive REPL
 nexus query   -k 10             # Return 10 results
 
-nexus serve                     # Start REST API (http://localhost:8000)
+nexus serve                     # Start REST API + Web UI (http://localhost:8000)
 nexus mcp                       # Start MCP server (stdio)
 nexus mcp     --transport http --port 3000
 
+nexus chat                      # Interactive terminal chat (chat mode)
+nexus chat    --mode agent      # Agent mode — autonomous tool loop
+nexus chat    --mode plan       # Plan mode — generate plan then execute
+nexus chat    --project myproj  # Set active project
+
 nexus status                    # Show index statistics
 nexus init    <root>            # Generate agent configs (.claude/ .continue/ .cursor/)
-
-nexus ui                        # Launch Gradio management panel (http://localhost:7860)
-nexus ui      --port 8080       # Custom port
 ```
 
 ---
@@ -257,6 +264,19 @@ nexus ui      --port 8080       # Custom port
 | Management | `trigger_reindex` | Trigger index build |
 | Management | `health_check` | Backend reachability check |
 | Management | `list_projects` | List all project namespaces |
+| Git | `git_status` | Working tree status |
+| Git | `git_log` | Commit history |
+| Git | `git_diff` | File or staged diff |
+| Git | `git_blame` | Line-by-line authorship |
+| Git | `git_branches` | List branches |
+| Git | `git_show` | Show a specific commit |
+| Terminal | `run_command` | Run shell command (safe-mode whitelist) |
+| Terminal | `list_directory` | List files in a directory |
+| Web | `web_search` | DuckDuckGo search (no API key required) |
+| Web | `fetch_url` | Fetch and extract text from a URL |
+| Web | `search_docs` | Site-restricted documentation search |
+| SQL | `sql_query` | Execute SQL (SQLite / PostgreSQL / MySQL) |
+| SQL | `sql_schema` | Inspect database schema |
 
 ---
 
@@ -265,12 +285,22 @@ nexus ui      --port 8080       # Custom port
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/v1/health` | Backend health check |
+| GET | `/v1/models` | List available models (proxied from backend) |
 | GET | `/v1/projects` | List all projects |
-| GET | `/v1/status/{project}` | Index statistics |
+| DELETE | `/v1/projects/{name}` | Delete a project |
+| GET | `/v1/status/{project}` | Index statistics with last-updated timestamp |
 | POST | `/v1/search` | Hybrid search |
 | POST | `/v1/context` | Formatted context (for prompt injection) |
 | POST | `/v1/index` | Trigger index build |
 | POST | `/v1/chat/completions` | OpenAI-compatible completion (streaming SSE) |
+| POST | `/v1/nexus/chat` | RAG + memory augmented chat (streaming SSE) |
+| POST | `/v1/nexus/agent` | Agent mode — autonomous tool loop (streaming SSE) |
+| POST | `/v1/nexus/plan` | Plan mode — generate plan + execute (streaming SSE) |
+| GET | `/v1/skills` | List all skills |
+| POST | `/v1/skills/{category}/{name}/run` | Run a skill |
+| GET | `/v1/memory` | List / search memories |
+| POST | `/v1/memory` | Add a memory |
+| DELETE | `/v1/memory/{id}` | Delete a memory |
 
 Swagger UI: `http://localhost:8000/docs`
 
@@ -315,14 +345,26 @@ nexus/
 │   │   └── code/              # tree-sitter code parsing pipeline
 │   ├── mcp/
 │   │   ├── server.py          # FastMCP server entry point
-│   │   └── tools/             # search / symbols / context / management
+│   │   └── tools/             # search / symbols / context / git / terminal / web / sql
 │   ├── api/
-│   │   └── server.py          # FastAPI REST server
+│   │   ├── server.py          # FastAPI REST server
+│   │   ├── agent.py           # Agent & Plan streaming loops with 12 built-in tools
+│   │   └── anthropic_proxy.py # Anthropic Messages API proxy
+│   ├── ui/
+│   │   └── web.py             # Browser management UI (chat, projects, memory, skills)
+│   ├── skills/
+│   │   ├── registry.py        # File-based skill registry
+│   │   ├── runner.py          # Skill execution engine
+│   │   └── builtin/           # Built-in skill library (engineering/architect/product/qa)
+│   ├── memory/
+│   │   └── manager.py         # Persistent memory store with semantic recall
+│   ├── terminal/
+│   │   └── chat.py            # Rich-based interactive terminal chat
 │   ├── agents/
 │   │   └── generator.py       # .claude/ .continue/ .cursor/ config generator
 │   ├── runtime.py             # NexusRuntime singleton
 │   └── cli.py                 # Click CLI entry point
-├── tests/unit/                # 46 unit tests, no external services required
+├── tests/unit/                # Unit tests, no external services required
 ├── config/
 │   └── nexus.example.yaml
 └── docs/
@@ -368,7 +410,7 @@ ruff check nexus/ tests/
 
 ## Version
 
-**v0.2.0** — Full implementation: core / RAG / MCP / API / CLI (46 unit tests)
+**v0.3.0** — Web UI · Agent & Plan modes · Skills · Memory · Terminal chat · Git/Terminal/Web/SQL MCP tools
 
 See [CHANGELOG](CHANGELOG.md) for history.
 

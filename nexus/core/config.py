@@ -71,6 +71,11 @@ class QueryConfig:
 
 
 @dataclass
+class ToolsConfig:
+    terminal_allow_all: bool = False   # allow arbitrary shell commands (off by default)
+
+
+@dataclass
 class MCPConfig:
     transport: Literal["stdio", "http"] = "stdio"
     http_port: int = 3000
@@ -101,6 +106,7 @@ class NexusConfig:
     mcp: MCPConfig = field(default_factory=MCPConfig)
     api: APIConfig = field(default_factory=APIConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
+    tools: ToolsConfig = field(default_factory=ToolsConfig)
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "NexusConfig":
@@ -134,6 +140,7 @@ class NexusConfig:
             ("mcp", MCPConfig),
             ("api", APIConfig),
             ("logging", LoggingConfig),
+            ("tools", ToolsConfig),
         ]:
             if section in data and isinstance(data[section], dict):
                 setattr(cfg, section, _build(dc_cls, data[section]))

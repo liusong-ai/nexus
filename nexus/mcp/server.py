@@ -17,7 +17,8 @@ from mcp.server.fastmcp import FastMCP
 
 from nexus.core.config import NexusConfig
 from nexus.runtime import get_runtime
-from nexus.mcp.tools import search, symbols, context, management
+from nexus.mcp.tools import search, symbols, context, management, memory as memory_tools
+from nexus.mcp.tools import git, terminal, web, sql
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +41,11 @@ def create_mcp_server(config: NexusConfig | None = None) -> FastMCP:
     symbols.register(mcp)
     context.register(mcp)
     management.register(mcp)
+    memory_tools.register(mcp, cfg)
+    git.register(mcp)
+    terminal.register(mcp, allow_all=cfg.tools.terminal_allow_all)
+    web.register(mcp)
+    sql.register(mcp)
 
     from nexus.mcp.tools.skills import register_skill_tools
     n = register_skill_tools(mcp, cfg)

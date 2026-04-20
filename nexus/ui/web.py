@@ -71,12 +71,17 @@ body{font-family:-apple-system,'Segoe UI',system-ui,sans-serif;background:var(--
 .nav-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:13px;font-weight:500;transition:all .15s;user-select:none}
 .nav-item:hover{background:var(--surface2);color:var(--text)}
 .nav-item.active{background:rgba(88,166,255,.12);color:var(--blue)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
 .nav-icon{font-size:14px;width:18px;text-align:center}
 
 /* ── Main ── */
 .main{flex:1;overflow-y:auto;background:var(--bg)}
 .section{display:none;padding:28px 32px;max-width:960px}
 .section.active{display:block}
+#sec-chat{padding:0;max-width:none}
+#sec-chat.active{display:flex;flex-direction:column;height:calc(100vh - 60px)}
+#chat-toolbar select{width:auto;height:28px;line-height:28px;font-size:12px;background-color:var(--surface3,#161b22);border-color:var(--border);padding:0 26px 0 8px}
+#chat-toolbar select:focus{box-shadow:none}
 .sec-head{margin-bottom:24px}
 .sec-title{font-size:20px;font-weight:700}
 .sec-desc{font-size:13px;color:var(--muted);margin-top:4px}
@@ -121,6 +126,18 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .btn-danger{background:transparent;border-color:var(--red);color:var(--red)}
 .btn-danger:hover{background:rgba(248,81,73,.1)}
 .btn-sm{height:28px;padding:0 10px;font-size:12px}
+.mode-btn{background:transparent;color:var(--fg-muted);transition:all .15s}
+.mode-btn:hover{color:var(--text)}
+.mode-active{background:var(--blue)!important;color:#fff!important}
+.plan-block{margin:4px 0 12px}
+.plan-step{display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:13px;color:var(--fg-muted);transition:color .2s}
+.plan-step.step-done-row{color:var(--text)}
+.step-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;transition:background .3s}
+.step-dot.dot-pending{background:var(--surface3,#2d333b);border:1px solid var(--border)}
+.step-dot.dot-running{background:var(--blue);box-shadow:0 0 0 0 rgba(88,166,255,.6);animation:breathe 1.4s ease-in-out infinite}
+.step-dot.dot-done{background:#3fb950}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(88,166,255,.5)}50%{box-shadow:0 0 0 5px rgba(88,166,255,0)}}
+.agent-result{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ── Badges ── */
@@ -188,9 +205,11 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   <nav class="nav">
     <div class="nav-item active" data-sec="launch"   onclick="nav('launch')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg></span> Launch</div>
     <div class="nav-item"        data-sec="backend"  onclick="nav('backend')"> <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 9.99 1.31v.532c0 .487.354.877.803.952.372.061.739.142 1.099.241.494.134.862.55.862 1.073v.532c0 .57-.368.997-.846 1.087a6.5 6.5 0 0 0-2.23 1.137c-.423.322-.523.928-.174 1.327l.376.421a1.148 1.148 0 0 1-.083 1.592l-.376.376a1.148 1.148 0 0 1-1.592-.083l-.421-.376c-.399-.35-1.005-.25-1.327.174a6.5 6.5 0 0 0-1.137 2.23c-.09.478-.518.846-1.087.846h-.532c-.523 0-.939-.368-1.073-.862a8.88 8.88 0 0 1-.241-1.099c-.075-.449-.465-.803-.952-.803H1.31c-.665 0-1.215-.546-1.279-1.29A8.2 8.2 0 0 1 0 8a8.2 8.2 0 0 1 .031-.701C.095 6.556.645 6.01 1.31 6.01h.532c.487 0 .877-.354.952-.803.061-.372.142-.739.241-1.099.134-.494.55-.862 1.073-.862h.532c.57 0 .997.368 1.087.846a6.5 6.5 0 0 0 1.137 2.23c.322.423.928.523 1.327.174l.421-.376a1.148 1.148 0 0 1 1.592.083l.376.376a1.148 1.148 0 0 1-.083 1.592l-.376.421c-.35.399-.25 1.005.174 1.327a6.5 6.5 0 0 0 2.23 1.137c.478.09.846.518.846 1.087v.532c0 .523-.368.939-.862 1.073a8.88 8.88 0 0 1-1.099.241c-.449.075-.803.465-.803.952v.532c0 .665-.546 1.215-1.29 1.279A8.2 8.2 0 0 1 8 16a8.2 8.2 0 0 1-.701-.031C6.556 15.905 6.01 15.355 6.01 14.69v-.532c0-.487-.354-.877-.803-.952a8.88 8.88 0 0 1-1.099-.241c-.494-.134-.862-.55-.862-1.073v-.532c0-.57.368-.997.846-1.087a6.5 6.5 0 0 0 2.23-1.137c.423-.322.523-.928.174-1.327l-.376-.421a1.148 1.148 0 0 1 .083-1.592l.376-.376a1.148 1.148 0 0 1 1.592.083l.421.376c.399.35 1.005.25 1.327-.174a6.5 6.5 0 0 0 1.137-2.23c.09-.478.518-.846 1.087-.846h.532c.523 0 .939.368 1.073.862.099.36.18.727.241 1.099.075.449.465.803.952.803h.532c.665 0 1.215.546 1.279 1.29.02.23.031.463.031.701a8.2 8.2 0 0 1-.031.701c-.064.744-.614 1.29-1.279 1.29h-.532c-.487 0-.877.354-.952.803a8.88 8.88 0 0 1-.241 1.099c-.134.494-.55.862-1.073.862h-.532c-.57 0-.997-.368-1.087-.846a6.5 6.5 0 0 0-1.137-2.23c-.322-.423-.928-.523-1.327-.174l-.421.376a1.148 1.148 0 0 1-1.592-.083l-.376-.376a1.148 1.148 0 0 1 .083-1.592l.376-.421c.35-.399.25-1.005-.174-1.327a6.5 6.5 0 0 0-2.23-1.137C1.368 9.997 1 9.57 1 9v-.532c0-.523.368-.939.862-1.073.36-.099.727-.18 1.099-.241.449-.075.803-.465.803-.952V1.31c0-.665.546-1.215 1.29-1.279C5.8.031 5.9.031 6 .031a8 8 0 0 1 2 0ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg></span> 后端配置</div>
-    <div class="nav-item"        data-sec="index"    onclick="nav('index')">   <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5Zm8 0A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5Zm-8 8A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5Zm8 0A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5Z"/></svg></span> 索引</div>
     <div class="nav-item"        data-sec="services" onclick="nav('services')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v2A1.5 1.5 0 0 0 1.5 7h13A1.5 1.5 0 0 0 16 5.5v-2A1.5 1.5 0 0 0 14.5 2ZM1.5 9A1.5 1.5 0 0 0 0 10.5v2A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 9ZM3 4.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Zm0 6a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Z"/></svg></span> 服务</div>
     <div class="nav-item"        data-sec="skills"   onclick="nav('skills')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg></span> Skills</div>
+    <div class="nav-item"        data-sec="projects" onclick="nav('projects')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.75 0h3.5C6.216 0 7 .784 7 1.75v3.5A1.75 1.75 0 0 1 5.25 7h-3.5A1.75 1.75 0 0 1 0 5.25v-3.5C0 .784.784 0 1.75 0Zm0 9h3.5C6.216 9 7 9.784 7 10.75v3.5A1.75 1.75 0 0 1 5.25 16h-3.5A1.75 1.75 0 0 1 0 14.25v-3.5C0 9.784.784 9 1.75 9Zm7.5-9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 7h-3.5A1.75 1.75 0 0 1 7.5 5.25v-3.5C7.5.784 8.284 0 9.25 0Zm0 9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 16h-3.5A1.75 1.75 0 0 1 7.5 14.25v-3.5c0-.966.784-1.75 1.75-1.75Z"/></svg></span> 项目</div>
+    <div class="nav-item"        data-sec="chat"     onclick="nav('chat')">    <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg></span> 对话</div>
+    <div class="nav-item"        data-sec="memory"   onclick="nav('memory')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 1.5A6.5 6.5 0 1 0 14.5 8 6.507 6.507 0 0 0 8 1.5ZM0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM6.92 6.085c.081-.16.19-.299.34-.398.145-.097.371-.187.74-.187.28 0 .553.087.738.225A.613.613 0 0 1 9 6.25c0 .177-.04.264-.077.318a.956.956 0 0 1-.277.245c-.076.051-.158.1-.258.161l-.007.004a7.728 7.728 0 0 0-.313.195 2.416 2.416 0 0 0-.692.661.75.75 0 0 0 1.248.832.956.956 0 0 1 .276-.245 6.3 6.3 0 0 1 .26-.16l.006-.004c.093-.057.204-.123.313-.195.222-.149.487-.355.692-.662.214-.32.329-.702.329-1.15 0-.76-.36-1.348-.863-1.725A2.76 2.76 0 0 0 8 4c-.631 0-1.155.16-1.572.438-.413.276-.68.638-.849.977a.75.75 0 0 0 1.342.67Z"/></svg></span> 记忆</div>
     <div class="nav-item"        data-sec="status"   onclick="nav('status')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 11a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Zm5-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Zm5-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1Z"/></svg></span> 状态</div>
   </nav>
 </aside>
@@ -240,7 +259,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     </div>
     <div class="field-row">
       <div class="field">
-        <label class="lbl">LLM 模型</label>
+        <label class="lbl">默认 LLM 模型 <span style="font-weight:400;color:var(--fg-muted);font-size:11px">（客户端未指定时使用）</span></label>
         <select id="cfg-lmodel" style="width:100%"><option value="">— 点击获取 —</option></select>
       </div>
       <button class="btn btn-secondary btn-sm" onclick="fetchLLMModels()" style="flex-shrink:0;align-self:flex-end;margin-bottom:1px"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 获取</button>
@@ -283,28 +302,6 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     <button class="btn btn-secondary"  onclick="testConn()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 测试连接</button>
     <span id="cfg-status" style="font-size:13px;color:var(--muted)"></span>
   </div>
-</section>
-
-<!-- ── Index ──────────────────────────────────────────── -->
-<section class="section" id="sec-index">
-  <div class="sec-head">
-    <div class="sec-title">索引</div>
-    <div class="sec-desc">为代码库建立向量索引，支持 RAG 语义搜索。</div>
-  </div>
-  <div class="grid2" style="margin-bottom:12px">
-    <div class="field"><label class="lbl">项目路径</label><input type="text" id="idx-root" placeholder="/path/to/project"></div>
-    <div class="field"><label class="lbl">项目名称</label><input type="text" id="idx-project" value="default"></div>
-  </div>
-  <div style="margin-bottom:14px">
-    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--muted)">
-      <input type="checkbox" id="idx-rebuild"> 强制全量重建 (--rebuild)
-    </label>
-  </div>
-  <div style="display:flex;gap:8px;margin-bottom:14px">
-    <button class="btn btn-primary" id="idx-btn-start" onclick="startIndex()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 开始索引</button>
-    <button class="btn btn-danger"  id="idx-btn-stop"  onclick="stopIndex()" disabled><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
-  </div>
-  <div id="idx-log" class="log-box">等待开始…</div>
 </section>
 
 <!-- ── Services ───────────────────────────────────────── -->
@@ -428,6 +425,162 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   </div>
 </section>
 
+<!-- ── Projects ──────────────────────────────────────── -->
+<section class="section" id="sec-projects">
+  <div class="sec-head">
+    <div class="sec-title">项目</div>
+    <div class="sec-desc">管理已索引的代码库，Nexus 会从中检索上下文供 AI 使用。</div>
+  </div>
+  <div class="form-sec">
+    <div class="form-sec-title">添加项目</div>
+    <div class="grid2" style="margin-bottom:10px">
+      <div class="field">
+        <label class="lbl">项目名称</label>
+        <input type="text" id="proj-name" placeholder="myproject">
+      </div>
+      <div class="field">
+        <label class="lbl">代码根目录</label>
+        <div style="display:flex;gap:6px">
+          <input type="text" id="proj-root" placeholder="/path/to/project" style="flex:1">
+          <button class="btn btn-secondary btn-sm" onclick="openProjBrowse()" style="white-space:nowrap;height:34px"><svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="margin-right:3px"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg>浏览</button>
+        </div>
+      </div>
+    </div>
+    <div id="proj-dir-browser" style="display:none;margin-bottom:10px;background:var(--surface3,#161b22);border:1px solid var(--border);border-radius:6px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface2)">
+        <button onclick="projDirBrowseUp()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:2px 6px;border-radius:4px;font-size:12px">↑ 上级</button>
+        <span id="proj-dir-browse-path" style="font-size:11px;color:var(--fg-muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        <button onclick="selectProjDir()" style="background:var(--blue);color:#fff;border:none;cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px">选择此目录</button>
+        <button onclick="document.getElementById('proj-dir-browser').style.display='none'" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);font-size:12px;padding:2px 6px">✕</button>
+      </div>
+      <div id="proj-dir-browse-list" style="max-height:180px;overflow-y:auto;padding:4px 0"></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-primary" onclick="indexProject()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14ZM11.78 4.72a.749.749 0 1 1-1.06 1.06L8.75 3.811V9.25a.75.75 0 0 1-1.5 0V3.811L5.28 5.78a.749.749 0 1 1-1.06-1.06l3.25-3.25a.749.749 0 0 1 1.06 0Z"/></svg> 开始索引</button>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--fg-muted);cursor:pointer">
+        <input type="checkbox" id="proj-rebuild" style="width:14px;height:14px"> 强制重建
+      </label>
+    </div>
+    <div id="proj-log" style="display:none;margin-top:12px;background:var(--surface2);border-radius:6px;padding:12px;font-family:monospace;font-size:12px;color:var(--fg-muted);max-height:200px;overflow-y:auto;white-space:pre-wrap"></div>
+  </div>
+  <div class="form-sec">
+    <div class="form-sec-title" style="display:flex;align-items:center;justify-content:space-between">
+      已索引项目
+      <button class="btn btn-secondary btn-sm" onclick="loadProjects()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新</button>
+    </div>
+    <div id="proj-list" style="margin-top:8px"></div>
+  </div>
+</section>
+
+<!-- ── Chat ───────────────────────────────────────────── -->
+<section class="section" id="sec-chat">
+  <div id="chat-messages" style="flex:1;overflow-y:auto;padding:24px 10%;display:flex;flex-direction:column;gap:20px">
+    <div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:60px 0">
+      <div style="font-size:40px;margin-bottom:16px">💬</div>
+      <div style="font-size:15px;font-weight:500;color:var(--text)">开始与本地模型对话</div>
+      <div style="font-size:12px;margin-top:8px;opacity:.6">自动注入代码上下文与历史记忆</div>
+    </div>
+  </div>
+  <div style="padding:12px 10% 20px;flex-shrink:0">
+    <div id="chat-dir-picker" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px">
+      <div style="font-size:12px;color:var(--fg-muted);margin-bottom:6px">选择或输入项目目录路径，自动索引并切换到该项目</div>
+      <div style="display:flex;gap:6px">
+        <input type="text" id="chat-dir-input" placeholder="/path/to/your/project" style="flex:1;height:30px;font-size:12px" onkeydown="if(event.key==='Enter')indexFromChat()" oninput="clearDirBrowse()">
+        <button class="btn btn-secondary btn-sm" onclick="openDirBrowse(document.getElementById('chat-dir-input').value)" style="white-space:nowrap"><svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="margin-right:3px"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg>浏览</button>
+        <button class="btn btn-secondary btn-sm" onclick="toggleDirPicker()">取消</button>
+      </div>
+      <div id="chat-dir-browser" style="display:none;margin-top:8px;background:var(--surface3,#161b22);border:1px solid var(--border);border-radius:6px;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface2)">
+          <button onclick="dirBrowseUp()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:2px 6px;border-radius:4px;font-size:12px" title="上一级">↑ 上级</button>
+          <span id="dir-browse-path" style="font-size:11px;color:var(--fg-muted);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+          <button onclick="selectCurrentDir()" style="background:var(--blue);color:#fff;border:none;cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px">选择此目录</button>
+        </div>
+        <div id="dir-browse-list" style="max-height:180px;overflow-y:auto;padding:4px 0"></div>
+      </div>
+      <div id="chat-dir-log" style="display:none;margin-top:8px;font-family:monospace;font-size:11px;color:var(--fg-muted);max-height:80px;overflow-y:auto;white-space:pre-wrap;background:var(--surface3,#161b22);border-radius:4px;padding:6px"></div>
+    </div>
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;overflow:hidden;transition:border-color .15s" onfocusin="this.style.borderColor='var(--blue)'" onfocusout="this.style.borderColor='var(--border)'">
+      <textarea id="chat-input" placeholder="给模型发送消息..." style="display:block;width:100%;resize:none;height:52px;max-height:200px;font-family:inherit;font-size:14px;background:transparent;border:none;color:var(--text);outline:none;line-height:1.6;overflow-y:auto;padding:14px 16px;box-sizing:border-box" onkeydown="chatKeydown(event)" oninput="this.style.height='52px';this.style.height=Math.min(this.scrollHeight,200)+'px'"></textarea>
+      <div id="chat-toolbar" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--border)">
+        <!-- left: project + dir + toggles -->
+        <select id="chat-project" style="width:120px"></select>
+        <button onclick="toggleDirPicker()" id="chat-dir-btn" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);padding:3px 8px;border-radius:5px;font-size:11px;white-space:nowrap;height:28px;display:flex;align-items:center;gap:4px" title="添加项目目录">
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg> 添加项目目录
+        </button>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-rag" checked style="width:12px;height:12px;accent-color:var(--blue)"> RAG</label>
+        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-mem" checked style="width:12px;height:12px;accent-color:var(--blue)"> 记忆</label>
+        <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
+        <div id="chat-mode-btns" style="display:flex;gap:2px;background:var(--surface3,#161b22);border:1px solid var(--border);border-radius:6px;padding:2px">
+          <button onclick="setChatMode('chat')" id="mode-chat" class="mode-btn mode-active" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">普通</button>
+          <button onclick="setChatMode('agent')" id="mode-agent" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">🤖 Agent</button>
+          <button onclick="setChatMode('plan')" id="mode-plan" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">📋 Plan</button>
+        </div>
+        <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
+        <select id="chat-skill" style="max-width:140px;font-size:11px" title="选择 Skill 后，该 Skill 的 prompt 模板将注入到本次对话">
+          <option value="">— Skill —</option>
+        </select>
+        <!-- right: model + clear + send -->
+        <div style="flex:1"></div>
+        <select id="chat-model" style="max-width:180px">
+          <option value="">— 加载模型 —</option>
+        </select>
+        <button onclick="fetchChatModels()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:4px;border-radius:4px;display:flex;align-items:center" title="刷新模型"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg></button>
+        <button onclick="clearChat()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:4px;border-radius:4px;display:flex;align-items:center" title="清空对话"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.576l-.66-6.6a.75.75 0 1 1 1.492-.149Z"/></svg></button>
+        <button id="chat-send-btn" onclick="sendChat()" style="width:30px;height:30px;border-radius:7px;background:var(--blue);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:opacity .15s" title="发送 (Enter)">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="white"><path d="M.989 8 .064 2.68a1.342 1.342 0 0 1 1.85-1.462l13.402 5.744a1.13 1.13 0 0 1 0 2.076L1.913 14.782a1.343 1.343 0 0 1-1.85-1.463Z"/></svg>
+        </button>
+      </div>
+    </div>
+    <div style="text-align:center;font-size:11px;color:var(--fg-muted);margin-top:8px;opacity:.5">Enter 发送 · Shift+Enter 换行</div>
+  </div>
+</section>
+
+<!-- ── Memory ──────────────────────────────────────────── -->
+<section class="section" id="sec-memory">
+  <div class="sec-head">
+    <div class="sec-title">记忆</div>
+    <div class="sec-desc">持久化存储的 AI 记忆，跨会话保留上下文。</div>
+  </div>
+  <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+    <input type="text" id="mem-search" placeholder="语义搜索..." style="flex:1;min-width:200px" oninput="debounceMemSearch()">
+    <select id="mem-filter-type" onchange="loadMemories()" style="width:130px">
+      <option value="">全部类型</option>
+      <option value="fact">事实</option>
+      <option value="decision">决策</option>
+      <option value="session">会话</option>
+      <option value="code">代码</option>
+      <option value="note">笔记</option>
+    </select>
+    <button class="btn btn-secondary" onclick="loadMemories()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新</button>
+  </div>
+  <div class="form-sec" style="margin-bottom:16px">
+    <div class="form-sec-title">手动添加记忆</div>
+    <div class="grid2" style="margin-bottom:8px">
+      <div class="field">
+        <label class="lbl">类型</label>
+        <select id="mem-add-type">
+          <option value="fact">事实</option>
+          <option value="decision">决策</option>
+          <option value="note">笔记</option>
+          <option value="code">代码</option>
+          <option value="session">会话</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="lbl">项目（可选）</label>
+        <input type="text" id="mem-add-project" placeholder="default">
+      </div>
+    </div>
+    <div class="field" style="margin-bottom:8px">
+      <label class="lbl">内容</label>
+      <textarea id="mem-add-content" placeholder="记录一条记忆..." style="width:100%;resize:vertical;min-height:70px;font-family:inherit;font-size:13px;padding:8px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);box-sizing:border-box"></textarea>
+    </div>
+    <button class="btn btn-primary btn-sm" onclick="addMemory()"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg> 保存记忆</button>
+  </div>
+  <div id="mem-list" style="display:flex;flex-direction:column;gap:8px"></div>
+  <div id="mem-empty" style="display:none;text-align:center;color:var(--fg-muted);font-size:13px;padding:32px">还没有记忆。对话或手动添加后将显示在这里。</div>
+</section>
+
 <!-- ── Status ─────────────────────────────────────────── -->
 <section class="section" id="sec-status">
   <div class="sec-head">
@@ -463,6 +616,12 @@ function nav(id) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'))
   document.getElementById('sec-' + id).classList.add('active')
   document.querySelector(`[data-sec="${id}"]`).classList.add('active')
+  if (id === 'chat') {
+    if (document.getElementById('chat-model').options.length <= 1) fetchChatModels()
+    if (document.getElementById('chat-skill').options.length <= 1) loadChatSkills()
+  }
+  if (id === 'projects') loadProjects()
+  if (id === 'memory') loadMemories()
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -613,25 +772,6 @@ async function testConn() {
     document.getElementById('cfg-status').textContent = d.models?.length ? `✅ 连接正常，${d.models.length} 个模型` : (d.error||'❌ 无响应')
   } catch(e) { document.getElementById('cfg-status').textContent = '❌ '+e.message }
 }
-
-// ── Index ────────────────────────────────────────────────────────────────────
-function startIndex() {
-  const root    = document.getElementById('idx-root').value.trim()
-  const project = document.getElementById('idx-project').value.trim() || 'default'
-  const rebuild = document.getElementById('idx-rebuild').checked
-  if (!root) { toast('请填写项目路径','err'); return }
-  const log = document.getElementById('idx-log')
-  log.textContent = '▶ 开始索引…\n'
-  document.getElementById('idx-btn-start').disabled = true
-  document.getElementById('idx-btn-stop').disabled  = false
-  const p = new URLSearchParams({root, project, rebuild: rebuild?'1':'0'})
-  _idxSrc = new EventSource('/ui/api/index/stream?' + p)
-  _idxSrc.onmessage = e => { log.textContent += e.data + '\n'; log.scrollTop = log.scrollHeight }
-  _idxSrc.addEventListener('done', e => { log.textContent += e.data + '\n'; idxDone() })
-  _idxSrc.onerror = () => idxDone()
-}
-function stopIndex()  { if (_idxSrc) { _idxSrc.close(); _idxSrc = null }; document.getElementById('idx-log').textContent += '\n⏹ 已停止\n'; idxDone() }
-function idxDone()    { if (_idxSrc) { _idxSrc.close(); _idxSrc = null }; document.getElementById('idx-btn-start').disabled = false; document.getElementById('idx-btn-stop').disabled = true }
 
 // ── Services ─────────────────────────────────────────────────────────────────
 function onMcpTransport() {
@@ -845,12 +985,585 @@ async function createSkill() {
 // ── Utils ────────────────────────────────────────────────────────────────────
 function X(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') }
 
+// ── Projects ──────────────────────────────────────────────────────────────────
+function toggleDirPicker() {
+  const p = document.getElementById('chat-dir-picker')
+  p.style.display = p.style.display === 'none' ? 'block' : 'none'
+  if (p.style.display === 'block') document.getElementById('chat-dir-input').focus()
+}
+
+let _dirBrowseCurrent = ''
+async function openDirBrowse(path) {
+  const browser = document.getElementById('chat-dir-browser')
+  browser.style.display = 'block'
+  await loadDirBrowse(path || '')
+}
+function clearDirBrowse() {
+  document.getElementById('chat-dir-browser').style.display = 'none'
+}
+async function loadDirBrowse(path) {
+  const list = document.getElementById('dir-browse-list')
+  const pathEl = document.getElementById('dir-browse-path')
+  list.innerHTML = '<div style="padding:8px 12px;color:var(--fg-muted);font-size:12px">加载中...</div>'
+  try {
+    const r = await fetch('/ui/api/browse?path=' + encodeURIComponent(path))
+    const d = await r.json()
+    if (d.error) { list.innerHTML = `<div style="padding:8px 12px;color:#f85149;font-size:12px">${X(d.error)}</div>`; return }
+    _dirBrowseCurrent = d.path
+    pathEl.textContent = d.path
+    pathEl.title = d.path
+    document.getElementById('chat-dir-input').value = d.path
+    const dirs = d.entries.filter(e => e.is_dir)
+    if (!dirs.length) {
+      list.innerHTML = '<div style="padding:8px 12px;color:var(--fg-muted);font-size:12px">（无子目录）</div>'
+      return
+    }
+    list.innerHTML = dirs.map(e =>
+      `<div data-path="${e.path.replace(/"/g,'&quot;')}" class="dir-entry" style="display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:var(--text)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="var(--blue)" style="flex-shrink:0;pointer-events:none"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${X(e.name)}</span>
+      </div>`
+    ).join('')
+    list.onclick = e => { const el = e.target.closest('.dir-entry'); if (el) loadDirBrowse(el.dataset.path) }
+  } catch(err) {
+    list.innerHTML = `<div style="padding:8px 12px;color:#f85149;font-size:12px">请求失败: ${X(String(err))}</div>`
+  }
+}
+async function dirBrowseUp() {
+  const pathEl = document.getElementById('dir-browse-path')
+  const cur = pathEl.textContent || _dirBrowseCurrent
+  if (!cur) return
+  const parts = cur.replace(/\\/g, '/').split('/').filter(Boolean)
+  parts.pop()
+  const parent = (parts.length ? '/' + parts.join('/') : '/') || '/'
+  await loadDirBrowse(parent)
+}
+function selectCurrentDir() {
+  document.getElementById('chat-dir-browser').style.display = 'none'
+  const path = document.getElementById('chat-dir-input').value
+  if (path) indexFromChat()
+}
+
+// Projects page dir browser (reuses same backend, different DOM)
+let _projDirCurrent = ''
+async function openProjBrowse() {
+  const browser = document.getElementById('proj-dir-browser')
+  browser.style.display = 'block'
+  await loadProjDirBrowse(document.getElementById('proj-root').value || '')
+}
+async function loadProjDirBrowse(path) {
+  const list = document.getElementById('proj-dir-browse-list')
+  const pathEl = document.getElementById('proj-dir-browse-path')
+  list.innerHTML = '<div style="padding:8px 12px;color:var(--fg-muted);font-size:12px">加载中...</div>'
+  try {
+    const r = await fetch('/ui/api/browse?path=' + encodeURIComponent(path))
+    const d = await r.json()
+    if (d.error) { list.innerHTML = `<div style="padding:8px 12px;color:#f85149;font-size:12px">${X(d.error)}</div>`; return }
+    _projDirCurrent = d.path
+    pathEl.textContent = d.path
+    pathEl.title = d.path
+    document.getElementById('proj-root').value = d.path
+    const dirs = d.entries.filter(e => e.is_dir)
+    if (!dirs.length) { list.innerHTML = '<div style="padding:8px 12px;color:var(--fg-muted);font-size:12px">（无子目录）</div>'; return }
+    list.innerHTML = dirs.map(e =>
+      `<div data-path="${e.path.replace(/"/g,'&quot;')}" class="proj-dir-entry" style="display:flex;align-items:center;gap:8px;padding:5px 12px;cursor:pointer;font-size:12px;color:var(--text)" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="var(--blue)" style="flex-shrink:0;pointer-events:none"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none">${X(e.name)}</span>
+      </div>`
+    ).join('')
+    list.onclick = e => { const el = e.target.closest('.proj-dir-entry'); if (el) loadProjDirBrowse(el.dataset.path) }
+  } catch(err) {
+    list.innerHTML = `<div style="padding:8px 12px;color:#f85149;font-size:12px">请求失败: ${X(String(err))}</div>`
+  }
+}
+async function projDirBrowseUp() {
+  const cur = document.getElementById('proj-dir-browse-path').textContent || _projDirCurrent
+  if (!cur) return
+  const parts = cur.replace(/\\/g, '/').split('/').filter(Boolean)
+  parts.pop()
+  await loadProjDirBrowse((parts.length ? '/' + parts.join('/') : '/') || '/')
+}
+function selectProjDir() {
+  document.getElementById('proj-dir-browser').style.display = 'none'
+  const path = document.getElementById('proj-root').value
+  if (path && !document.getElementById('proj-name').value) {
+    document.getElementById('proj-name').value = path.replace(/\\/g,'/').split('/').filter(Boolean).pop() || ''
+  }
+  if (path) indexProject()
+}
+
+async function indexFromChat() {
+  const root = document.getElementById('chat-dir-input').value.trim()
+  if (!root) { toast('请输入目录路径'); return }
+  const name = root.replace(/\\/g,'/').split('/').filter(Boolean).pop() || 'project'
+  // save root for background re-index on each chat message
+  try { const m = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}'); m[name] = root; localStorage.setItem('nexus_proj_roots', JSON.stringify(m)) } catch(_) {}
+  document.getElementById('chat-dir-picker').style.display = 'none'
+  document.getElementById('chat-dir-input').value = ''
+  // fire-and-forget background index, switch project selector when done
+  fetch('/v1/index', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({root, project: name, rebuild: false}),
+  }).then(() => loadProjects().then(() => {
+    const sel = document.getElementById('chat-project')
+    for (let o of sel.options) if (o.value === name) { sel.value = name; break }
+  })).catch(() => {})
+}
+
+async function loadProjects() {
+  const list = document.getElementById('proj-list')
+  try {
+    const r = await fetch('/v1/projects')
+    if (!r.ok) throw new Error(r.status)
+    const d = await r.json()
+    if (!d.projects?.length) { list.innerHTML = '<div style="color:var(--fg-muted);font-size:13px">暂无项目</div>'; return }
+  const rows = await Promise.all(d.projects.map(async p => {
+    let stats = {vector_nodes:0, indexed_files:0}
+    try { const s = await fetch(`/v1/status/${p}`); stats = await s.json() } catch {}
+    const canDelete = p !== 'default'
+    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--surface2);border-radius:6px;margin-bottom:6px">
+      <div>
+        <div style="font-size:13px;font-weight:500;color:var(--text)">${p}</div>
+        <div style="font-size:11px;color:var(--fg-muted);margin-top:2px">${stats.indexed_files||0} 文件 · ${stats.vector_nodes||0} 向量节点${stats.last_updated ? ' · 更新于 '+stats.last_updated : ''}</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="btn btn-secondary btn-sm" onclick="reindexProject('${p}')">重新索引</button>
+        ${canDelete ? `<button class="btn btn-sm" style="background:rgba(248,81,73,.12);color:#f85149;border-color:rgba(248,81,73,.3)" onclick="deleteProject('${p}')">删除</button>` : ''}
+      </div>
+    </div>`
+  }))
+    list.innerHTML = rows.join('')
+    const sel = document.getElementById('chat-project')
+    const prev = sel.value
+    sel.innerHTML = '<option value="">— 选择项目 —</option>' + d.projects.map(p => `<option value="${p}">${p}</option>`).join('')
+    if (prev && d.projects.includes(prev)) sel.value = prev
+  } catch(e) {
+    list.innerHTML = `<div style="color:#f85149;font-size:13px">加载失败: ${e.message} — 请确认 API 服务已启动</div>`
+  }
+}
+
+async function deleteProject(name) {
+  if (!confirm(`确定要删除项目 "${name}" 的全部索引数据吗？`)) return
+  const r = await fetch(`/v1/projects/${encodeURIComponent(name)}`, {method:'DELETE'})
+  if (r.ok) { toast(`已删除项目: ${name}`); loadProjects() }
+  else { const d = await r.json(); toast('删除失败: ' + (d.detail||r.status)) }
+}
+
+async function indexProject() {
+  const name = document.getElementById('proj-name').value.trim() || 'default'
+  const root = document.getElementById('proj-root').value.trim()
+  const rebuild = document.getElementById('proj-rebuild').checked
+  if (!root) { toast('请输入代码根目录'); return }
+  const log = document.getElementById('proj-log')
+  log.style.display = 'block'; log.textContent = ''
+  const url = `/ui/api/index/stream?root=${encodeURIComponent(root)}&project=${encodeURIComponent(name)}&rebuild=${rebuild?1:0}`
+  const src = new EventSource(url)
+  src.onmessage = e => { log.textContent += e.data + '\n'; log.scrollTop = log.scrollHeight }
+  src.onerror = () => { src.close(); loadProjects() }
+}
+
+async function reindexProject(name) {
+  document.getElementById('proj-name').value = name
+  document.getElementById('proj-rebuild').checked = true
+  toast(`请填写 ${name} 的根目录后重新索引`)
+}
+
+// ── Chat ───────────────────────────────────────────────────────────────────────
+let _chatHistory = []
+let _chatStreaming = false
+let _chatMode = 'chat'  // 'chat' | 'agent' | 'plan'
+
+function setChatMode(mode) {
+  _chatMode = mode
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('mode-active'))
+  document.getElementById('mode-' + mode).classList.add('mode-active')
+  const ragMem = document.getElementById('chat-rag').closest('label').parentElement
+  // hide RAG/Memory checkboxes in agent/plan mode (they're bypassed)
+  document.getElementById('chat-rag').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
+  document.getElementById('chat-mem').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
+}
+
+async function fetchChatModels() {
+  try {
+    const r = await fetch('/v1/models')
+    const d = await r.json()
+    const models = (d.data||[]).filter(m => m.id && !m.id.toLowerCase().includes('embed'))
+    const sel = document.getElementById('chat-model')
+    if (!models.length) { toast('未获取到模型，请确认 API 服务已启动'); return }
+    const prev = sel.value
+    sel.innerHTML = models.map(m => `<option value="${m.id}">${m.id}</option>`).join('')
+    if (prev && models.find(m => m.id === prev)) sel.value = prev
+  } catch(e) { toast('获取模型失败: ' + e.message) }
+}
+
+async function loadChatSkills() {
+  try {
+    const r = await fetch('/v1/skills')
+    if (!r.ok) return
+    const d = await r.json()
+    const skills = d.skills || []
+    if (!skills.length) return
+    const sel = document.getElementById('chat-skill')
+    const prev = sel.value
+    sel.innerHTML = '<option value="">— Skill —</option>' +
+      skills.map(s => `<option value="${s.slug}" title="${X(s.description)}">${s.category}/${s.name}</option>`).join('')
+    if (prev) sel.value = prev
+  } catch(e) { console.warn('loadChatSkills:', e) }
+}
+
+function clearChat() {
+  _chatHistory = []
+  const box = document.getElementById('chat-messages')
+  box.innerHTML = '<div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:40px 0"><div style="font-size:32px;margin-bottom:12px">💬</div><div>开始与本地模型对话</div></div>'
+}
+
+function chatKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat() }
+}
+
+function _escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+function _renderContent(text) {
+  // basic code block rendering
+  return _escHtml(text).replace(/```([\s\S]*?)```/g, '<pre style="background:var(--surface3,#1e1e1e);border-radius:6px;padding:10px 12px;overflow-x:auto;font-size:12px;margin:6px 0;white-space:pre">$1</pre>')
+                       .replace(/`([^`]+)`/g, '<code style="background:var(--surface3,#1e1e1e);padding:1px 5px;border-radius:3px;font-size:12px">$1</code>')
+}
+
+function _appendUserMsg(text) {
+  const box = document.getElementById('chat-messages')
+  document.getElementById('chat-placeholder')?.remove()
+  const div = document.createElement('div')
+  div.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:4px'
+  div.innerHTML = `<div style="max-width:72%;background:var(--blue);color:#fff;border-radius:12px 12px 3px 12px;padding:10px 14px;font-size:13px;line-height:1.6;white-space:pre-wrap">${_escHtml(text)}</div>`
+  box.appendChild(div)
+  box.scrollTop = box.scrollHeight
+}
+
+function _appendAiMsg(id) {
+  const box = document.getElementById('chat-messages')
+  document.getElementById('chat-placeholder')?.remove()
+  const wrap = document.createElement('div')
+  wrap.style.cssText = 'display:flex;gap:10px;align-items:flex-start;margin-bottom:4px'
+  wrap.innerHTML = `
+    <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#58a6ff,#a371f7);display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px">
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="white"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg>
+    </div>
+    <div style="flex:1;min-width:0">
+      <div id="${id}-think" style="display:none;font-size:11px;color:var(--fg-muted);margin-bottom:6px;padding:6px 10px;background:var(--surface2);border-radius:6px;border-left:2px solid var(--border)">思考中...</div>
+      <div id="${id}" style="font-size:13px;line-height:1.7;color:var(--text)"><span class="cursor" style="display:inline-block;width:2px;height:14px;background:var(--blue);animation:blink 1s step-end infinite;vertical-align:text-bottom"></span></div>
+    </div>`
+  box.appendChild(wrap)
+  box.scrollTop = box.scrollHeight
+  return {
+    content: document.getElementById(id),
+    think: document.getElementById(id + '-think'),
+    scroll: () => { box.scrollTop = box.scrollHeight }
+  }
+}
+
+async function sendChat() {
+  if (_chatStreaming) return
+  const input = document.getElementById('chat-input')
+  const text = input.value.trim()
+  if (!text) return
+  // silent background incremental re-index of current project
+  try {
+    const proj = document.getElementById('chat-project').value
+    const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+    if (proj && roots[proj]) fetch('/v1/index', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({root:roots[proj],project:proj,rebuild:false})}).catch(()=>{})
+  } catch(_) {}
+  input.value = ''
+  input.style.height = '40px'
+  _chatHistory.push({role:'user', content:text})
+  _appendUserMsg(text)
+  const msgId = 'ai-' + Date.now()
+  const els = _appendAiMsg(msgId)
+
+  const model = document.getElementById('chat-model').value
+  const project = document.getElementById('chat-project').value
+  const useRag = document.getElementById('chat-rag').checked
+  const useMem = document.getElementById('chat-mem').checked
+  const skillSlug = document.getElementById('chat-skill').value
+  _chatStreaming = true
+  document.getElementById('chat-send-btn').style.opacity = '.5'
+
+  // Agent / Plan modes
+  if (_chatMode === 'agent' || _chatMode === 'plan') {
+    const endpoint = _chatMode === 'plan' ? '/v1/nexus/plan' : '/v1/nexus/agent'
+    try {
+      const resp = await fetch(endpoint, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({messages: _chatHistory, model})
+      })
+      if (!resp.ok) {
+        els.content.innerHTML = '<span style="color:#f85149">请求失败 ' + resp.status + '</span>'
+        return
+      }
+      await _handleAgentStream(resp, els, _chatMode)
+    } catch(e) {
+      els.content.innerHTML = '<span style="color:#f85149">错误: ' + _escHtml(e.message) + '</span>'
+    } finally {
+      _chatStreaming = false
+      document.getElementById('chat-send-btn').style.opacity = '1'
+    }
+    return
+  }
+
+  // if a skill is selected, run it directly (no RAG/memory, one LLM call)
+  if (skillSlug) {
+    try {
+      const [cat, sname] = skillSlug.split('/')
+      const sr = await fetch(`/v1/skills/${cat}/${sname}/run`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({arguments: text, selection: '', temperature: 0.7})
+      })
+      if (sr.ok) {
+        const sd = await sr.json()
+        els.content.style.whiteSpace = 'pre-wrap'
+        els.content.textContent = sd.result
+        _chatHistory.push({role:'assistant', content: sd.result})
+      } else {
+        els.content.innerHTML = '<span style="color:#f85149">Skill 执行失败</span>'
+      }
+    } catch(e) {
+      els.content.innerHTML = '<span style="color:#f85149">Skill 错误: ' + _escHtml(String(e)) + '</span>'
+    }
+    _chatStreaming = false
+    document.getElementById('chat-send-btn').style.opacity = '1'
+    return
+  }
+
+  try {
+    const resp = await fetch('/v1/nexus/chat', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({messages: _chatHistory, model, project, use_rag:useRag, use_memory:useMem, stream:true})
+    })
+    if (!resp.ok) {
+      const err = await resp.text()
+      els.content.innerHTML = '<span style="color:#f85149">请求失败 ' + resp.status + ': ' + _escHtml(err) + '</span>'
+      return
+    }
+    const reader = resp.body.getReader()
+    const dec = new TextDecoder()
+    let buf = '', full = '', thinking = '', isThinking = false
+    while (true) {
+      const {done, value} = await reader.read()
+      if (done) break
+      buf += dec.decode(value, {stream:true})
+      const lines = buf.split('\n')
+      buf = lines.pop()
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        const raw = line.slice(6).trim()
+        if (raw === '[DONE]') continue
+        try {
+          const delta = JSON.parse(raw).choices?.[0]?.delta || {}
+          if (delta.reasoning_content) {
+            thinking += delta.reasoning_content
+            isThinking = true
+            els.think.style.display = 'block'
+            els.think.textContent = '思考中... (' + thinking.length + ' chars)'
+          }
+          if (delta.content) {
+            isThinking = false
+            els.think.style.display = 'none'
+            full += delta.content
+            els.content.innerHTML = _renderContent(full)
+            els.scroll()
+          }
+        } catch {}
+      }
+    }
+    if (!full) full = '（无回复）'
+    els.content.innerHTML = _renderContent(full)
+    els.scroll()
+    _chatHistory.push({role:'assistant', content:full})
+  } catch(e) {
+    els.content.innerHTML = '<span style="color:#f85149">错误: ' + _escHtml(e.message) + '</span>'
+  } finally {
+    _chatStreaming = false
+    document.getElementById('chat-send-btn').style.opacity = '1'
+  }
+}
+
+// ── Agent / Plan stream handler ───────────────────────────────────────────────
+async function _handleAgentStream(resp, els, mode) {
+  const reader = resp.body.getReader()
+  const dec = new TextDecoder()
+  let buf = '', fullText = ''
+
+  // For plan mode: build step UI
+  let planSteps = []
+  let planContainer = null
+
+  // plan mode: dot-list container
+  function _renderPlan(steps) {
+    const c = document.createElement('div')
+    c.className = 'plan-block'
+    c.id = 'plan-container'
+    c.innerHTML = steps.map((s, i) =>
+      `<div class="plan-step" id="plan-step-${i}">
+        <div class="step-dot dot-pending" id="step-dot-${i}"></div>
+        <span id="step-label-${i}">${X(s)}</span>
+      </div>`
+    ).join('')
+    els.content.appendChild(c)
+  }
+
+  // agent mode: single "working" indicator
+  let agentIndicator = null
+  function _ensureAgentIndicator() {
+    if (!agentIndicator) {
+      agentIndicator = document.createElement('div')
+      agentIndicator.style.cssText = 'display:flex;align-items:center;gap:8px;color:var(--fg-muted);font-size:12px;margin-bottom:8px'
+      agentIndicator.innerHTML = '<div class="step-dot dot-running" id="agent-dot"></div><span id="agent-status">思考中…</span>'
+      els.content.appendChild(agentIndicator)
+    }
+  }
+  function _updateAgentStatus(text) {
+    _ensureAgentIndicator()
+    const s = document.getElementById('agent-status')
+    if (s) s.textContent = text
+  }
+  function _finishAgentIndicator() {
+    const dot = document.getElementById('agent-dot')
+    if (dot) dot.className = 'step-dot dot-done'
+    const s = document.getElementById('agent-status')
+    if (s) s.textContent = '完成'
+  }
+
+  // result div (shown after all steps/tools)
+  let resultDiv = null
+  function _getResultDiv() {
+    if (!resultDiv) {
+      resultDiv = document.createElement('div')
+      resultDiv.className = 'agent-result'
+      els.content.appendChild(resultDiv)
+    }
+    return resultDiv
+  }
+
+  while (true) {
+    const {done, value} = await reader.read()
+    if (done) break
+    buf += dec.decode(value, {stream:true})
+    const lines = buf.split('\n')
+    buf = lines.pop()
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      const raw = line.slice(6).trim()
+      let evt
+      try { evt = JSON.parse(raw) } catch { continue }
+
+      const stepIdx = evt.step ?? -1
+
+      if (evt.type === 'plan') {
+        planSteps = evt.steps || []
+        _renderPlan(planSteps)
+      }
+
+      else if (evt.type === 'step_start') {
+        const dot = document.getElementById('step-dot-' + evt.index)
+        if (dot) dot.className = 'step-dot dot-running'
+      }
+
+      else if (evt.type === 'step_done') {
+        const dot = document.getElementById('step-dot-' + evt.index)
+        if (dot) dot.className = 'step-dot dot-done'
+        const row = document.getElementById('plan-step-' + evt.index)
+        if (row) row.classList.add('step-done-row')
+      }
+
+      else if (evt.type === 'tool_call') {
+        // agent mode: update status text only, no block
+        if (stepIdx < 0) _updateAgentStatus(`${evt.name}…`)
+      }
+
+      else if (evt.type === 'tool_result') {
+        // silent in plan mode; in agent mode just clear status
+        if (stepIdx < 0) _updateAgentStatus('处理结果…')
+      }
+
+      else if (evt.type === 'text' && evt.content) {
+        fullText += evt.content
+        // always write final text to result div (not into step rows)
+        _getResultDiv().innerHTML = _renderContent(fullText)
+        els.scroll()
+      }
+
+      else if (evt.type === 'error') {
+        _getResultDiv().innerHTML += `<div style="color:#f85149;margin-top:6px">错误: ${X(evt.message)}</div>`
+      }
+
+      else if (evt.type === 'done') {
+        _finishAgentIndicator()
+        if (fullText) _chatHistory.push({role:'assistant', content: fullText})
+      }
+    }
+  }
+}
+
+// ── Memory ─────────────────────────────────────────────────────────────────────
+let _memSearchTimer = null
+
+function debounceMemSearch() {
+  clearTimeout(_memSearchTimer)
+  _memSearchTimer = setTimeout(loadMemories, 400)
+}
+
+async function loadMemories() {
+  const q = document.getElementById('mem-search').value.trim()
+  const type = document.getElementById('mem-filter-type').value
+  let url = '/ui/api/memory?limit=50'
+  if (q) url += '&q=' + encodeURIComponent(q)
+  if (type) url += '&type=' + encodeURIComponent(type)
+  const r = await fetch(url)
+  const d = await r.json()
+  const list = document.getElementById('mem-list')
+  const empty = document.getElementById('mem-empty')
+  if (!d.memories?.length) { list.innerHTML = ''; empty.style.display = 'block'; return }
+  empty.style.display = 'none'
+  const typeColors = {fact:'rgba(88,166,255,.2)',decision:'rgba(163,113,247,.2)',session:'rgba(63,185,80,.2)',code:'rgba(255,166,0,.2)',note:'rgba(248,81,73,.2)'}
+  const typeNames = {fact:'事实',decision:'决策',session:'会话',code:'代码',note:'笔记'}
+  list.innerHTML = d.memories.map(m => `
+    <div style="background:var(--surface2);border-radius:6px;padding:12px 14px;border-left:3px solid ${(typeColors[m.type]||'rgba(128,128,128,.3)').replace('.2)','.6)')}">
+      <div style="display:flex;align-items:flex-start;gap:8px">
+        <span style="font-size:11px;padding:2px 7px;border-radius:10px;background:${typeColors[m.type]||'rgba(128,128,128,.2)'};color:var(--text);white-space:nowrap;flex-shrink:0">${typeNames[m.type]||m.type}</span>
+        <span style="font-size:13px;color:var(--text);line-height:1.5;flex:1">${_escHtml(m.content)}</span>
+        <button onclick="deleteMemory('${m.id}')" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:0;flex-shrink:0" title="删除">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.576l-.66-6.6a.75.75 0 1 1 1.492-.149Z"/></svg>
+        </button>
+      </div>
+      <div style="font-size:11px;color:var(--fg-muted);margin-top:6px">${m.project?'项目: '+m.project+' · ':''} ${m.created_at?.slice(0,16)||''}</div>
+    </div>`).join('')
+}
+
+async function addMemory() {
+  const content = document.getElementById('mem-add-content').value.trim()
+  if (!content) { toast('请输入记忆内容'); return }
+  const type = document.getElementById('mem-add-type').value
+  const project = document.getElementById('mem-add-project').value.trim()
+  const r = await fetch('/ui/api/memory', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({content, type, project})})
+  if (r.ok) { document.getElementById('mem-add-content').value = ''; toast('记忆已保存'); loadMemories() }
+  else toast('保存失败')
+}
+
+async function deleteMemory(id) {
+  const r = await fetch('/ui/api/memory/' + id, {method:'DELETE'})
+  if (r.ok) { toast('已删除'); loadMemories() }
+  else toast('删除失败')
+}
+
 // ── Boot ─────────────────────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', async () => {
   renderCards([])
   await loadCfg()
   await pollSvcs()
   await loadSkills()
+  await fetchChatModels()
+  await loadProjects()
   setInterval(pollSvcs, 5000)
 })
 </script>
@@ -982,6 +1695,31 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
 
         return StreamingResponse(generate(), media_type="text/event-stream")
 
+    # ── Directory browser ─────────────────────────────────────────────────────
+
+    @router.get("/api/browse")
+    async def browse_dir(path: str = ""):
+        import os
+        from pathlib import Path
+        try:
+            if not path:
+                p = Path.home()
+            else:
+                p = Path(path).expanduser().resolve()
+            if not p.is_dir():
+                p = p.parent
+            entries = []
+            try:
+                for item in sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+                    if item.name.startswith("."):
+                        continue
+                    entries.append({"name": item.name, "path": str(item), "is_dir": item.is_dir()})
+            except PermissionError:
+                pass
+            return {"path": str(p), "parent": str(p.parent) if p != p.parent else None, "entries": entries}
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
     # ── Status ────────────────────────────────────────────────────────────────
 
     @router.get("/api/status")
@@ -1103,6 +1841,63 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
         )
         get_registry().reload()
         return {"ok": True, "slug": f"{category}/{name}"}
+
+    # ── Projects UI API ───────────────────────────────────────────────────────
+
+    @router.delete("/api/projects/{name}")
+    async def ui_delete_project(name: str):
+        import shutil
+        if name == "default":
+            return JSONResponse({"error": "Cannot delete default project"}, status_code=400)
+        path = cfg.storage_path(name)
+        if not path.exists():
+            return JSONResponse({"error": "not found"}, status_code=404)
+        shutil.rmtree(path, ignore_errors=True)
+        from nexus.runtime import get_runtime
+        get_runtime(cfg)._projects.pop(name, None)
+        return {"deleted": name}
+
+    # ── Memory UI API ─────────────────────────────────────────────────────────
+
+    @router.get("/api/memory")
+    async def ui_list_memory(q: str = "", type: str = "", limit: int = 50):
+        from nexus.memory.manager import get_memory_manager
+        mgr = get_memory_manager(cfg)
+        if q:
+            entries = await mgr.recall(q, type=type, limit=limit)
+        else:
+            entries = mgr.list(type=type, limit=limit)
+        return {
+            "memories": [
+                {"id": e.id, "content": e.content, "type": e.type,
+                 "project": e.project, "tags": e.tags, "created_at": e.created_at}
+                for e in entries
+            ]
+        }
+
+    @router.post("/api/memory")
+    async def ui_add_memory(request: Request):
+        from nexus.memory.manager import get_memory_manager
+        body = await request.json()
+        if not body.get("content"):
+            return JSONResponse({"error": "content required"}, status_code=400)
+        mgr = get_memory_manager(cfg)
+        entry = await mgr.add(
+            body["content"],
+            type=body.get("type", "fact"),
+            project=body.get("project", ""),
+            tags=body.get("tags") or [],
+        )
+        return {"id": entry.id, "created_at": entry.created_at}
+
+    @router.delete("/api/memory/{memory_id}")
+    async def ui_delete_memory(memory_id: str):
+        from nexus.memory.manager import get_memory_manager
+        mgr = get_memory_manager(cfg)
+        ok = mgr.delete(memory_id)
+        if not ok:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return {"deleted": memory_id}
 
     # ── Init ──────────────────────────────────────────────────────────────────
 

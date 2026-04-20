@@ -110,14 +110,34 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
             projects += [d.name for d in projects_dir.iterdir() if d.is_dir()]
         return {"projects": sorted(projects)}
 
+    @app.delete("/v1/projects/{name}", dependencies=[auth])
+    async def delete_project(name: str):
+        import shutil
+        if name == "default":
+            raise HTTPException(status_code=400, detail="Cannot delete default project")
+        path = cfg.storage_path(name)
+        if not path.exists():
+            raise HTTPException(status_code=404, detail=f"Project not found: {name}")
+        shutil.rmtree(path, ignore_errors=True)
+        # evict from runtime cache
+        rt._projects.pop(name, None)
+        return {"deleted": name}
+
     @app.get("/v1/status/{project}", dependencies=[auth])
     async def index_status(project: str = "default"):
+        import datetime
         ctx = rt.project(project)
+        manifest_path = ctx.indexer._manifest_path
+        last_updated = None
+        if manifest_path.exists():
+            ts = manifest_path.stat().st_mtime
+            last_updated = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
         return {
             "project": project,
             "vector_nodes": ctx.store.count(),
             "bm25_nodes": len(ctx.bm25),
             "indexed_files": len(ctx.indexer._manifest),
+            "last_updated": last_updated,
             "backend": cfg.backend.type,
             "storage": cfg.storage.type,
         }
@@ -209,7 +229,172 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         )
         return {"slug": skill.slug, "result": result}
 
-    # ── OpenAI-compatible completion (transparent proxy) ─────────────────────
+    # ── Memory ────────────────────────────────────────────────────────────────
+
+    @app.get("/v1/memory", dependencies=[auth])
+    async def list_memory(project: str = "", type: str = "", q: str = "", limit: int = 50):
+        from nexus.memory.manager import get_memory_manager
+        mgr = get_memory_manager(cfg)
+        if q:
+            entries = await mgr.recall(q, project=project, type=type, limit=limit)
+        else:
+            entries = mgr.list(project=project, type=type, limit=limit)
+        return {
+            "memories": [
+                {"id": e.id, "content": e.content, "type": e.type,
+                 "project": e.project, "tags": e.tags, "created_at": e.created_at}
+                for e in entries
+            ],
+            "count": len(entries),
+        }
+
+    @app.post("/v1/memory", dependencies=[auth])
+    async def add_memory(request: Request):
+        from nexus.memory.manager import get_memory_manager
+        body = await request.json()
+        if not body.get("content"):
+            raise HTTPException(status_code=400, detail="content is required")
+        mgr = get_memory_manager(cfg)
+        entry = await mgr.add(
+            body["content"],
+            type=body.get("type", "fact"),
+            project=body.get("project", ""),
+            tags=body.get("tags") or [],
+        )
+        return {"id": entry.id, "content": entry.content, "type": entry.type,
+                "created_at": entry.created_at}
+
+    @app.delete("/v1/memory/{memory_id}", dependencies=[auth])
+    async def delete_memory(memory_id: str):
+        from nexus.memory.manager import get_memory_manager
+        mgr = get_memory_manager(cfg)
+        ok = mgr.delete(memory_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return {"deleted": memory_id}
+
+    # ── Nexus native chat (RAG + memory augmented) ────────────────────────────
+
+    @app.post("/v1/nexus/chat", dependencies=[auth])
+    async def nexus_chat(request: Request):
+        """Chat endpoint that auto-injects RAG context and persistent memories."""
+        import json as _json
+        body = await request.json()
+        messages: list[dict] = body.get("messages", [])
+        model = body.get("model") or cfg.backend.llm_model
+        project = body.get("project", "default")
+        use_rag = body.get("use_rag", True)
+        use_memory = body.get("use_memory", True)
+        stream = body.get("stream", True)
+
+        # Last user message used as query for RAG + memory retrieval
+        user_query = next(
+            (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
+        )
+
+        # Build system prompt with injected context
+        system_parts: list[str] = []
+
+        if use_memory and user_query:
+            from nexus.memory.manager import get_memory_manager
+            mgr = get_memory_manager(cfg)
+            memories = await mgr.recall(user_query, project=project, limit=5)
+            if memories:
+                mem_text = "\n".join(
+                    f"- [{e.type}] {e.content}" for e in memories
+                )
+                system_parts.append(f"## Relevant memories\n{mem_text}")
+
+        if use_rag and user_query:
+            try:
+                ctx = rt.project(project)
+                results = await ctx.search(user_query, top_k=4)
+                if results:
+                    snippets = []
+                    for r in results:
+                        loc = f"{r.get('file_path','')}:{r.get('start_line','?')}"
+                        snippets.append(f"```\n# {loc}\n{r['text'][:400]}\n```")
+                    system_parts.append("## Relevant code context\n" + "\n\n".join(snippets))
+            except Exception as e:
+                log.debug("RAG lookup failed: %s", e)
+
+        augmented = list(messages)
+        if system_parts:
+            system_content = "\n\n".join(system_parts)
+            # Prepend or merge into existing system message
+            existing_sys = next((i for i, m in enumerate(augmented) if m["role"] == "system"), None)
+            if existing_sys is not None:
+                augmented[existing_sys] = {
+                    "role": "system",
+                    "content": system_content + "\n\n" + augmented[existing_sys]["content"],
+                }
+            else:
+                augmented.insert(0, {"role": "system", "content": system_content})
+
+        payload = {"model": model, "messages": augmented, "stream": stream}
+        oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
+        headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
+
+        if stream:
+            async def _stream():
+                async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
+                    async with client.stream("POST", oai_url, json=payload, headers=headers) as resp:
+                        async for chunk in resp.aiter_bytes():
+                            yield chunk
+            return StreamingResponse(_stream(), media_type="text/event-stream")
+        else:
+            async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
+                resp = await client.post(oai_url, json=payload, headers=headers)
+                return JSONResponse(content=resp.json(), status_code=resp.status_code)
+
+    # ── Agent / Plan endpoints ────────────────────────────────────────────────
+
+    @app.post("/v1/nexus/agent", dependencies=[auth])
+    async def nexus_agent(request: Request):
+        """Agent mode: LLM autonomously calls tools until task is complete."""
+        from nexus.api.agent import agent_stream
+        body = await request.json()
+        messages = body.get("messages", [])
+        model = body.get("model") or cfg.backend.llm_model
+
+        async def _gen():
+            async for chunk in agent_stream(messages, model, cfg):
+                yield chunk
+
+        return StreamingResponse(_gen(), media_type="text/event-stream")
+
+    @app.post("/v1/nexus/plan", dependencies=[auth])
+    async def nexus_plan(request: Request):
+        """Plan mode: generate a step-by-step plan, then execute each step with tools."""
+        from nexus.api.agent import plan_stream
+        body = await request.json()
+        messages = body.get("messages", [])
+        model = body.get("model") or cfg.backend.llm_model
+
+        async def _gen():
+            async for chunk in plan_stream(messages, model, cfg):
+                yield chunk
+
+        return StreamingResponse(_gen(), media_type="text/event-stream")
+
+    # ── OpenAI-compatible proxy endpoints ────────────────────────────────────
+
+    @app.get("/v1/models")
+    async def list_models():
+        """Proxy LM Studio's model list so clients see all loaded models."""
+        oai_url = cfg.backend.base_url.rstrip("/") + "/models"
+        headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(oai_url, headers=headers)
+                return JSONResponse(content=resp.json(), status_code=resp.status_code)
+        except Exception as e:
+            log.warning("Failed to fetch models from backend: %s", e)
+            # Fallback: return the configured default model
+            return JSONResponse(content={
+                "object": "list",
+                "data": [{"id": cfg.backend.llm_model, "object": "model"}],
+            })
 
     @app.post("/v1/chat/completions", dependencies=[auth])
     async def chat_completions(request: Request):

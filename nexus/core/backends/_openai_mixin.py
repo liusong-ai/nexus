@@ -69,9 +69,9 @@ class OpenAIMixin:
 
     async def _complete(self, prompt: str, **kwargs) -> str:
         payload = {
-            "model": self._llm_model,
             "messages": [{"role": "user", "content": prompt}],
             "stream": False,
+            "model": kwargs.pop("model", self._llm_model),
             **kwargs,
         }
         for attempt in range(self._max_retries):
@@ -89,9 +89,9 @@ class OpenAIMixin:
 
     async def _stream_complete(self, prompt: str, **kwargs) -> AsyncIterator[str]:
         payload = {
-            "model": self._llm_model,
             "messages": [{"role": "user", "content": prompt}],
             "stream": True,
+            "model": kwargs.pop("model", self._llm_model),
             **kwargs,
         }
         async with self._llm_client() as client:

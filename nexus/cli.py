@@ -421,6 +421,33 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     api_proc.terminate()
 
 
+# ── nexus chat ────────────────────────────────────────────────────────────────
+
+@main.command("chat")
+@click.option("--project", "-p", default="default", help="Project namespace for RAG")
+@click.option("--model", "-m", default=None, help="LLM model override")
+@click.option("--mode", type=click.Choice(["chat", "agent", "plan"]), default="chat", help="Interaction mode")
+@click.option("--config", "-c", default=None)
+def chat(project: str, model: str | None, mode: str, config: str | None) -> None:
+    """Interactive terminal chat (supports Agent and Plan modes).
+
+    Slash commands inside the REPL:
+      /mode chat|agent|plan   — switch mode
+      /project <name>         — switch project
+      /clear                  — clear history
+      /tools                  — list available tools
+      /exit or Ctrl-C/D       — quit
+    """
+    import asyncio
+    from nexus.terminal.chat import run_chat
+
+    cfg = _load_config(config)
+    if model:
+        cfg.backend.llm_model = model
+
+    asyncio.run(run_chat(cfg, project=project, mode=mode))
+
+
 # ── nexus ui ──────────────────────────────────────────────────────────────────
 
 @main.command("ui")

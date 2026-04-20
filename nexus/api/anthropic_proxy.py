@@ -330,14 +330,25 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
                 oai_resp.raise_for_status()
                 return JSONResponse(_oai_to_anthropic(oai_resp.json(), local_model))
 
-    # Anthropic SDK also hits /v1/models for listing
+    # Anthropic SDK also hits /v1/models for listing — proxy to backend
     @router.get("/v1/models")
     async def list_models():
-        return {
-            "object": "list",
-            "data": [{"id": backend.llm_model, "object": "model",
-                      "created": 0, "owned_by": "local"}],
-        }
+        import httpx
+        from fastapi.responses import JSONResponse
+        oai_url = backend.base_url.rstrip("/") + "/models"
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                resp = await client.get(
+                    oai_url,
+                    headers={"Authorization": f"Bearer {backend.api_key}"},
+                )
+                return JSONResponse(content=resp.json(), status_code=resp.status_code)
+        except Exception:
+            return {
+                "object": "list",
+                "data": [{"id": backend.llm_model, "object": "model",
+                          "created": 0, "owned_by": "local"}],
+            }
 
     # Claude Code calls this for token budget estimation — must return 200
     # or it falls into exponential-backoff retry loops on subsequent calls.
