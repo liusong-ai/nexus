@@ -14,7 +14,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation
 - ChromaDB integration tests
 - mypy strict pass on all modules
-- VS Code extension for in-editor chat and agent workflows
 
 ---
 
@@ -37,6 +36,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Thinking sections show elapsed time, concise step summaries, collapsible per-step details, and final step durations
 - Assistant responses can now render a compact Git worktree summary card with changed files and `+/-` counts
 - Service dashboard reflects the real built-in API instance and updates MCP URLs after auto-start / port fallback
+
+#### VS Code Extension (`vscode-extension/`)
+- Added a runnable VS Code sidebar extension scaffold for in-editor `Chat`, `Agent`, and `Plan` workflows
+- Extension now supports active editor context, selection, diagnostics injection, and workspace indexing
+- Sidebar composer was redesigned into a compact Codex / Claude-style layout with integrated toolbar controls
+- Agent / Plan responses now render a denser task timeline with compact step logs and reduced whitespace
+- Actionable fenced code blocks are grouped into a lighter `Code actions` disclosure instead of always expanding into large cards
+- Patch preview supports dry-run summaries, side-by-side diffs, and applying unified diffs back into the workspace
 
 #### API / Agent streams (`nexus/api/agent.py`)
 - Tool call SSE events now include human-readable summaries and per-tool execution duration

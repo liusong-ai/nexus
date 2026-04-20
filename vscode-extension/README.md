@@ -5,7 +5,7 @@ This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, 
 ## Current capabilities
 
 - Sidebar chat view in the VS Code activity bar
-- Mode switch for `Chat`, `Agent`, and `Plan`
+- Bottom toolbar mode selector for `Chat`, `Agent`, and `Plan`
 - Configurable Nexus API base URL
 - Model refresh from `/v1/models`
 - Workspace indexing through `/v1/index`
@@ -14,18 +14,18 @@ This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, 
 - Selection-aware prompting
 - Current file diagnostics included in requests
 - Command to send the current selection into the chat composer
-- Context chips for file, selection, and diagnostics
-- Workspace git change summary inside the sidebar
+- Compact IDE context meter near the model selector
 - One-click code block application back into the active editor
 - Unified diff / patch application into workspace files
 - Patch preview modal before applying workspace diffs
 - Per-answer timing and workspace change snapshots
 - Clickable changed-file rows that open files in the editor
+- Compact task timeline styled closer to the Nexus Web UI / Codex flow
 
 ## Run locally
 
 1. Open `vscode-extension/` in VS Code.
-2. Press `F5` to launch an Extension Development Host.
+2. Start the `Run Nexus Extension` launch configuration.
 3. In the new window, open the `Nexus` activity bar item.
 4. Start Nexus locally.
 
@@ -56,10 +56,12 @@ There are two recommended ways to install the extension during development.
 This is the fastest way while we are still building the extension.
 
 1. Open the folder [vscode-extension](</Users/aistation/AI/workspace/nexus/vscode-extension>) in VS Code.
-2. Press `F5`.
-3. VS Code will launch a new `Extension Development Host` window.
-4. In the new window, click the `Nexus` icon in the activity bar.
-5. Start local Nexus in a terminal:
+2. Open `Run and Debug`.
+3. Choose `Run Nexus Extension`.
+4. Start debugging.
+5. VS Code will launch a new `Extension Development Host` window.
+6. In the new window, click the `Nexus` icon in the activity bar.
+7. Start local Nexus in a terminal:
 
 ```bash
 nexus ui
@@ -71,13 +73,13 @@ or:
 nexus
 ```
 
-6. In the extension panel, set `API URL` to your local Nexus server, usually:
+8. In the extension panel, set `API URL` to your local Nexus server. If `nexus ui` or `nexus` fell back to another port, use the actual running port:
 
 ```text
 http://127.0.0.1:8000
 ```
 
-7. Choose `Chat`, `Agent`, or `Plan`, then start using it.
+9. Choose `Chat`, `Agent`, or `Plan`, then start using it.
 
 ### Option 2: Package it as a `.vsix` and install it into normal VS Code
 
@@ -142,13 +144,20 @@ If installed from VSIX:
 
 ## Applying code back to the editor
 
-- When Nexus returns fenced code blocks, the extension shows inline actions under that answer.
+- The extension only promotes actionable fenced code blocks into editor actions; small illustrative snippets stay as normal message content.
 - `Replace Selection` swaps the current editor selection with the returned code.
 - `Insert At Cursor` inserts the returned code at the current cursor position.
 - If Nexus returns a fenced `diff` or `patch` block, `Apply Patch` writes those changes into workspace files.
 - `Preview Patch` opens a dry-run summary first so you can inspect which files and hunks will change.
 - In patch preview, `Open Diff` opens a side-by-side VS Code diff for that file before you apply it.
 - The preview modal now has direct `Apply Patch` and `Cancel` actions.
+
+## UI notes
+
+- The sidebar is intentionally chat-first: settings live behind the top-right icon instead of occupying the first screen.
+- Model, mode, and send controls live inside the integrated composer toolbar.
+- `Thought process` and task steps are rendered with a denser queue style to better match the Nexus Web UI and coding-agent workflows.
+- Per-answer workspace change cards remain attached to each response instead of being rendered as a permanent sidebar module.
 
 ## Notes
 

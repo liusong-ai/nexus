@@ -43,7 +43,8 @@ Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供�
 | **Agent & Plan 模式** | 自主工具调用循环 和 多步骤计划执行 |
 | **Skills 系统** | 文件驱动的技能库（工程、架构、产品、QA），支持自定义 |
 | **持久记忆** | 语义记忆召回，自动注入每次对话 |
-| **终端对话** | Rich 交互式 REPL（`nexus chat`），支持 chat/agent/plan 三种模式 |
+| **终端对话** | Rich 交互式 REPL（默认直接 `nexus`），支持 chat/agent/plan 三种模式 |
+| **VS Code 扩展** | IDE 内置 Nexus 侧边栏，支持 Chat / Agent / Plan、IDE 上下文与补丁预览 |
 | **多后端** | LM Studio · mlx-lm · Ollama，配置一行切换 |
 | **多项目** | 每个项目独立索引命名空间 |
 | **增量索引** | SHA-256 hash manifest，只重新索引有变更的文件 |
@@ -136,6 +137,9 @@ nexus init /path/to/your/project
 
 # Continue — 启动 REST API
 nexus serve
+
+# Nexus 终端对话 — 同时自动拉起 REST API 和 MCP 伴随服务
+nexus
 ```
 
 ### 第六步：查询测试
@@ -256,6 +260,32 @@ nexus skills list               # 查看内置和用户自定义 skills
 nexus skills run engineering/code-review --args "review this module"
 nexus skills sync <root>        # 导出 skills 为 Claude slash commands
 ```
+
+说明：
+- `nexus` 和 `nexus ui` 现在会在需要时自动拉起 REST API / MCP 伴随服务。
+- 如果默认 API 或 MCP 端口被占用，Nexus 会自动回退到下一个可用端口。
+- `nexus chat` 仍然可用，但推荐直接使用 `nexus` 作为默认入口。
+
+## VS Code 扩展
+
+项目现在包含一个本地 VS Code 扩展骨架，目录在 [vscode-extension](</Users/aistation/AI/workspace/nexus/vscode-extension>)，用于在 IDE 内直接使用 Nexus。
+
+- VS Code 侧边栏内置 `Chat`、`Agent`、`Plan` 三种模式
+- 自动注入当前文件、选区与 diagnostics 上下文
+- 流式任务时间线，风格对齐 Nexus Web UI 的 Agent / Plan 任务流
+- 支持 patch 预览、侧边 diff、以及回写编辑器
+- 每条回答可附带工作区改动文件快照
+
+开发调试：
+
+```bash
+cd vscode-extension
+npm install
+```
+
+然后在 VS Code 中打开 `vscode-extension/`，运行 `Run Nexus Extension` 调试配置即可。
+
+安装与打包说明见 [vscode-extension/README.md](</Users/aistation/AI/workspace/nexus/vscode-extension/README.md>)。
 
 ---
 

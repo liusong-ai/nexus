@@ -43,7 +43,8 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 | **Agent & Plan Modes** | Autonomous tool-calling loop and multi-step plan execution |
 | **Skills System** | File-based skill library (engineering, architect, product, QA) with custom skill support |
 | **Persistent Memory** | Semantic memory recall injected into every conversation |
-| **Terminal Chat** | Rich-based interactive REPL (`nexus chat`) with chat/agent/plan modes |
+| **Terminal Chat** | Rich-based interactive REPL (`nexus` by default) with chat/agent/plan modes |
+| **VS Code Extension** | In-editor Nexus sidebar with Chat / Agent / Plan, IDE context, patch preview, and apply-back actions |
 | **Multi-Backend** | LM Studio · mlx-lm · Ollama — switch with one config line |
 | **Multi-Project** | Per-project isolated index namespaces |
 | **Incremental Indexing** | SHA-256 hash manifest, only re-embeds changed files |
@@ -137,6 +138,9 @@ nexus init /path/to/your/project
 
 # Continue — start the REST API
 nexus serve
+
+# Nexus terminal chat — also auto-starts REST API + MCP companion services
+nexus
 ```
 
 ### Step 6 — Test a query
@@ -257,6 +261,32 @@ nexus skills list               # List built-in and user skills
 nexus skills run engineering/code-review --args "review this module"
 nexus skills sync <root>        # Export skills as Claude slash commands
 ```
+
+Notes:
+- `nexus` and `nexus ui` now auto-start companion REST API / MCP services when needed.
+- If the preferred API or MCP port is occupied, Nexus automatically falls back to the next available port.
+- `nexus chat` remains available as an explicit alias, but `nexus` is the recommended entry point.
+
+## VS Code Extension
+
+Nexus now includes a local VS Code extension scaffold in [vscode-extension](</Users/aistation/AI/workspace/nexus/vscode-extension>) for in-editor chat and agent workflows.
+
+- Sidebar chat inside VS Code with `Chat`, `Agent`, and `Plan` modes
+- Active editor context, selection, and diagnostics injection
+- Streaming task timeline aligned with Nexus Web UI plan / agent flows
+- Patch preview, side-by-side diff opening, and apply-back actions
+- Per-answer worktree snapshot card for changed files
+
+Development run:
+
+```bash
+cd vscode-extension
+npm install
+```
+
+Then open `vscode-extension/` in VS Code and start the `Run Nexus Extension` launch configuration.
+
+See [vscode-extension/README.md](</Users/aistation/AI/workspace/nexus/vscode-extension/README.md>) for installation and packaging details.
 
 ---
 
