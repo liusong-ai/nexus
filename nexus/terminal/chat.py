@@ -35,6 +35,7 @@ _HELP = """
 [bold]Slash commands:[/bold]
   /mode chat|agent|plan   Switch interaction mode
   /project <name>         Switch active project
+  /model <name>           Switch model
   /clear                  Clear conversation history
   /tools                  List available tools
   /help                   Show this help
@@ -215,16 +216,16 @@ async def _run_agent_mode(history: list[dict], model: str, cfg: NexusConfig) -> 
         t = evt.get("type")
 
         if t == "tool_call":
-            args_preview = json.dumps(evt.get("args", {}))[:60]
-            console.print(
-                f"  [cyan]▶ {evt['name']}[/cyan]  [dim]{args_preview}[/dim]"
-            )
+            summary = evt.get("summary") or evt["name"]
+            console.print(f"  [cyan]▶[/cyan] {summary}")
 
         elif t == "tool_result":
             result = evt.get("result", "")
-            preview = result[:120].replace("\n", " ")
+            preview = "\n".join(result.splitlines()[:8]).strip()[:500]
             icon = "✅" if not evt.get("error") else "❌"
-            console.print(f"  {icon} [dim]{preview}[/dim]")
+            duration_ms = evt.get("duration_ms")
+            suffix = f" [dim]({duration_ms} ms)[/dim]" if duration_ms else ""
+            console.print(f"  {icon} [dim]{preview or '(no output)'}[/dim]{suffix}")
 
         elif t == "text" and evt.get("content"):
             if not full_text:
@@ -277,13 +278,15 @@ async def _run_plan_mode(history: list[dict], model: str, cfg: NexusConfig) -> s
             console.print(f"  [green]✓ Step {idx+1} done[/green]")
 
         elif t == "tool_call":
-            args_preview = json.dumps(evt.get("args", {}))[:60]
-            console.print(f"  [cyan]▶ {evt['name']}[/cyan]  [dim]{args_preview}[/dim]")
+            summary = evt.get("summary") or evt["name"]
+            console.print(f"  [cyan]▶[/cyan] {summary}")
 
         elif t == "tool_result":
             result = evt.get("result", "")
-            preview = result[:100].replace("\n", " ")
-            console.print(f"  [dim]→ {preview}[/dim]")
+            preview = "\n".join(result.splitlines()[:6]).strip()[:400]
+            duration_ms = evt.get("duration_ms")
+            suffix = f" [dim]({duration_ms} ms)[/dim]" if duration_ms else ""
+            console.print(f"  [dim]→ {preview or '(no output)'}[/dim]{suffix}")
 
         elif t == "text" and evt.get("content"):
             full_text += evt["content"]

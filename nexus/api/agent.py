@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, AsyncIterator
 
 import httpx
@@ -357,6 +358,35 @@ def _sse(type_: str, data: Any) -> str:
     return f"data: {json.dumps({'type': type_, **data})}\n\n"
 
 
+def _tool_summary(name: str, args: dict[str, Any]) -> str:
+    if name == "search_code":
+        return f"搜索代码：{args.get('query', '')}"
+    if name == "read_file":
+        return f"读取文件：{args.get('path', '')}"
+    if name == "list_directory":
+        return f"查看目录：{args.get('path', '.')}"
+    if name == "run_command":
+        return f"运行命令：{args.get('command', '')}"
+    if name == "git_status":
+        return "检查 Git 状态"
+    if name == "git_log":
+        return "查看最近提交"
+    if name == "git_diff":
+        file_path = args.get("file_path")
+        return f"查看改动：{file_path}" if file_path else "查看 Git 差异"
+    if name == "web_search":
+        return f"搜索网页：{args.get('query', '')}"
+    if name == "fetch_url":
+        return f"抓取页面：{args.get('url', '')}"
+    if name == "remember":
+        return "写入记忆"
+    if name == "recall":
+        return f"检索记忆：{args.get('query', '')}"
+    if name == "sql_query":
+        return "执行 SQL 查询"
+    return name
+
+
 # ── Agent loop ────────────────────────────────────────────────────────────────
 
 async def agent_stream(
@@ -419,12 +449,33 @@ async def agent_stream(
                 tool_args = json.loads(fn.get("arguments", "{}"))
             except json.JSONDecodeError:
                 tool_args = {}
+            started_at = time.time()
+            summary = _tool_summary(tool_name, tool_args)
 
-            yield _sse("tool_call", {"id": tc.get("id", ""), "name": tool_name, "args": tool_args})
+            yield _sse(
+                "tool_call",
+                {
+                    "id": tc.get("id", ""),
+                    "name": tool_name,
+                    "summary": summary,
+                    "args": tool_args,
+                    "started_at": started_at,
+                },
+            )
 
             result = await execute_tool(tool_name, tool_args, cfg)
+            duration_ms = int((time.time() - started_at) * 1000)
 
-            yield _sse("tool_result", {"id": tc.get("id", ""), "name": tool_name, "result": result[:1000]})
+            yield _sse(
+                "tool_result",
+                {
+                    "id": tc.get("id", ""),
+                    "name": tool_name,
+                    "summary": summary,
+                    "result": result[:1000],
+                    "duration_ms": duration_ms,
+                },
+            )
 
             working_messages.append({
                 "role": "tool",
@@ -484,7 +535,8 @@ async def plan_stream(
     accumulated_context: list[str] = []
 
     for idx, step in enumerate(steps):
-        yield _sse("step_start", {"index": idx, "description": step})
+        step_started_at = time.time()
+        yield _sse("step_start", {"index": idx, "description": step, "started_at": step_started_at})
 
         step_context = "\n\n".join(accumulated_context[-3:])  # last 3 results as context
         system_extra = (
@@ -509,6 +561,44 @@ async def plan_stream(
                 step_result_parts.append(evt["content"])
 
         accumulated_context.append(f"Step {idx+1} ({step}): {''.join(step_result_parts)}")
-        yield _sse("step_done", {"index": idx})
+        yield _sse(
+            "step_done",
+            {
+                "index": idx,
+                "duration_ms": int((time.time() - step_started_at) * 1000),
+            },
+        )
+
+    # Final summary: synthesize all step results into one clean answer
+    context_text = "\n\n".join(accumulated_context)
+    summary_messages = [
+        {
+            "role": "system",
+            "content": (
+                "You have just completed a multi-step task. "
+                "Based on the results below, write a concise and clear final answer for the user. "
+                "Be direct. No need to repeat the steps — just give the conclusion."
+            ),
+        },
+        {"role": "user", "content": user_query},
+        {
+            "role": "assistant",
+            "content": f"I have completed all steps. Here are the results:\n\n{context_text}",
+        },
+        {"role": "user", "content": "Please give me a concise final answer."},
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                oai_url,
+                json={"model": model, "messages": summary_messages, "stream": False},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            summary = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
+        if summary:
+            yield _sse("text", {"content": summary})  # no step field → goes to main result div
+    except Exception as e:
+        log.warning("Plan summary failed: %s", e)
 
     yield _sse("done", {})

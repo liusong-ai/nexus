@@ -8,8 +8,8 @@ Nexus is structured as a layered platform. Each layer has a single responsibilit
 ┌──────────────────────────────────────────────────────────────┐
 │                     INTERFACE LAYER                          │
 │                                                              │
-│   MCP Server (stdio/HTTP)    REST API (FastAPI)    CLI       │
-│   nexus/mcp/server.py        nexus/api/server.py   scripts/  │
+│   MCP Server (stdio/HTTP)    REST API (FastAPI)    CLI           │
+│   nexus/mcp/server.py        nexus/api/server.py   nexus/cli.py  │
 └──────────────────┬───────────────────┬──────────────────────┘
                    │                   │
 ┌──────────────────▼───────────────────▼──────────────────────┐
@@ -18,8 +18,8 @@ Nexus is structured as a layered platform. Each layer has a single responsibilit
 │   Indexer          HybridRetriever      Reranker            │
 │   rag/indexer.py   rag/retriever.py     rag/reranker.py     │
 │                                                              │
-│   FileWatcher      QueryPipeline                            │
-│   rag/watcher.py   rag/pipeline.py                          │
+│   FileWatcher      Chat / Agent Layer                       │
+│   rag/watcher.py   api/server.py + api/agent.py            │
 └──────────────────┬──────────────────────────────────────────┘
                    │
 ┌──────────────────▼──────────────────────────────────────────┐
@@ -77,12 +77,15 @@ FastAPI-based HTTP server. Provides:
 - Standard CRUD endpoints for index management
 - Streaming support via Server-Sent Events (SSE)
 
-#### CLI (`scripts/`)
+#### CLI (`nexus/cli.py`)
 Entry points for human operators:
 - `nexus index` — build or update an index
 - `nexus query` — interactive REPL query
 - `nexus serve` — start the REST API server
+- `nexus ui` — launch the browser UI directly
 - `nexus init` — generate agent config files for a project
+- `nexus chat` — terminal chat / agent / plan REPL
+- `nexus skills ...` — list, sync, run, or scaffold skills
 - `nexus status` — show index statistics
 
 ---

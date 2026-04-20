@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import socket
 import subprocess
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import httpx
 import yaml
@@ -18,6 +22,7 @@ from nexus.core.config import NexusConfig
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[mGKHF]")
 _procs: dict[str, subprocess.Popen] = {}
+_service_meta: dict[str, dict[str, Any]] = {}
 
 
 def _config_file() -> Path:
@@ -42,6 +47,26 @@ def _fetch_models(btype: str, url: str, key: str) -> tuple[list[str], str]:
         return [m["id"] for m in resp.json().get("data", [])], ""
     except Exception as exc:
         return [], str(exc)
+
+
+def _find_available_port(host: str, preferred: int, attempts: int = 20) -> int:
+    for port in range(preferred, preferred + attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError(f"No available port near {preferred}")
+
+
+def _http_ok(url: str) -> bool:
+    try:
+        r = httpx.get(url, timeout=0.8)
+        return r.status_code < 500
+    except Exception:
+        return False
 
 
 # ── HTML ──────────────────────────────────────────────────────────────────────
@@ -130,14 +155,39 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .mode-btn:hover{color:var(--text)}
 .mode-active{background:var(--blue)!important;color:#fff!important}
 .plan-block{margin:4px 0 12px}
-.plan-step{display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:13px;color:var(--fg-muted);transition:color .2s}
+.plan-step{display:flex;align-items:flex-start;gap:10px;padding:6px 2px;font-size:13px;color:var(--fg-muted);transition:color .2s;cursor:pointer;user-select:none}
+.plan-step:hover .step-label{opacity:.8}
 .plan-step.step-done-row{color:var(--text)}
 .step-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;transition:background .3s}
 .step-dot.dot-pending{background:var(--surface3,#2d333b);border:1px solid var(--border)}
 .step-dot.dot-running{background:var(--blue);box-shadow:0 0 0 0 rgba(88,166,255,.6);animation:breathe 1.4s ease-in-out infinite}
 .step-dot.dot-done{background:#3fb950}
 @keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(88,166,255,.5)}50%{box-shadow:0 0 0 5px rgba(88,166,255,0)}}
+.step-drawer{display:none;margin:0 0 4px 18px;padding:5px 8px;font-size:11px;color:var(--muted);border-left:2px solid var(--border);max-height:160px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.5}
+.step-drawer.open{display:block}
 .agent-result{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.think-box{display:none;margin-bottom:8px;padding:10px 12px;border:1px solid var(--border-s);border-radius:10px;background:rgba(255,255,255,.02)}
+.think-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.think-title{font-size:12px;color:var(--text);font-weight:600}
+.think-meta{font-size:11px;color:var(--muted)}
+.think-steps{display:flex;flex-direction:column;gap:6px}
+.think-step{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--muted);line-height:1.5}
+.think-step.done{color:var(--text)}
+.think-step-running .step-dot{margin-top:5px}
+.think-raw{display:none;margin-top:8px;padding-left:16px;border-left:1px solid var(--border);font-size:11px;color:var(--muted);white-space:pre-wrap;line-height:1.55}
+.worktree-card{margin-top:12px;border:1px solid rgba(88,166,255,.22);border-radius:12px;background:linear-gradient(180deg,rgba(25,31,42,.98),rgba(18,22,30,.98));box-shadow:0 10px 26px rgba(0,0,0,.22);overflow:hidden}
+.worktree-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.05);background:linear-gradient(90deg,rgba(88,166,255,.12),rgba(163,113,247,.06))}
+.worktree-title{font-size:12px;font-weight:700;color:#f0f6fc}
+.worktree-summary{font-size:11px;color:#9fb3c8}
+.worktree-list{display:flex;flex-direction:column}
+.worktree-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:6px 12px;border-top:1px solid rgba(255,255,255,.04);font-size:12px;transition:background .15s ease}
+.worktree-row:first-child{border-top:none}
+.worktree-row:hover{background:rgba(88,166,255,.06)}
+.worktree-path{color:#f0f6fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.worktree-stat{color:#c9d1d9;font-family:'JetBrains Mono','SF Mono',monospace}
+.worktree-badge{font-size:11px;color:#58a6ff;font-weight:700}
+.worktree-added{color:#3fb950;font-weight:700}
+.worktree-deleted{color:#f85149;font-weight:700}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ── Badges ── */
@@ -816,15 +866,36 @@ const IC_DOT_OFF = `<svg viewBox="0 0 8 8" width="8" height="8" fill="currentCol
 
 function setBadge(name, status, pid) {
   const el = document.getElementById(`svc-${name}-badge`); if (!el) return
-  if (status === 'running') { el.className='badge badge-green'; el.innerHTML=`${IC_DOT_ON} 运行中 (PID ${pid})` }
+  if (status === 'running') {
+    const pidText = pid ? ` (PID ${pid})` : ''
+    el.className='badge badge-green'; el.innerHTML=`${IC_DOT_ON} 运行中${pidText}`
+  }
   else { el.className='badge badge-gray'; el.innerHTML=`${IC_DOT_OFF} 已停止` }
 }
 
 async function pollSvcs() {
   try {
     const d = await (await fetch('/ui/api/services')).json()
-    for (const [n,i] of Object.entries(d)) setBadge(n, i.status, i.pid)
+    for (const [n,i] of Object.entries(d)) {
+      setBadge(n, i.status, i.pid)
+      if (i.url && document.getElementById(`svc-${n}-url`)) {
+        document.getElementById(`svc-${n}-url`).textContent = i.url
+      }
+      if (i.port && document.getElementById(`svc-${n}-port`)) {
+        document.getElementById(`svc-${n}-port`).value = i.port
+      }
+    }
+    return d
   } catch {}
+  return null
+}
+
+async function ensureUiServices() {
+  const services = await pollSvcs()
+  if (services?.mcp?.status !== 'running') {
+    await startSvc('mcp')
+    await pollSvcs()
+  }
 }
 
 async function runInit() {
@@ -1178,7 +1249,6 @@ function setChatMode(mode) {
   _chatMode = mode
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('mode-active'))
   document.getElementById('mode-' + mode).classList.add('mode-active')
-  const ragMem = document.getElementById('chat-rag').closest('label').parentElement
   // hide RAG/Memory checkboxes in agent/plan mode (they're bypassed)
   document.getElementById('chat-rag').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
   document.getElementById('chat-mem').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
@@ -1230,6 +1300,46 @@ function _renderContent(text) {
                        .replace(/`([^`]+)`/g, '<code style="background:var(--surface3,#1e1e1e);padding:1px 5px;border-radius:3px;font-size:12px">$1</code>')
 }
 
+function _formatSecs(ms) {
+  return `${Math.max(0, Math.round(ms / 1000))}s`
+}
+
+function _toolSummary(evt) {
+  return evt.summary || evt.name || '处理中'
+}
+
+async function _loadWorktreeSummary() {
+  try {
+    const r = await fetch('/ui/api/worktree')
+    if (!r.ok) return null
+    const d = await r.json()
+    return d.files?.length ? d : null
+  } catch {
+    return null
+  }
+}
+
+function _renderWorktreeCard(data) {
+  const files = (data.files || []).slice(0, 8)
+  if (!files.length) return ''
+  return `
+    <div class="worktree-card">
+      <div class="worktree-head">
+        <div class="worktree-title">${X(data.summary || 'Modified files')}</div>
+        <div class="worktree-summary">${X(data.repo || '')}</div>
+      </div>
+      <div class="worktree-list">
+        ${files.map(f => `
+          <div class="worktree-row">
+            <div class="worktree-path">${X(f.path)}</div>
+            <div class="worktree-badge">${X(f.status || '')}</div>
+            <div class="worktree-stat"><span class="worktree-added">${f.added ?? '-'}</span> / <span class="worktree-deleted">${f.deleted ?? '-'}</span></div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`
+}
+
 function _appendUserMsg(text) {
   const box = document.getElementById('chat-messages')
   document.getElementById('chat-placeholder')?.remove()
@@ -1250,14 +1360,49 @@ function _appendAiMsg(id) {
       <svg viewBox="0 0 16 16" width="13" height="13" fill="white"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg>
     </div>
     <div style="flex:1;min-width:0">
-      <div id="${id}-think" style="display:none;font-size:11px;color:var(--fg-muted);margin-bottom:6px;padding:6px 10px;background:var(--surface2);border-radius:6px;border-left:2px solid var(--border)">思考中...</div>
-      <div id="${id}" style="font-size:13px;line-height:1.7;color:var(--text)"><span class="cursor" style="display:inline-block;width:2px;height:14px;background:var(--blue);animation:blink 1s step-end infinite;vertical-align:text-bottom"></span></div>
+      <div id="${id}-think" class="think-box">
+        <div class="think-head">
+          <div class="think-title" id="${id}-think-label">Working…</div>
+          <div class="think-meta" id="${id}-think-meta">0s</div>
+        </div>
+        <div id="${id}-think-steps" class="think-steps"></div>
+        <div id="${id}-think-body" class="think-raw"></div>
+      </div>
+      <div id="${id}" style="font-size:13px;line-height:1.7;color:var(--text)"></div>
     </div>`
   box.appendChild(wrap)
   box.scrollTop = box.scrollHeight
+  let timer = null
+  const startedAt = Date.now()
+  function setThinkingState(label) {
+    const think = document.getElementById(id + '-think')
+    const title = document.getElementById(id + '-think-label')
+    const meta = document.getElementById(id + '-think-meta')
+    if (think) think.style.display = 'block'
+    if (title && label) title.textContent = label
+    if (meta) meta.textContent = _formatSecs(Date.now() - startedAt)
+    if (!timer) {
+      timer = setInterval(() => {
+        const nowMeta = document.getElementById(id + '-think-meta')
+        if (nowMeta) nowMeta.textContent = _formatSecs(Date.now() - startedAt)
+      }, 1000)
+    }
+  }
+  function stopThinking(label) {
+    if (timer) clearInterval(timer)
+    timer = null
+    const title = document.getElementById(id + '-think-label')
+    const meta = document.getElementById(id + '-think-meta')
+    if (title && label) title.textContent = label
+    if (meta) meta.textContent = _formatSecs(Date.now() - startedAt)
+  }
   return {
     content: document.getElementById(id),
     think: document.getElementById(id + '-think'),
+    thinkSteps: document.getElementById(id + '-think-steps'),
+    thinkBody: document.getElementById(id + '-think-body'),
+    setThinkingState,
+    stopThinking,
     scroll: () => { box.scrollTop = box.scrollHeight }
   }
 }
@@ -1287,6 +1432,7 @@ async function sendChat() {
   const skillSlug = document.getElementById('chat-skill').value
   _chatStreaming = true
   document.getElementById('chat-send-btn').style.opacity = '.5'
+  let thinking = ''
 
   // Agent / Plan modes
   if (_chatMode === 'agent' || _chatMode === 'plan') {
@@ -1347,7 +1493,8 @@ async function sendChat() {
     }
     const reader = resp.body.getReader()
     const dec = new TextDecoder()
-    let buf = '', full = '', thinking = '', isThinking = false
+    let buf = '', full = ''
+    els.setThinkingState('Working…')
     while (true) {
       const {done, value} = await reader.read()
       if (done) break
@@ -1362,13 +1509,14 @@ async function sendChat() {
           const delta = JSON.parse(raw).choices?.[0]?.delta || {}
           if (delta.reasoning_content) {
             thinking += delta.reasoning_content
-            isThinking = true
-            els.think.style.display = 'block'
-            els.think.textContent = '思考中... (' + thinking.length + ' chars)'
+            els.setThinkingState('Working…')
+            if (els.thinkBody) {
+              els.thinkBody.style.display = 'block'
+              els.thinkBody.textContent = thinking
+            }
           }
           if (delta.content) {
-            isThinking = false
-            els.think.style.display = 'none'
+            if (thinking && !full && els.thinkBody) els.thinkBody.style.display = 'none'
             full += delta.content
             els.content.innerHTML = _renderContent(full)
             els.scroll()
@@ -1377,12 +1525,16 @@ async function sendChat() {
       }
     }
     if (!full) full = '（无回复）'
+    if (thinking) els.stopThinking('Thought process')
     els.content.innerHTML = _renderContent(full)
+    const worktree = await _loadWorktreeSummary()
+    if (worktree) els.content.insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
     els.scroll()
     _chatHistory.push({role:'assistant', content:full})
   } catch(e) {
     els.content.innerHTML = '<span style="color:#f85149">错误: ' + _escHtml(e.message) + '</span>'
   } finally {
+    els.stopThinking(thinking ? 'Thought process' : 'Completed')
     _chatStreaming = false
     document.getElementById('chat-send-btn').style.opacity = '1'
   }
@@ -1393,37 +1545,57 @@ async function _handleAgentStream(resp, els, mode) {
   const reader = resp.body.getReader()
   const dec = new TextDecoder()
   let buf = '', fullText = ''
+  els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
 
-  // For plan mode: build step UI
-  let planSteps = []
-  let planContainer = null
+  // ── Plan mode helpers ─────────────────────────────────────────────────────
 
-  // plan mode: dot-list container
   function _renderPlan(steps) {
     const c = document.createElement('div')
     c.className = 'plan-block'
     c.id = 'plan-container'
     c.innerHTML = steps.map((s, i) =>
-      `<div class="plan-step" id="plan-step-${i}">
+      `<div class="plan-step" id="plan-step-${i}" onclick="document.getElementById('step-drawer-${i}')?.classList.toggle('open')">
         <div class="step-dot dot-pending" id="step-dot-${i}"></div>
-        <span id="step-label-${i}">${X(s)}</span>
+        <div style="min-width:0">
+          <div class="step-label" id="step-label-${i}">${X(s)}</div>
+          <div id="step-meta-${i}" style="font-size:11px;color:var(--muted);margin-top:2px"></div>
+        </div>
       </div>`
     ).join('')
     els.content.appendChild(c)
   }
 
-  // agent mode: single "working" indicator
+  // Get or create a step's collapsible drawer
+  function _getDrawer(idx) {
+    let d = document.getElementById('step-drawer-' + idx)
+    if (!d) {
+      const row = document.getElementById('plan-step-' + idx)
+      if (row) {
+        d = document.createElement('div')
+        d.className = 'step-drawer'
+        d.id = 'step-drawer-' + idx
+        row.insertAdjacentElement('afterend', d)
+      }
+    }
+    return d
+  }
+
+  // ── Agent mode helpers ────────────────────────────────────────────────────
+
   let agentIndicator = null
-  function _ensureAgentIndicator() {
+  function _ensureAgentIndicator(summary='Working…') {
     if (!agentIndicator) {
       agentIndicator = document.createElement('div')
-      agentIndicator.style.cssText = 'display:flex;align-items:center;gap:8px;color:var(--fg-muted);font-size:12px;margin-bottom:8px'
-      agentIndicator.innerHTML = '<div class="step-dot dot-running" id="agent-dot"></div><span id="agent-status">思考中…</span>'
-      els.content.appendChild(agentIndicator)
+      agentIndicator.className = 'think-step think-step-running'
+      agentIndicator.innerHTML = `<div class="step-dot dot-running" id="agent-dot"></div><span id="agent-status">${X(summary)}</span>`
+      els.thinkSteps.appendChild(agentIndicator)
+    }
+    if (els.think) {
+      els.think.style.display = 'block'
     }
   }
   function _updateAgentStatus(text) {
-    _ensureAgentIndicator()
+    _ensureAgentIndicator(text)
     const s = document.getElementById('agent-status')
     if (s) s.textContent = text
   }
@@ -1431,10 +1603,19 @@ async function _handleAgentStream(resp, els, mode) {
     const dot = document.getElementById('agent-dot')
     if (dot) dot.className = 'step-dot dot-done'
     const s = document.getElementById('agent-status')
-    if (s) s.textContent = '完成'
+    if (s) s.textContent = 'Completed'
   }
 
-  // result div (shown after all steps/tools)
+  function _appendThinkingStep(summary, done=false) {
+    if (!summary || !els.thinkSteps) return
+    const row = document.createElement('div')
+    row.className = `think-step${done ? ' done' : ''}`
+    row.innerHTML = `<div class="step-dot ${done ? 'dot-done' : 'dot-running'}" style="margin-top:5px"></div><div>${X(summary)}</div>`
+    els.thinkSteps.appendChild(row)
+  }
+
+  // ── Final result div ──────────────────────────────────────────────────────
+
   let resultDiv = null
   function _getResultDiv() {
     if (!resultDiv) {
@@ -1445,61 +1626,105 @@ async function _handleAgentStream(resp, els, mode) {
     return resultDiv
   }
 
+  // ── Stream reading loop ───────────────────────────────────────────────────
+
   while (true) {
     const {done, value} = await reader.read()
     if (done) break
     buf += dec.decode(value, {stream:true})
     const lines = buf.split('\n')
     buf = lines.pop()
+
     for (const line of lines) {
       if (!line.startsWith('data: ')) continue
       const raw = line.slice(6).trim()
       let evt
       try { evt = JSON.parse(raw) } catch { continue }
 
-      const stepIdx = evt.step ?? -1
+      const stepIdx = evt.step ?? -1   // -1 means not inside a plan step
 
+      // ── plan ───────────────────────────────────────────────────────────
       if (evt.type === 'plan') {
-        planSteps = evt.steps || []
-        _renderPlan(planSteps)
+        els.setThinkingState('Planning…')
+        _renderPlan(evt.steps || [])
       }
 
+      // ── step_start ─────────────────────────────────────────────────────
       else if (evt.type === 'step_start') {
         const dot = document.getElementById('step-dot-' + evt.index)
         if (dot) dot.className = 'step-dot dot-running'
+        const meta = document.getElementById('step-meta-' + evt.index)
+        if (meta) meta.textContent = 'Running…'
+        els.setThinkingState(`Working on step ${evt.index + 1}`)
       }
 
+      // ── step_done ──────────────────────────────────────────────────────
       else if (evt.type === 'step_done') {
         const dot = document.getElementById('step-dot-' + evt.index)
         if (dot) dot.className = 'step-dot dot-done'
         const row = document.getElementById('plan-step-' + evt.index)
         if (row) row.classList.add('step-done-row')
+        const meta = document.getElementById('step-meta-' + evt.index)
+        if (meta) meta.textContent = evt.duration_ms ? `Done in ${_formatSecs(evt.duration_ms)}` : 'Done'
+        // collapse drawer when step finishes
+        const d = document.getElementById('step-drawer-' + evt.index)
+        if (d) d.classList.remove('open')
       }
 
+      // ── tool_call ──────────────────────────────────────────────────────
       else if (evt.type === 'tool_call') {
-        // agent mode: update status text only, no block
-        if (stepIdx < 0) _updateAgentStatus(`${evt.name}…`)
+        if (stepIdx >= 0) {
+          // Plan mode: show what's happening inside the step drawer
+          const d = _getDrawer(stepIdx)
+          if (d) {
+            d.classList.add('open')
+            const prev = d.dataset.log || ''
+            d.dataset.log = prev + `• ${_toolSummary(evt)}\n`
+            d.textContent = d.dataset.log
+          }
+        } else {
+          // Agent mode: single status line
+          _updateAgentStatus(_toolSummary(evt))
+          _appendThinkingStep(_toolSummary(evt))
+        }
       }
 
+      // ── tool_result ────────────────────────────────────────────────────
       else if (evt.type === 'tool_result') {
-        // silent in plan mode; in agent mode just clear status
-        if (stepIdx < 0) _updateAgentStatus('处理结果…')
+        if (stepIdx < 0) _updateAgentStatus(evt.duration_ms ? `Completed in ${_formatSecs(evt.duration_ms)}` : 'Completed')
       }
 
+      // ── text ───────────────────────────────────────────────────────────
       else if (evt.type === 'text' && evt.content) {
-        fullText += evt.content
-        // always write final text to result div (not into step rows)
-        _getResultDiv().innerHTML = _renderContent(fullText)
-        els.scroll()
+        if (stepIdx >= 0 && mode === 'plan') {
+          // Per-step text → step drawer (hidden, user can click to expand)
+          const d = _getDrawer(stepIdx)
+          if (d) {
+            d.dataset.log = (d.dataset.log || '') + evt.content
+            d.textContent = d.dataset.log
+          }
+        } else {
+          // Final summary (or agent mode text) → main result div
+          fullText += evt.content
+          _getResultDiv().innerHTML = _renderContent(fullText)
+          els.scroll()
+        }
       }
 
+      // ── error ──────────────────────────────────────────────────────────
       else if (evt.type === 'error') {
         _getResultDiv().innerHTML += `<div style="color:#f85149;margin-top:6px">错误: ${X(evt.message)}</div>`
       }
 
+      // ── done ───────────────────────────────────────────────────────────
       else if (evt.type === 'done') {
+        els.stopThinking(mode === 'plan' ? 'Plan completed' : 'Completed')
         _finishAgentIndicator()
-        if (fullText) _chatHistory.push({role:'assistant', content: fullText})
+        if (fullText) {
+          const worktree = await _loadWorktreeSummary()
+          if (worktree) _getResultDiv().insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
+          _chatHistory.push({role:'assistant', content: fullText})
+        }
       }
     }
   }
@@ -1560,7 +1785,7 @@ async function deleteMemory(id) {
 document.addEventListener('DOMContentLoaded', async () => {
   renderCards([])
   await loadCfg()
-  await pollSvcs()
+  await ensureUiServices()
   await loadSkills()
   await fetchChatModels()
   await loadProjects()
@@ -1635,13 +1860,24 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     # ── Services ──────────────────────────────────────────────────────────────
 
     @router.get("/api/services")
-    async def get_services():
-        out: dict = {}
-        for name, proc in _procs.items():
-            out[name] = {"status": "running" if proc.poll() is None else "stopped",
-                         "pid": proc.pid if proc.poll() is None else None}
-        for name in ("api", "mcp"):
-            out.setdefault(name, {"status": "stopped", "pid": None})
+    async def get_services(request: Request):
+        api_url = str(request.base_url).rstrip("/")
+        out: dict[str, dict[str, Any]] = {
+            "api": {
+                "status": "running",
+                "pid": os.getpid(),
+                "url": api_url,
+            }
+        }
+        mcp_port = _service_meta.get("mcp", {}).get("port", cfg.mcp.http_port)
+        mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
+        mcp_proc = _procs.get("mcp")
+        if mcp_proc and mcp_proc.poll() is None:
+            out["mcp"] = {"status": "running", "pid": mcp_proc.pid, "url": mcp_url, "port": mcp_port}
+        elif _http_ok(mcp_url):
+            out["mcp"] = {"status": "running", "pid": None, "url": mcp_url, "port": mcp_port}
+        else:
+            out["mcp"] = {"status": "stopped", "pid": None, "url": mcp_url, "port": mcp_port}
         return out
 
     @router.post("/api/services/{name}")
@@ -1651,25 +1887,37 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
         if p and p.poll() is None:
             return {"status": "running", "pid": p.pid, "message": f"⚠️ 已在运行 (PID {p.pid})"}
         if name == "api":
-            args = [sys.executable, "-m", "nexus.cli", "serve",
-                    "--host", params.get("host", "127.0.0.1"),
-                    "--port", str(int(params.get("port", 8000)))]
+            return {
+                "status": "running",
+                "pid": os.getpid(),
+                "url": str(request.base_url).rstrip("/"),
+                "message": "✅ 当前 UI 进程已内置 REST API",
+            }
         elif name == "mcp":
             t = params.get("transport", "stdio")
+            port = int(params.get("port", cfg.mcp.http_port))
+            if t == "http":
+                port = _find_available_port("127.0.0.1", port)
             args = [sys.executable, "-m", "nexus.cli", "mcp", "--transport", t]
             if t == "http":
-                args += ["--port", str(int(params.get("port", 8080)))]
+                args += ["--port", str(port)]
         else:
             return JSONResponse({"message": f"Unknown service: {name}"}, status_code=400)
         _procs[name] = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _service_meta[name] = {"port": port} if name == "mcp" and t == "http" else {}
         return {"status": "running", "pid": _procs[name].pid,
+                "url": f"http://127.0.0.1:{port}/mcp" if name == "mcp" and t == "http" else "stdio",
+                "port": port if name == "mcp" and t == "http" else None,
                 "message": f"✅ 已启动 (PID {_procs[name].pid})"}
 
     @router.delete("/api/services/{name}")
     async def stop_service(name: str):
+        if name == "api":
+            return {"message": "当前 UI 进程承载 REST API，不能在这里停止。"}
         p = _procs.get(name)
         if p and p.poll() is None:
             p.terminate()
+            _service_meta.pop(name, None)
             return {"message": f"⏹ 已停止 {name}"}
         return {"message": f"（{name} 未运行）"}
 
@@ -1747,6 +1995,74 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
             "backend":       cfg.backend.type,
             "services":      svcs,
         }
+
+    @router.get("/api/worktree")
+    async def get_worktree():
+        try:
+            root = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if root.returncode != 0:
+                return {"summary": "", "files": []}
+            repo = root.stdout.strip()
+            status = subprocess.run(
+                ["git", "status", "--short"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                cwd=repo,
+            )
+            numstat = subprocess.run(
+                ["git", "diff", "--numstat"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                cwd=repo,
+            )
+            status_map: dict[str, str] = {}
+            for line in status.stdout.splitlines():
+                if not line.strip():
+                    continue
+                code = line[:2].strip() or "??"
+                path = line[3:].strip()
+                status_map[path] = code
+
+            files: list[dict[str, Any]] = []
+            added_total = 0
+            deleted_total = 0
+            for line in numstat.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) != 3:
+                    continue
+                added_raw, deleted_raw, path = parts
+                added = int(added_raw) if added_raw.isdigit() else 0
+                deleted = int(deleted_raw) if deleted_raw.isdigit() else 0
+                added_total += added
+                deleted_total += deleted
+                files.append({
+                    "path": path,
+                    "status": status_map.get(path, "M"),
+                    "added": added,
+                    "deleted": deleted,
+                })
+
+            for path, code in status_map.items():
+                if any(f["path"] == path for f in files):
+                    continue
+                files.append({
+                    "path": path,
+                    "status": code,
+                    "added": "-",
+                    "deleted": "-",
+                })
+
+            summary = f"{len(files)} files changed  +{added_total} -{deleted_total}" if files else ""
+            return {"repo": repo, "summary": summary, "files": files}
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=500)
 
     # ── Skills ───────────────────────────────────────────────────────────────
 

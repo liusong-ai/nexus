@@ -235,16 +235,27 @@ nexus query   [text]            # Single query or interactive REPL
 nexus query   -k 10             # Return 10 results
 
 nexus serve                     # Start REST API + Web UI (http://localhost:8000)
+nexus ui                        # Launch Web UI directly (http://localhost:7860/ui)
 nexus mcp                       # Start MCP server (stdio)
 nexus mcp     --transport http --port 3000
 
+nexus                           # Default terminal chat entry
+nexus --mode agent              # Start directly in Agent mode
+nexus --mode plan               # Start directly in Plan mode
 nexus chat                      # Interactive terminal chat (chat mode)
 nexus chat    --mode agent      # Agent mode — autonomous tool loop
 nexus chat    --mode plan       # Plan mode — generate plan then execute
 nexus chat    --project myproj  # Set active project
 
+nexus launch   claude           # Launch Claude against the local Nexus proxy
+nexus launch   codex            # Launch Codex against the local Nexus proxy
+
 nexus status                    # Show index statistics
 nexus init    <root>            # Generate agent configs (.claude/ .continue/ .cursor/)
+
+nexus skills list               # List built-in and user skills
+nexus skills run engineering/code-review --args "review this module"
+nexus skills sync <root>        # Export skills as Claude slash commands
 ```
 
 ---
@@ -410,7 +421,7 @@ ruff check nexus/ tests/
 
 ## Version
 
-**v0.3.0** — Web UI · Agent & Plan modes · Skills · Memory · Terminal chat · Git/Terminal/Web/SQL MCP tools
+**v0.4.0** — Default `nexus` chat entry · Auto-start REST/MCP companion services · Richer Agent/Plan timeline UI
 
 See [CHANGELOG](CHANGELOG.md) for history.
 

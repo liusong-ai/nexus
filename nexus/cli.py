@@ -12,7 +12,10 @@ Commands:
 from __future__ import annotations
 
 import asyncio
+import socket
+import subprocess as sp
 import sys
+import time
 from pathlib import Path
 
 import click
@@ -30,10 +33,126 @@ def _load_config(config_path: str | None) -> "NexusConfig":
     return NexusConfig.default()
 
 
-@click.group()
-@click.version_option("0.1.0", prog_name="nexus")
-def main() -> None:
+def _find_available_port(host: str, preferred: int, attempts: int = 20) -> int:
+    for port in range(preferred, preferred + attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, port))
+            except OSError:
+                continue
+            return port
+    raise click.ClickException(f"No available port found near {preferred}")
+
+
+def _wait_for_http(url: str, timeout_s: float = 15.0) -> bool:
+    try:
+        import httpx as _httpx
+    except ImportError:
+        time.sleep(min(timeout_s, 3.0))
+        return True
+
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            resp = _httpx.get(url, timeout=1.0)
+            if resp.status_code < 500:
+                return True
+        except Exception:
+            pass
+        time.sleep(0.35)
+    return False
+
+
+def _ensure_startup_model(cfg: "NexusConfig", model: str | None, label: str) -> None:
+    if model:
+        cfg.backend.llm_model = model
+        return
+    if not sys.stdin.isatty():
+        return
+    models = _fetch_models(cfg.backend)
+    if models:
+        cfg.backend.llm_model = _pick_model(models, cfg.backend.llm_model, label)
+
+
+def _start_background_api(cfg: "NexusConfig", config_path: str | None) -> tuple[sp.Popen[bytes], int]:
+    host = cfg.api.host
+    port = _find_available_port(host, cfg.api.port)
+    args = [sys.executable, "-m", "nexus.cli", "serve", "--host", host, "--port", str(port)]
+    if config_path:
+        args += ["--config", config_path]
+    proc = sp.Popen(args, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    if not _wait_for_http(f"http://{host}:{port}/v1/health"):
+        proc.terminate()
+        raise click.ClickException("REST API did not start in time")
+    return proc, port
+
+
+def _start_background_mcp(cfg: "NexusConfig", config_path: str | None) -> tuple[sp.Popen[bytes], int]:
+    host = "127.0.0.1"
+    port = _find_available_port(host, cfg.mcp.http_port)
+    args = [
+        sys.executable,
+        "-m",
+        "nexus.cli",
+        "mcp",
+        "--transport",
+        "http",
+        "--port",
+        str(port),
+    ]
+    if config_path:
+        args += ["--config", config_path]
+    proc = sp.Popen(args, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    time.sleep(1.0)
+    return proc, port
+
+
+def _run_terminal_chat(project: str, model: str | None, mode: str, config: str | None) -> None:
+    from nexus.terminal.chat import run_chat
+
+    cfg = _load_config(config)
+    _ensure_startup_model(cfg, model, "Select startup model:")
+
+    api_proc = None
+    mcp_proc = None
+    try:
+        api_proc, api_port = _start_background_api(cfg, config)
+        mcp_proc, mcp_port = _start_background_mcp(cfg, config)
+        console.print(
+            Panel(
+                f"[bold]Nexus[/bold]  model=[cyan]{cfg.backend.llm_model}[/cyan]  "
+                f"project=[cyan]{project}[/cyan]  mode=[cyan]{mode}[/cyan]\n"
+                f"[dim]REST API[/dim] http://{cfg.api.host}:{api_port}    "
+                f"[dim]MCP[/dim] http://127.0.0.1:{mcp_port}/mcp",
+                border_style="blue",
+            )
+        )
+        asyncio.run(run_chat(cfg, project=project, mode=mode))
+    finally:
+        if mcp_proc and mcp_proc.poll() is None:
+            mcp_proc.terminate()
+        if api_proc and api_proc.poll() is None:
+            api_proc.terminate()
+
+
+@click.group(invoke_without_command=True)
+@click.version_option("0.4.0", prog_name="nexus")
+@click.option("--project", "-p", default="default", help="Project namespace for the default chat session")
+@click.option("--model", "-m", default=None, help="LLM model override for the default chat session")
+@click.option("--mode", type=click.Choice(["chat", "agent", "plan"]), default="chat", help="Default interaction mode")
+@click.option("--config", "-c", default=None, help="Path to nexus.yaml")
+@click.pass_context
+def main(
+    ctx: click.Context,
+    project: str,
+    model: str | None,
+    mode: str,
+    config: str | None,
+) -> None:
     """Nexus — local AI infrastructure for RAG, MCP, and agent integration."""
+    if ctx.invoked_subcommand is None:
+        _run_terminal_chat(project, model, mode, config)
 
 
 # ── nexus index ───────────────────────────────────────────────────────────────
@@ -290,9 +409,6 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
       nexus launch claude --model qwen3:35b
     """
     import os
-    import subprocess as sp
-    import time
-
     if target not in _LAUNCH_TARGETS:
         console.print(f"[red]Unknown target '{target}'. Supported: {', '.join(_LAUNCH_TARGETS)}[/red]")
         raise SystemExit(1)
@@ -300,125 +416,107 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
     cfg = _load_config(config)
 
     # ── Model picker ──────────────────────────────────────────────────────
-    if model:
-        cfg.backend.llm_model = model
-    else:
-        models = _fetch_models(cfg.backend)
-        if models:
-            label = f"Select model for {target}:"
-            cfg.backend.llm_model = _pick_model(models, cfg.backend.llm_model, label)
-            console.print(f"  Using: [cyan]{cfg.backend.llm_model}[/cyan]\n")
+    _ensure_startup_model(cfg, model, f"Select model for {target}:")
+    console.print(f"  Using: [cyan]{cfg.backend.llm_model}[/cyan]\n")
 
-    port = api_port or cfg.api.port
     host = cfg.api.host
-    base_url = f"http://{host}:{port}"
-
-    # Start Nexus API server in background
-    console.print(f"[bold]Starting Nexus API proxy[/bold] → {base_url}")
-    api_proc = sp.Popen(
-        [sys.executable, "-m", "nexus.cli", "serve", "--host", host, "--port", str(port)],
-        stdout=sp.DEVNULL, stderr=sp.DEVNULL,
-    )
-
-    # Wait for health endpoint (up to 15 s)
+    api_proc = None
+    mcp_proc = None
+    api_actual_port = api_port
     try:
-        import httpx as _httpx
-        for _ in range(30):
-            try:
-                r = _httpx.get(f"{base_url}/v1/health", timeout=1)
-                if r.status_code == 200:
-                    break
-            except Exception:
-                pass
-            time.sleep(0.5)
+        if api_actual_port is None:
+            api_proc, api_actual_port = _start_background_api(cfg, config)
         else:
-            console.print("[red]API server did not start in time.[/red]")
-            api_proc.terminate()
-            raise SystemExit(1)
-    except ImportError:
-        time.sleep(3)
+            api_actual_port = _find_available_port(host, api_actual_port)
+            console.print(f"[bold]Starting Nexus API proxy[/bold] → http://{host}:{api_actual_port}")
+            args = [sys.executable, "-m", "nexus.cli", "serve", "--host", host, "--port", str(api_actual_port)]
+            if config:
+                args += ["--config", config]
+            api_proc = sp.Popen(args, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            if not _wait_for_http(f"http://{host}:{api_actual_port}/v1/health"):
+                raise click.ClickException("API server did not start in time")
 
-    # Verify the selected model is actually loaded / responsive
-    try:
+        mcp_proc, mcp_port = _start_background_mcp(cfg, config)
+        base_url = f"http://{host}:{api_actual_port}"
+        console.print(f"[green]✅ Nexus API ready[/green]  [dim]{base_url}[/dim]")
+        console.print(f"[green]✅ Nexus MCP ready[/green]  [dim]http://127.0.0.1:{mcp_port}/mcp[/dim]")
+
         _verify_model(cfg.backend)
-    except SystemExit:
-        api_proc.terminate()
-        raise
 
-    console.print(f"[green]✅ Nexus API ready[/green]  (model: [cyan]{cfg.backend.llm_model}[/cyan])")
+        env = os.environ.copy()
 
-    env = os.environ.copy()
+        if target == "claude":
+            console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
+            env["ANTHROPIC_BASE_URL"] = base_url
+            env["ANTHROPIC_AUTH_TOKEN"] = "nexus-local"
+            env["ANTHROPIC_API_KEY"] = ""
+            env["ANTHROPIC_MODEL"] = cfg.backend.llm_model
+            try:
+                sp.run(["claude"], env=env)
+            except FileNotFoundError:
+                console.print(
+                    "[red]Claude Code CLI not found.[/red]  "
+                    "Install it: [bold]npm install -g @anthropic-ai/claude-code[/bold]"
+                )
 
-    if target == "claude":
-        console.print("[bold]Launching Claude Code[/bold] with local backend …\n")
-        env["ANTHROPIC_BASE_URL"]   = base_url
-        env["ANTHROPIC_AUTH_TOKEN"] = "nexus-local"
-        env["ANTHROPIC_API_KEY"]    = ""
-        env["ANTHROPIC_MODEL"]      = cfg.backend.llm_model
-        try:
-            sp.run(["claude"], env=env)
-        except FileNotFoundError:
-            console.print(
-                "[red]Claude Code CLI not found.[/red]  "
-                "Install it: [bold]npm install -g @anthropic-ai/claude-code[/bold]"
-            )
+        elif target == "codex":
+            console.print("[bold]Launching Codex[/bold] with local backend …\n")
+            oai_base = base_url + "/v1"
+            env["OPENAI_BASE_URL"] = oai_base
+            env["OPENAI_API_BASE"] = oai_base
+            env["OPENAI_API_KEY"] = "nexus-local"
+            env["CODEX_MODEL"] = cfg.backend.llm_model
+            try:
+                sp.run(["codex", "--oss"], env=env)
+            except FileNotFoundError:
+                console.print(
+                    "[red]Codex CLI not found.[/red]  "
+                    "Install it: [bold]npm install -g @openai/codex[/bold]"
+                )
 
-    elif target == "codex":
-        console.print("[bold]Launching Codex[/bold] with local backend …\n")
-        oai_base = base_url + "/v1"
-        env["OPENAI_BASE_URL"] = oai_base
-        env["OPENAI_API_BASE"] = oai_base   # older builds
-        env["OPENAI_API_KEY"]  = "nexus-local"
-        env["CODEX_MODEL"]     = cfg.backend.llm_model
-        try:
-            sp.run(["codex", "--oss"], env=env)
-        except FileNotFoundError:
-            console.print(
-                "[red]Codex CLI not found.[/red]  "
-                "Install it: [bold]npm install -g @openai/codex[/bold]"
-            )
+        elif target == "opencode":
+            import json as _json
 
-    elif target == "opencode":
-        import json as _json
-        console.print("[bold]Launching OpenCode[/bold] with local backend …\n")
-        oai_base = base_url + "/v1"
-        model_id = cfg.backend.llm_model or "local"
-        # OpenCode requires @ai-sdk/openai-compatible provider config.
-        # OPENCODE_CONFIG_CONTENT is injected as project-level config (no env substitution).
-        oc_cfg = {
-            "provider": {
-                "nexus": {
-                    "npm": "@ai-sdk/openai-compatible",
-                    "name": "Nexus",
-                    "options": {
-                        "baseURL": oai_base,
-                        "apiKey":  "nexus-local",
-                    },
-                    "models": {
-                        model_id: {"name": model_id},
-                    },
-                }
-            },
-            "model": f"nexus/{model_id}",
-            "mcp": {
-                "nexus": {
-                    "type": "local",
-                    "command": [sys.executable, "-m", "nexus.mcp.server"],
-                    "enabled": True,
-                }
-            },
-        }
-        env["OPENCODE_CONFIG_CONTENT"] = _json.dumps(oc_cfg)
-        try:
-            sp.run(["opencode"], env=env)
-        except FileNotFoundError:
-            console.print(
-                "[red]OpenCode CLI not found.[/red]  "
-                "Install it: [bold]npm install -g opencode-ai[/bold]"
-            )
-
-    console.print("\n[dim]Stopping Nexus API proxy…[/dim]")
-    api_proc.terminate()
+            console.print("[bold]Launching OpenCode[/bold] with local backend …\n")
+            oai_base = base_url + "/v1"
+            model_id = cfg.backend.llm_model or "local"
+            oc_cfg = {
+                "provider": {
+                    "nexus": {
+                        "npm": "@ai-sdk/openai-compatible",
+                        "name": "Nexus",
+                        "options": {
+                            "baseURL": oai_base,
+                            "apiKey": "nexus-local",
+                        },
+                        "models": {
+                            model_id: {"name": model_id},
+                        },
+                    }
+                },
+                "model": f"nexus/{model_id}",
+                "mcp": {
+                    "nexus": {
+                        "type": "remote",
+                        "url": f"http://127.0.0.1:{mcp_port}/mcp",
+                        "enabled": True,
+                    }
+                },
+            }
+            env["OPENCODE_CONFIG_CONTENT"] = _json.dumps(oc_cfg)
+            try:
+                sp.run(["opencode"], env=env)
+            except FileNotFoundError:
+                console.print(
+                    "[red]OpenCode CLI not found.[/red]  "
+                    "Install it: [bold]npm install -g opencode-ai[/bold]"
+                )
+    finally:
+        console.print("\n[dim]Stopping Nexus services…[/dim]")
+        if mcp_proc and mcp_proc.poll() is None:
+            mcp_proc.terminate()
+        if api_proc and api_proc.poll() is None:
+            api_proc.terminate()
 
 
 # ── nexus chat ────────────────────────────────────────────────────────────────
@@ -438,14 +536,7 @@ def chat(project: str, model: str | None, mode: str, config: str | None) -> None
       /tools                  — list available tools
       /exit or Ctrl-C/D       — quit
     """
-    import asyncio
-    from nexus.terminal.chat import run_chat
-
-    cfg = _load_config(config)
-    if model:
-        cfg.backend.llm_model = model
-
-    asyncio.run(run_chat(cfg, project=project, mode=mode))
+    _run_terminal_chat(project, model, mode, config)
 
 
 # ── nexus ui ──────────────────────────────────────────────────────────────────
@@ -464,8 +555,10 @@ def ui(host: str, port: int, no_open: bool, config: str | None) -> None:
     from nexus.api.server import create_app
 
     cfg = _load_config(config)
-    url = f"http://{host}:{port}/ui"
+    ui_port = _find_available_port(host, port)
+    url = f"http://{host}:{ui_port}/ui"
     console.print(f"[bold]Nexus UI[/bold] → {url}")
+    console.print("[dim]MCP companion[/dim] → will auto-start on page load")
     app = create_app(cfg)
 
     if not no_open:
@@ -474,7 +567,7 @@ def ui(host: str, port: int, no_open: bool, config: str | None) -> None:
             webbrowser.open(url)
         threading.Thread(target=_open, daemon=True).start()
 
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=ui_port)
 
 
 # ── nexus init ────────────────────────────────────────────────────────────────

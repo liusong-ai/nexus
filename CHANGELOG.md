@@ -14,6 +14,37 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation
 - ChromaDB integration tests
 - mypy strict pass on all modules
+- VS Code extension for in-editor chat and agent workflows
+
+---
+
+## [0.4.0] — 2026-04-19
+
+### Changed
+
+#### CLI (`nexus/cli.py`, `nexus/terminal/chat.py`)
+- `nexus` now opens the terminal chat REPL by default; `nexus chat` remains available as an explicit alias
+- Startup flow can prompt for model selection before opening the chat session or launching external agents
+- Terminal chat help and tool output were tightened up for more compact agent / plan mode rendering
+
+#### Service orchestration
+- `nexus` chat sessions now auto-start companion REST API and MCP HTTP services in the background
+- `nexus ui` keeps the FastAPI app as the built-in REST API and auto-starts MCP on page load
+- API/UI/MCP startup now falls back to the next available port when the preferred port is already in use
+
+#### Web UI (`nexus/ui/web.py`)
+- Agent / Plan mode conversation rendering now uses a denser Codex-style timeline instead of verbose tool-method blocks
+- Thinking sections show elapsed time, concise step summaries, collapsible per-step details, and final step durations
+- Assistant responses can now render a compact Git worktree summary card with changed files and `+/-` counts
+- Service dashboard reflects the real built-in API instance and updates MCP URLs after auto-start / port fallback
+
+#### API / Agent streams (`nexus/api/agent.py`)
+- Tool call SSE events now include human-readable summaries and per-tool execution duration
+- Plan mode step events now include start timing and per-step duration for richer UI/CLI progress displays
+
+### Documentation
+- Synced CLI, API, architecture, and README docs with the current implementation
+- Updated English and Chinese version notes for the new default CLI and service behavior
 
 ---
 

@@ -234,16 +234,27 @@ nexus query   [query]           # 单次查询或交互式 REPL
 nexus query   -k 10             # 返回 10 条结果
 
 nexus serve                     # 启动 REST API + Web UI（http://localhost:8000）
+nexus ui                        # 直接启动 Web UI（http://localhost:7860/ui）
 nexus mcp                       # 启动 MCP 服务端（stdio）
 nexus mcp     --transport http --port 3000
 
+nexus                           # 默认进入终端对话
+nexus --mode agent              # 直接以 Agent 模式启动
+nexus --mode plan               # 直接以 Plan 模式启动
 nexus chat                      # 终端交互对话（对话模式）
 nexus chat    --mode agent      # Agent 模式 — 自主工具调用循环
 nexus chat    --mode plan       # Plan 模式 — 生成计划后逐步执行
 nexus chat    --project myproj  # 指定活跃项目
 
+nexus launch   claude           # 通过本地 Nexus 代理启动 Claude
+nexus launch   codex            # 通过本地 Nexus 代理启动 Codex
+
 nexus status                    # 查看索引统计
 nexus init    <root>            # 生成 Agent 配置文件（.claude/ .continue/ .cursor/）
+
+nexus skills list               # 查看内置和用户自定义 skills
+nexus skills run engineering/code-review --args "review this module"
+nexus skills sync <root>        # 导出 skills 为 Claude slash commands
 ```
 
 ---
@@ -409,7 +420,7 @@ ruff check nexus/ tests/
 
 ## 版本
 
-**v0.3.0** — Web UI · Agent & Plan 模式 · Skills · Memory · 终端对话 · Git/终端/Web/SQL MCP 工具
+**v0.4.0** — 默认 `nexus` 对话入口 · 自动拉起 REST/MCP 伴随服务 · 更丰富的 Agent/Plan 时间线 UI
 
 详见 [CHANGELOG](CHANGELOG.md)。
 

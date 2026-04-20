@@ -1,14 +1,24 @@
 """Nexus REST API server.
 
 Endpoints:
-  POST /v1/search                 — hybrid search
-  POST /v1/context                — formatted context for prompt injection
-  POST /v1/index                  — trigger an index build
-  GET  /v1/projects               — list projects
-  GET  /v1/status/{project}       — index statistics
-  GET  /v1/health                 — backend health
-
-  POST /v1/chat/completions       — OpenAI-compatible completion (streaming)
+  GET    /v1/health                    — backend health
+  GET    /v1/projects                  — list projects
+  DELETE /v1/projects/{name}           — delete a project namespace
+  GET    /v1/status/{project}          — index statistics
+  POST   /v1/search                    — hybrid search
+  POST   /v1/context                   — formatted context for prompt injection
+  POST   /v1/index                     — trigger an index build
+  GET    /v1/skills                    — list skills
+  POST   /v1/skills/{category}/{name}/run
+                                       — run a skill
+  GET    /v1/memory                    — list/search memories
+  POST   /v1/memory                    — add a memory
+  DELETE /v1/memory/{memory_id}        — delete a memory
+  POST   /v1/nexus/chat                — RAG + memory augmented chat
+  POST   /v1/nexus/agent               — agent mode SSE stream
+  POST   /v1/nexus/plan                — plan mode SSE stream
+  GET    /v1/models                    — proxy backend model list
+  POST   /v1/chat/completions          — OpenAI-compatible completion
 
 Run:
     python -m nexus.api.server
@@ -60,7 +70,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Nexus API",
-        version="0.1.0",
+        version="0.4.0",
         description="Local AI infrastructure — RAG, search, and context for agents",
     )
 
