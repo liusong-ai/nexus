@@ -1,0 +1,82 @@
+{
+  "name": "nexus-vscode",
+  "displayName": "Nexus",
+  "description": "Use Nexus chat, agent, and plan workflows directly inside VS Code.",
+  "license": "MIT",
+  "version": "0.4.0",
+  "publisher": "local",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.arnas.fun/lsproject/applications/nexus.git"
+  },
+  "homepage": "https://gitlab.arnas.fun/lsproject/applications/nexus",
+  "engines": {
+    "vscode": "^1.88.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "icon": "media/nexus.svg",
+  "activationEvents": [
+    "onView:nexus.chatView",
+    "onCommand:nexus.focusChat",
+    "onCommand:nexus.sendSelectionToChat"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "nexus.focusChat",
+        "title": "Nexus: Focus Chat"
+      },
+      {
+        "command": "nexus.sendSelectionToChat",
+        "title": "Nexus: Send Selection To Chat"
+      }
+    ],
+    "configuration": {
+      "title": "Nexus",
+      "properties": {
+        "nexus.apiBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000",
+          "description": "Base URL for the local Nexus REST API."
+        },
+        "nexus.defaultMode": {
+          "type": "string",
+          "enum": [
+            "chat",
+            "agent",
+            "plan"
+          ],
+          "default": "chat",
+          "description": "Default mode when the Nexus view opens."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "nexus",
+          "title": "Nexus",
+          "icon": "media/nexus.svg"
+        }
+      ]
+    },
+    "views": {
+      "nexus": [
+        {
+          "type": "webview",
+          "id": "nexus.chatView",
+          "name": "Chat"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "lint": "echo \"No linter configured\"",
+    "package": "npx @vscode/vsce package",
+    "publish:dryrun": "npx @vscode/vsce package --no-yarn"
+  }
+}
