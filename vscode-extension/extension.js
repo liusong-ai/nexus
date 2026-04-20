@@ -61,9 +61,6 @@ class NexusViewProvider {
           case "indexWorkspace":
             await this.handleIndexWorkspace(message);
             break;
-          case "saveSettings":
-            await this.handleSaveSettings(message);
-            break;
           case "requestEditorContext":
             await this.postEditorContext();
             break;
@@ -221,13 +218,6 @@ class NexusViewProvider {
       fileSnippet,
       diagnostics,
     };
-  }
-
-  async handleSaveSettings(message) {
-    const config = vscode.workspace.getConfiguration("nexus");
-    await config.update("apiBaseUrl", message.baseUrl, vscode.ConfigurationTarget.Workspace);
-    await config.update("defaultMode", message.mode, vscode.ConfigurationTarget.Workspace);
-    this.postMessage({ type: "toast", message: "Nexus settings saved." });
   }
 
   async handleRefreshModels(baseUrl) {
@@ -615,75 +605,59 @@ class NexusViewProvider {
 </head>
 <body>
   <div class="app">
-    <div class="controls">
-      <label>API URL</label>
-      <input id="baseUrl" type="text" placeholder="http://127.0.0.1:8000" />
-      <div class="row">
-        <div class="grow">
-          <label>Project</label>
-          <input id="project" type="text" />
-        </div>
-        <div class="grow">
-          <label>Model</label>
-          <select id="model"><option value="">Default</option></select>
-        </div>
-      </div>
-      <div class="row">
-        <div class="grow">
-          <label>Mode</label>
-          <div class="segmented">
-            <button data-mode="chat" class="mode active">Chat</button>
-            <button data-mode="agent" class="mode">Agent</button>
-            <button data-mode="plan" class="mode">Plan</button>
-          </div>
+    <div class="topbar">
+      <div class="topbar-head">
+        <div class="topbar-title">Nexus</div>
+        <div class="topbar-meta">
+          <div id="workspaceName" class="topbar-subtitle">Current workspace</div>
+        <button id="openSettings" class="icon-btn" aria-label="Open settings" title="Settings">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+            <path d="M6.5 1.5h3M2 4.5h7M11 4.5h3M1.5 8h5M9.5 8h5M4.5 11.5h10M1.5 11.5h1"/>
+            <circle cx="9.5" cy="1.5" r="1.5"/>
+            <circle cx="9" cy="4.5" r="1.5"/>
+            <circle cx="6.5" cy="8" r="1.5"/>
+            <circle cx="3" cy="11.5" r="1.5"/>
+          </svg>
+        </button>
         </div>
       </div>
-      <div class="row toggles">
-        <label><input id="useRag" type="checkbox" checked /> RAG</label>
-        <label><input id="useMemory" type="checkbox" checked /> Memory</label>
-      </div>
-      <div class="row toggles">
-        <label><input id="includeEditorContext" type="checkbox" checked /> Editor context</label>
-        <label><input id="includeSelection" type="checkbox" checked /> Selection</label>
-        <label><input id="includeDiagnostics" type="checkbox" checked /> Diagnostics</label>
-      </div>
-      <div class="row actions">
-        <button id="saveSettings">Save</button>
-        <button id="refreshModels">Refresh Models</button>
-        <button id="indexWorkspace">Index Workspace</button>
-      </div>
-    </div>
-
-    <div class="editor-context">
-      <div class="context-head">
-        <div class="context-title">Active Editor</div>
-        <button id="refreshContext" class="ghost">Refresh</button>
-      </div>
-      <div id="editorContextSummary" class="context-summary">No active editor.</div>
-      <div id="editorContextMeta" class="context-meta"></div>
-      <div id="contextActions" class="context-actions">
-        <button data-part="file" class="pill-action">Use File</button>
-        <button data-part="selection" class="pill-action">Use Selection</button>
-        <button data-part="diagnostics" class="pill-action">Use Diagnostics</button>
-      </div>
-      <pre id="editorContextPreview" class="context-preview"></pre>
-    </div>
-
-    <div class="worktree-panel">
-      <div class="context-head">
-        <div class="context-title">Workspace Changes</div>
-        <button id="refreshWorktree" class="ghost">Refresh</button>
-      </div>
-      <div id="worktreeSummary" class="context-summary">Checking git status...</div>
-      <div id="worktreeList" class="worktree-list"></div>
     </div>
 
     <div id="messages" class="messages"></div>
 
     <div class="composer">
-      <div id="composerContext" class="composer-context"></div>
       <textarea id="prompt" rows="4" placeholder="Ask Nexus about this workspace..."></textarea>
-      <button id="send">Send</button>
+      <div class="composer-toolbar">
+        <select id="modeSelect" class="toolbar-select mode-select" title="Mode">
+          <option value="chat">Chat</option>
+          <option value="agent">Agent</option>
+          <option value="plan">Plan</option>
+        </select>
+        <div class="model-cluster">
+          <div class="meter-wrap">
+            <button id="contextMeter" class="context-meter" type="button" aria-label="Context usage">
+              <div id="contextMeterInner" class="context-meter-inner"></div>
+            </button>
+            <div id="contextTooltip" class="context-tooltip hidden">
+              <div class="context-tooltip-title">Context window</div>
+              <div id="contextTooltipMeta" class="context-tooltip-meta">0 / 258k tokens used</div>
+              <div class="context-tooltip-note">Nexus automatically compacts this context.</div>
+            </div>
+          </div>
+          <select id="model" class="model-select"><option value="">Default</option></select>
+        </div>
+        <select id="modePreset" class="toolbar-select preset-select" title="Mode detail">
+          <option value="default">Default</option>
+          <option value="fast">Fast</option>
+          <option value="thinking">Thinking</option>
+        </select>
+        <button id="send" class="send-btn icon-send" type="button" aria-label="Send" title="Send">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
+            <path d="M14.7 1.3a.75.75 0 0 0-.8-.16l-11 4.5a.75.75 0 0 0 .06 1.41l4.22 1.27 1.27 4.22a.75.75 0 0 0 1.4.05l4.7-10.5a.75.75 0 0 0-.15-.79ZM8.5 11.05 7.63 8.2a.75.75 0 0 0-.5-.5L4.28 6.83l8.1-3.32-3.88 7.54Z"/>
+          </svg>
+        </button>
+      </div>
+      <div id="modeHint" class="mode-hint">Direct answers with optional RAG and memory.</div>
     </div>
   </div>
   <div id="patchPreviewModal" class="modal-shell hidden">
@@ -697,6 +671,48 @@ class NexusViewProvider {
       <div class="modal-actions">
         <button id="rejectPatchPreview" class="ghost">Cancel</button>
         <button id="applyPatchPreview" class="mode active">Apply Patch</button>
+      </div>
+    </div>
+  </div>
+  <div id="settingsModal" class="modal-shell hidden">
+    <div class="modal-card settings-card">
+      <div class="modal-head">
+        <div class="modal-title">Settings</div>
+        <button id="closeSettings" class="ghost">Close</button>
+      </div>
+      <div class="controls">
+        <label>API URL</label>
+        <input id="baseUrl" type="text" placeholder="http://127.0.0.1:8000" />
+        <div class="row">
+          <div class="grow">
+            <label>Workspace</label>
+            <div id="workspaceInfo" class="readonly-field">Current workspace</div>
+          </div>
+        </div>
+        <div class="row toggles">
+          <label><input id="useRag" type="checkbox" checked /> RAG</label>
+          <label><input id="useMemory" type="checkbox" checked /> Memory</label>
+        </div>
+        <div class="row toggles">
+          <label><input id="includeEditorContext" type="checkbox" checked /> Editor context</label>
+          <label><input id="includeSelection" type="checkbox" checked /> Selection</label>
+          <label><input id="includeDiagnostics" type="checkbox" checked /> Diagnostics</label>
+        </div>
+        <div class="context-inline">
+          <div id="editorContextSummary" class="context-summary">No active editor.</div>
+          <div id="editorContextMeta" class="context-meta"></div>
+          <div class="context-actions">
+            <button id="refreshContext" class="ghost">Refresh</button>
+            <button id="insertFile" class="pill-action">Use File</button>
+            <button id="insertSelection" class="pill-action">Use Selection</button>
+            <button id="insertDiagnostics" class="pill-action">Use Diagnostics</button>
+          </div>
+        </div>
+        <div class="row actions">
+          <button id="refreshModels">Refresh Models</button>
+          <button id="indexWorkspace">Index Workspace</button>
+          <button id="refreshWorktree">Refresh Git</button>
+        </div>
       </div>
     </div>
   </div>

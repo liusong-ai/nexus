@@ -2,6 +2,7 @@ const vscode = acquireVsCodeApi();
 
 const state = {
   mode: "chat",
+  modePreset: "default",
   messages: [],
   assistantBuffer: "",
   thinkingBuffer: "",
@@ -14,8 +15,16 @@ const state = {
 
 const els = {
   baseUrl: document.getElementById("baseUrl"),
-  project: document.getElementById("project"),
+  workspaceName: document.getElementById("workspaceName"),
+  workspaceInfo: document.getElementById("workspaceInfo"),
   model: document.getElementById("model"),
+  contextMeter: document.getElementById("contextMeter"),
+  contextMeterInner: document.getElementById("contextMeterInner"),
+  contextTooltip: document.getElementById("contextTooltip"),
+  contextTooltipMeta: document.getElementById("contextTooltipMeta"),
+  modeSelect: document.getElementById("modeSelect"),
+  modePreset: document.getElementById("modePreset"),
+  modeHint: document.getElementById("modeHint"),
   useRag: document.getElementById("useRag"),
   useMemory: document.getElementById("useMemory"),
   includeEditorContext: document.getElementById("includeEditorContext"),
@@ -24,25 +33,30 @@ const els = {
   messages: document.getElementById("messages"),
   prompt: document.getElementById("prompt"),
   send: document.getElementById("send"),
+  openSettings: document.getElementById("openSettings"),
+  closeSettings: document.getElementById("closeSettings"),
+  settingsModal: document.getElementById("settingsModal"),
   refreshModels: document.getElementById("refreshModels"),
   indexWorkspace: document.getElementById("indexWorkspace"),
-  saveSettings: document.getElementById("saveSettings"),
   refreshContext: document.getElementById("refreshContext"),
   refreshWorktree: document.getElementById("refreshWorktree"),
   editorContextSummary: document.getElementById("editorContextSummary"),
   editorContextMeta: document.getElementById("editorContextMeta"),
-  editorContextPreview: document.getElementById("editorContextPreview"),
-  contextActions: document.getElementById("contextActions"),
-  worktreeSummary: document.getElementById("worktreeSummary"),
-  worktreeList: document.getElementById("worktreeList"),
-  composerContext: document.getElementById("composerContext"),
+  insertFile: document.getElementById("insertFile"),
+  insertSelection: document.getElementById("insertSelection"),
+  insertDiagnostics: document.getElementById("insertDiagnostics"),
   patchPreviewModal: document.getElementById("patchPreviewModal"),
   patchPreviewSummary: document.getElementById("patchPreviewSummary"),
   patchPreviewFiles: document.getElementById("patchPreviewFiles"),
   closePatchPreview: document.getElementById("closePatchPreview"),
   applyPatchPreview: document.getElementById("applyPatchPreview"),
   rejectPatchPreview: document.getElementById("rejectPatchPreview"),
-  modeButtons: [...document.querySelectorAll(".mode")],
+};
+
+const MODE_HINTS = {
+  chat: "Direct answers with optional RAG and memory.",
+  agent: "Autonomous tool use for codebase and workspace tasks.",
+  plan: "Break tasks into steps first, then execute progressively.",
 };
 
 function renderMessages() {
@@ -64,11 +78,13 @@ function renderAssistant(message, messageIndex) {
   const meta = renderAssistantMeta(message);
   const timeline = renderTimeline(message.events || []);
   const thinking = message.thinking
-    ? `<div class="thinking"><div class="thinking-title">Thinking</div><div class="thinking-body">${escapeHtml(
-        message.thinking
+    ? `<div class="thinking${message.finishedAt ? " complete" : " active"}"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">${
+        message.finishedAt ? "Completed" : "Streaming trace"
+      }</div></div><div class="thinking-body">${escapeHtml(
+        normalizeContentSpacing(message.thinking)
       )}</div></div>`
     : "";
-  const answer = message.content ? `<div class="answer">${renderMarkdownLite(message.content)}</div>` : "";
+  const answer = message.content ? `<div class="answer">${renderMarkdownLite(normalizeContentSpacing(message.content))}</div>` : "";
   const codeActions = renderCodeActions(message.content || "", messageIndex);
   const worktreeCard = renderMessageWorktree(message.worktreeSnapshot);
   return `${meta}${timeline}${thinking}${answer}${codeActions}${worktreeCard}`;
@@ -84,7 +100,94 @@ function renderAssistantMeta(message) {
 
 function renderTimeline(events) {
   if (!events.length) return "";
+  if (events.some((event) => typeof event === "object" && event.type)) {
+    return renderTaskTimeline(events);
+  }
   return `<div class="timeline">${events.map(renderEvent).join("")}</div>`;
+}
+
+function renderTaskTimeline(events) {
+  const planEvent = events.find((event) => event?.type === "plan");
+  if (planEvent?.steps?.length) {
+    return renderPlanQueue(planEvent.steps, events);
+  }
+  const steps = events
+    .filter((event) => event?.type === "tool_call" || event?.type === "tool_result" || event?.type === "step_start" || event?.type === "step_done")
+    .map((event) => renderThinkingStep(event))
+    .filter(Boolean)
+    .join("");
+  if (!steps) return "";
+  return `<div class="timeline"><div class="think-steps">${steps}</div></div>`;
+}
+
+function renderPlanQueue(steps, events) {
+  const rows = steps
+    .map((step, index) => {
+      const started = events.some((event) => event?.type === "step_start" && event.index === index);
+      const doneEvent = events.find((event) => event?.type === "step_done" && event.index === index);
+      const statusClass = doneEvent ? "dot-done" : started ? "dot-running" : "dot-pending";
+      const rowClass = doneEvent ? "plan-step step-done-row" : "plan-step";
+      const meta = doneEvent
+        ? doneEvent.duration_ms
+          ? `Done in ${formatDuration(doneEvent.duration_ms)}`
+          : "Done"
+        : started
+          ? "Running..."
+          : "";
+      const drawerLines = events
+        .filter((event) => event?.step === index && (event.type === "tool_call" || event.type === "text"))
+        .map((event) => {
+          if (event.type === "tool_call") return `• ${toolSummary(event)}`;
+          return normalizeContentSpacing(event.content || "");
+        })
+        .filter(Boolean)
+        .join("\n");
+      const drawerCount = drawerLines ? drawerLines.split("\n").filter(Boolean).length : 0;
+      return `
+        <div class="${rowClass}">
+          <div class="step-dot ${statusClass}"></div>
+          <div class="step-main">
+            <div class="step-label">${escapeHtml(step)}</div>
+            ${meta ? `<div class="step-meta">${escapeHtml(meta)}</div>` : ""}
+            ${
+              drawerLines
+                ? `<details class="step-drawer-group" ${started && !doneEvent ? "open" : ""}>
+                    <summary class="step-drawer-toggle">Step log${drawerCount ? ` · ${drawerCount}` : ""}</summary>
+                    <div class="step-drawer">${escapeHtml(drawerLines)}</div>
+                  </details>`
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+  return `<div class="timeline"><div class="plan-block">${rows}</div></div>`;
+}
+
+function renderThinkingStep(event) {
+  if (!event || typeof event !== "object") return "";
+  const isDone = event.type === "tool_result" || event.type === "step_done";
+  const summary =
+    event.type === "step_start"
+      ? `Step ${Number(event.index || 0) + 1}`
+      : event.type === "step_done"
+        ? `Step ${Number(event.index || 0) + 1} finished`
+        : toolSummary(event);
+  if (!summary) return "";
+  const meta =
+    event.duration_ms && isDone
+      ? `<div class="think-step-meta">${escapeHtml(formatDuration(event.duration_ms))}</div>`
+      : "";
+  return `
+    <div class="think-step${isDone ? " done" : ""}">
+      <div class="step-dot ${isDone ? "dot-done" : "dot-running"}"></div>
+      <div class="think-step-main">
+        <div>${escapeHtml(summary)}</div>
+        ${meta}
+      </div>
+    </div>
+  `;
 }
 
 function renderEvent(event) {
@@ -111,7 +214,7 @@ function renderEditorContext(context) {
   if (!context || !context.hasEditor) {
     els.editorContextSummary.textContent = "No active editor.";
     els.editorContextMeta.innerHTML = "";
-    els.editorContextPreview.textContent = "";
+    renderContextBadge(null);
     return;
   }
 
@@ -131,34 +234,11 @@ function renderEditorContext(context) {
     metaParts.push(`<span class="pill warning">${context.diagnostics.length} diagnostics</span>`);
   }
   els.editorContextMeta.innerHTML = metaParts.join("");
-
-  const preview = context.selectionText || context.fileSnippet || "";
-  els.editorContextPreview.textContent = preview;
-  renderComposerContext();
+  renderContextBadge(context);
 }
 
 function renderWorktree(worktree) {
-  if (!worktree || worktree.error) {
-    els.worktreeSummary.textContent = worktree?.error || "No git worktree data available.";
-    els.worktreeList.innerHTML = "";
-    return;
-  }
-
-  const files = (worktree.files || []).slice(0, 8);
-  els.worktreeSummary.textContent = worktree.summary || (files.length ? `${files.length} changed files` : "Working tree is clean.");
-  els.worktreeList.innerHTML = files
-    .map(
-      (file) => `
-      <button class="worktree-row clickable" data-open-path="${escapeHtml(file.path || "")}">
-        <div class="worktree-path">${escapeHtml(file.path || "")}</div>
-        <div class="worktree-badge">${escapeHtml(file.status || "")}</div>
-        <div class="worktree-stat"><span class="added">+${Number(file.added || 0)}</span> / <span class="deleted">-${Number(
-          file.deleted || 0
-        )}</span></div>
-      </button>
-    `
-    )
-    .join("");
+  state.worktree = worktree || null;
 }
 
 function renderMessageWorktree(worktree) {
@@ -176,9 +256,7 @@ function renderMessageWorktree(worktree) {
           <button class="worktree-row clickable" data-open-path="${escapeHtml(file.path || "")}">
             <div class="worktree-path">${escapeHtml(file.path || "")}</div>
             <div class="worktree-badge">${escapeHtml(file.status || "")}</div>
-            <div class="worktree-stat"><span class="added">+${Number(file.added || 0)}</span> / <span class="deleted">-${Number(
-              file.deleted || 0
-            )}</span></div>
+            <div class="worktree-stat"><span class="added">${formatChangeValue(file.added, "+")}</span> / <span class="deleted">${formatChangeValue(file.deleted, "-")}</span></div>
           </button>
         `
           )
@@ -189,16 +267,20 @@ function renderMessageWorktree(worktree) {
 }
 
 function renderCodeActions(content, messageIndex) {
-  const blocks = extractCodeBlocks(content);
+  const blocks = getActionableCodeBlocks(content);
   if (!blocks.length) return "";
+  const compact = blocks.length > 1;
   return `
-    <div class="code-actions">
+    <div class="code-actions${compact ? " compact" : ""}">
+      <details class="code-actions-disclosure"${compact ? "" : " open"}>
+        <summary class="code-actions-summary">${compact ? `${blocks.length} code actions` : "Code actions"}</summary>
+        <div class="code-actions-list">
       ${blocks
         .map(
           (block, index) => `
             <div class="code-action-card">
               <div class="code-action-head">
-                <div class="code-action-title">Code block ${index + 1}${block.language ? ` • ${escapeHtml(block.language)}` : ""}</div>
+                <div class="code-action-title">${block.isPatch ? "Patch" : "Snippet"} ${index + 1}${block.language ? ` • ${escapeHtml(block.language)}` : ""}</div>
               </div>
               <div class="code-action-buttons">
                 ${
@@ -213,29 +295,39 @@ function renderCodeActions(content, messageIndex) {
           `
         )
         .join("")}
+        </div>
+      </details>
     </div>
   `;
 }
 
-function renderComposerContext() {
-  const chips = [];
-  const context = state.editorContext;
-  if (els.includeEditorContext.checked && context?.hasEditor) {
-    chips.push({ label: context.relativePath || context.fileName, tone: "info", key: "editor" });
-    if (els.includeSelection.checked && context.selectionText) {
-      chips.push({ label: `Selection ${context.selectionRange || ""}`.trim(), tone: "accent", key: "selection" });
-    }
-    if (els.includeDiagnostics.checked && context.diagnostics?.length) {
-      chips.push({ label: `${context.diagnostics.length} diagnostics`, tone: "warning", key: "diagnostics" });
-    }
+function renderContextBadge(context) {
+  const contextChars = context ? (context.fileSnippet || "").length + (context.selectionText || "").length : 0;
+  const approxTokens = Math.round(contextChars / 4);
+  const limit = 258000;
+  const pct = Math.max(0, Math.min(100, Math.round((approxTokens / limit) * 100)));
+  const active = Boolean(els.includeEditorContext.checked && context?.hasEditor);
+  const usedLabel = formatTokenCount(approxTokens);
+  const limitLabel = formatTokenCount(limit);
+  if (els.contextMeter && els.contextMeterInner) {
+    els.contextMeter.style.setProperty("--meter-pct", `${pct}%`);
+    els.contextMeter.dataset.active = active ? "true" : "false";
+    els.contextMeterInner.textContent = "";
   }
-  els.composerContext.innerHTML = chips
-    .map(
-      (chip) => `<button class="composer-chip ${chip.tone}" data-chip="${chip.key}" title="Remove this context">
-        <span>${escapeHtml(chip.label)}</span><span class="chip-close">×</span>
-      </button>`
-    )
-    .join("");
+  if (els.contextTooltipMeta) {
+    els.contextTooltipMeta.textContent = active
+      ? `${usedLabel} / ${limitLabel} tokens used`
+      : `0 / ${limitLabel} tokens used`;
+  }
+  return context;
+}
+
+function formatTokenCount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return "0";
+  if (number >= 1000000) return `${(number / 1000000).toFixed(1).replace(/\.0$/, "")}m`;
+  if (number >= 1000) return `${Math.round(number / 1000)}k`;
+  return String(number);
 }
 
 function renderPatchPreview(preview) {
@@ -266,11 +358,12 @@ function renderPatchPreview(preview) {
 
 function setMode(mode) {
   state.mode = mode;
-  els.modeButtons.forEach((button) => button.classList.toggle("active", button.dataset.mode === mode));
+  els.modeSelect.value = mode;
+  els.modeHint.textContent = MODE_HINTS[mode] || MODE_HINTS.chat;
   const disabled = mode !== "chat";
   els.useRag.disabled = disabled;
   els.useMemory.disabled = disabled;
-  renderComposerContext();
+  renderContextBadge(state.editorContext);
 }
 
 function appendUserMessage(content) {
@@ -324,7 +417,7 @@ function sendPrompt() {
     requestId,
     type: "send",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.project.value.trim(),
+    project: els.workspaceName.textContent.trim(),
     model: els.model.value,
     mode: state.mode,
     useRag: els.useRag.checked,
@@ -351,7 +444,8 @@ window.addEventListener("message", (event) => {
   switch (message.type) {
     case "state":
       els.baseUrl.value = message.baseUrl || "";
-      els.project.value = message.project || "default";
+      els.workspaceName.textContent = message.project || "default";
+      if (els.workspaceInfo) els.workspaceInfo.textContent = message.project || "default";
       setMode(message.mode || "chat");
       if (message.workspacePath) {
         els.indexWorkspace.dataset.workspacePath = message.workspacePath;
@@ -367,8 +461,7 @@ window.addEventListener("message", (event) => {
       renderEditorContext(state.editorContext);
       break;
     case "worktree":
-      state.worktree = message.data || null;
-      renderWorktree(state.worktree);
+      renderWorktree(message.data || null);
       if (message.requestId) {
         const assistant = getAssistantByRequestId(message.requestId);
         if (assistant) {
@@ -448,36 +541,8 @@ function handleAgentEvent(event) {
 
   if (event.type === "text") {
     assistant.content = (assistant.content || "") + (event.content || "");
-  } else if (event.type === "plan") {
-    assistant.events.push({
-      kind: "plan",
-      title: "Execution plan",
-      detail: (event.steps || []).map((step, index) => `${index + 1}. ${step}`).join("\n"),
-    });
-  } else if (event.type === "tool_call") {
-    assistant.events.push({
-      kind: "progress",
-      title: event.summary || event.name || "Running tool",
-      meta: "tool",
-    });
-  } else if (event.type === "tool_result") {
-    assistant.events.push({
-      kind: "success",
-      title: event.summary || event.name || "Tool finished",
-      duration: formatDuration(event.duration_ms),
-    });
-  } else if (event.type === "step_start") {
-    assistant.events.push({
-      kind: "step",
-      title: `Step ${event.index + 1}`,
-      detail: event.description || "",
-    });
-  } else if (event.type === "step_done") {
-    assistant.events.push({
-      kind: "success",
-      title: `Step ${event.index + 1} finished`,
-      duration: formatDuration(event.duration_ms),
-    });
+  } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
+    assistant.events.push(event);
   } else if (event.type === "error") {
     assistant.events.push({
       kind: "error",
@@ -496,12 +561,19 @@ function formatDuration(value) {
   return `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)}s`;
 }
 
-els.modeButtons.forEach((button) => {
-  button.addEventListener("click", () => setMode(button.dataset.mode));
+function formatChangeValue(value, sign) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return `${sign}0`;
+  return `${sign}${number}`;
+}
+
+els.modeSelect.addEventListener("change", () => setMode(els.modeSelect.value));
+els.modePreset.addEventListener("change", () => {
+  state.modePreset = els.modePreset.value;
 });
 
 [els.includeEditorContext, els.includeSelection, els.includeDiagnostics].forEach((input) => {
-  input.addEventListener("change", renderComposerContext);
+  input.addEventListener("change", () => renderContextBadge(state.editorContext));
 });
 
 els.send.addEventListener("click", sendPrompt);
@@ -520,16 +592,8 @@ els.indexWorkspace.addEventListener("click", () => {
   vscode.postMessage({
     type: "indexWorkspace",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.project.value.trim(),
+    project: els.workspaceName.textContent.trim(),
     workspacePath: els.indexWorkspace.dataset.workspacePath || "",
-  });
-});
-
-els.saveSettings.addEventListener("click", () => {
-  vscode.postMessage({
-    type: "saveSettings",
-    baseUrl: els.baseUrl.value.trim(),
-    mode: state.mode,
   });
 });
 
@@ -541,11 +605,9 @@ els.refreshWorktree.addEventListener("click", () => {
   vscode.postMessage({ type: "requestWorktree", baseUrl: els.baseUrl.value.trim() });
 });
 
-els.contextActions.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-part]");
-  if (!button) return;
-  vscode.postMessage({ type: "insertContext", part: button.dataset.part });
-});
+els.insertFile.addEventListener("click", () => vscode.postMessage({ type: "insertContext", part: "file" }));
+els.insertSelection.addEventListener("click", () => vscode.postMessage({ type: "insertContext", part: "selection" }));
+els.insertDiagnostics.addEventListener("click", () => vscode.postMessage({ type: "insertContext", part: "diagnostics" }));
 
 els.messages.addEventListener("click", (event) => {
   const button = event.target.closest(".inline-action");
@@ -570,20 +632,6 @@ els.messages.addEventListener("click", (event) => {
   });
 });
 
-els.composerContext.addEventListener("click", (event) => {
-  const chip = event.target.closest("[data-chip]");
-  if (!chip) return;
-  const key = chip.dataset.chip;
-  if (key === "editor") {
-    els.includeEditorContext.checked = false;
-  } else if (key === "selection") {
-    els.includeSelection.checked = false;
-  } else if (key === "diagnostics") {
-    els.includeDiagnostics.checked = false;
-  }
-  renderComposerContext();
-});
-
 els.patchPreviewFiles.addEventListener("click", (event) => {
   const button = event.target.closest("[data-preview-path]");
   if (!button || !state.patchPreview?.sourcePatch) return;
@@ -594,14 +642,12 @@ els.patchPreviewFiles.addEventListener("click", (event) => {
   });
 });
 
-[els.worktreeList, els.messages].forEach((root) => {
-  root.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-open-path]");
-    if (!target) return;
-    vscode.postMessage({
-      type: "openWorkspaceFile",
-      path: target.dataset.openPath,
-    });
+els.messages.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-open-path]");
+  if (!target) return;
+  vscode.postMessage({
+    type: "openWorkspaceFile",
+    path: target.dataset.openPath,
   });
 });
 
@@ -626,6 +672,20 @@ els.applyPatchPreview.addEventListener("click", () => {
   renderPatchPreview(null);
 });
 
+els.openSettings.addEventListener("click", () => {
+  els.settingsModal.classList.remove("hidden");
+});
+
+els.closeSettings.addEventListener("click", () => {
+  els.settingsModal.classList.add("hidden");
+});
+
+els.settingsModal.addEventListener("click", (event) => {
+  if (event.target === els.settingsModal) {
+    els.settingsModal.classList.add("hidden");
+  }
+});
+
 els.patchPreviewModal.addEventListener("click", (event) => {
   if (event.target === els.patchPreviewModal) {
     state.patchPreview = null;
@@ -633,18 +693,40 @@ els.patchPreviewModal.addEventListener("click", (event) => {
   }
 });
 
+els.contextMeter.addEventListener("mouseenter", () => {
+  els.contextTooltip.classList.remove("hidden");
+});
+
+els.contextMeter.addEventListener("mouseleave", () => {
+  els.contextTooltip.classList.add("hidden");
+});
+
 function extractCodeBlocks(value) {
   const blocks = [];
   const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
   let match;
   while ((match = regex.exec(String(value || "")))) {
+    const code = match[2] || "";
     blocks.push({
       language: match[1] || "",
-      code: match[2] || "",
-      isPatch: /^(diff|patch)$/i.test(match[1] || "") || /^diff --git /m.test(match[2] || "") || /^--- .*?\n\+\+\+ /m.test(match[2] || ""),
+      code,
+      lineCount: code.split("\n").filter((line) => line.trim()).length,
+      isPatch: /^(diff|patch)$/i.test(match[1] || "") || /^diff --git /m.test(code) || /^--- .*?\n\+\+\+ /m.test(code),
     });
   }
   return blocks;
+}
+
+function getActionableCodeBlocks(value) {
+  const blocks = extractCodeBlocks(value);
+  const codeLanguages = new Set(["js", "jsx", "ts", "tsx", "python", "py", "json", "yaml", "yml", "toml", "sh", "bash", "sql", "html", "css", "md"]);
+  return blocks.filter((block) => {
+    if (block.isPatch) return true;
+    if (!block.code || block.code.trim().length < 40) return false;
+    if (block.lineCount < 3) return false;
+    if (!block.language) return block.lineCount >= 6;
+    return codeLanguages.has(block.language.toLowerCase());
+  });
 }
 
 function escapeHtml(value) {
@@ -656,10 +738,43 @@ function escapeHtml(value) {
 }
 
 function renderMarkdownLite(value) {
-  return escapeHtml(value)
-    .replace(/```([\s\S]*?)```/g, "<pre>$1</pre>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\n/g, "<br>");
+  const source = normalizeContentSpacing(value);
+  const codeBlocks = [];
+  let html = escapeHtml(source).replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const token = `__CODE_BLOCK_${codeBlocks.length}__`;
+    codeBlocks.push(`<pre><code${lang ? ` data-lang="${lang}"` : ""}>${code}</code></pre>`);
+    return token;
+  });
+
+  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
+  html = html
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return "";
+      if (/^(- |\* |\d+\. )/m.test(trimmed)) {
+        return `<div class="md-block">${trimmed.replace(/\n/g, "<br>")}</div>`;
+      }
+      return `<p>${trimmed.replace(/\n/g, "<br>")}</p>`;
+    })
+    .filter(Boolean)
+    .join("");
+
+  codeBlocks.forEach((block, index) => {
+    html = html.replace(`__CODE_BLOCK_${index}__`, block);
+  });
+  return html;
+}
+
+function normalizeContentSpacing(value) {
+  return String(value || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function toolSummary(event) {
+  return event?.summary || event?.name || "处理中";
 }
 
 vscode.postMessage({ type: "ready" });
