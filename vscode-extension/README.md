@@ -1,3 +1,7 @@
+<div align="right">
+  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
+</div>
+
 # Nexus VS Code Extension
 
 This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, and `Plan` workflows.

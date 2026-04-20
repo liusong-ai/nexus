@@ -1,3 +1,7 @@
+<div align="right">
+  <a href="README.md">English</a> | <strong>中文</strong>
+</div>
+
 # Nexus VS Code 扩展
 
 在 VS Code 中直接使用 Nexus，支持 `Chat`、`Agent` 和 `Plan` 三种工作流。
