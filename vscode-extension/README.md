@@ -14,6 +14,7 @@ This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, 
 - Model refresh from `/v1/models`
 - Workspace indexing through `/v1/index`
 - Streaming responses from `/v1/nexus/chat`, `/v1/nexus/agent`, and `/v1/nexus/plan`
+- Agent / Plan requests explicitly pass the current workspace `project` and `workspace_root`
 - Active editor context injection
 - Selection-aware prompting
 - Current file diagnostics included in requests
@@ -25,6 +26,14 @@ This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, 
 - Per-answer timing and workspace change snapshots
 - Clickable changed-file rows that open files in the editor
 - Compact task timeline styled closer to the Nexus Web UI / Codex flow
+
+## Workspace and project routing
+
+- The extension treats the active VS Code workspace folder name as the canonical Nexus project namespace.
+- `Chat` uses that project for RAG and memory lookups.
+- `Agent` and `Plan` now send both `project` and `workspace_root`, so indexed search, file tools, and git tools operate on the same repository.
+- Nexus no longer silently falls back to a stale `default` index for agentic requests.
+- If indexing is triggered with an invalid root path, the backend rejects it instead of creating an empty project shell.
 
 ## Run locally
 

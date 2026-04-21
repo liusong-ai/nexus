@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 import httpx
@@ -35,13 +36,28 @@ TOOL_DEFS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "inspect_repository",
+            "description": "Inspect the workspace root and return a verified repository summary with top-level tree and key docs.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Repository root (optional, defaults to current workspace root)"},
+                    "max_depth": {"type": "integer", "description": "Directory depth to inspect (1-3)", "default": 2},
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "search_code",
             "description": "Search the indexed codebase by natural language or keywords. Returns relevant code snippets.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
-                    "project": {"type": "string", "description": "Project name", "default": "default"},
+                    "project": {"type": "string", "description": "Project name (defaults to the current workspace project)"},
                     "top_k": {"type": "integer", "description": "Number of results (1-10)", "default": 5},
                 },
                 "required": ["query"],
@@ -221,9 +237,13 @@ TOOL_DEFS: list[dict] = [
 
 # ── Tool executor ─────────────────────────────────────────────────────────────
 
-async def execute_tool(name: str, args: dict, cfg: NexusConfig, workspace_root: str = "") -> str:
-    from pathlib import Path
-
+async def execute_tool(
+    name: str,
+    args: dict,
+    cfg: NexusConfig,
+    workspace_root: str = "",
+    project: str = "",
+) -> str:
     def resolve_path(raw: str) -> Path:
         p = Path(raw).expanduser()
         if not p.is_absolute() and workspace_root:
@@ -233,12 +253,59 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig, workspace_root: 
     try:
         rt = get_runtime(cfg)
 
-        if name == "search_code":
-            project = args.get("project", "default")
-            ctx = rt.project(project)
+        if name == "inspect_repository":
+            root = resolve_path(args.get("path") or workspace_root or ".")
+            if not root.exists() or not root.is_dir():
+                return f"Repository root not found: {root}"
+            max_depth = max(1, min(int(args.get("max_depth", 2)), 3))
+
+            def walk_tree(base: Path, depth: int, prefix: str = "") -> list[str]:
+                if depth < 0:
+                    return []
+                try:
+                    entries = sorted(base.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+                except OSError:
+                    return []
+                lines: list[str] = []
+                visible = [e for e in entries if not e.name.startswith(".") or e.name in {".git", ".gitignore"}]
+                for idx, entry in enumerate(visible[:18]):
+                    connector = "└── " if idx == len(visible[:18]) - 1 else "├── "
+                    suffix = "/" if entry.is_dir() else ""
+                    lines.append(f"{prefix}{connector}{entry.name}{suffix}")
+                    if entry.is_dir() and depth > 0:
+                        child_prefix = prefix + ("    " if idx == len(visible[:18]) - 1 else "│   ")
+                        lines.extend(walk_tree(entry, depth - 1, child_prefix))
+                if len(visible) > 18:
+                    lines.append(f"{prefix}└── … ({len(visible) - 18} more entries)")
+                return lines
+
+            top_entries = []
+            try:
+                top_entries = sorted(root.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+            except OSError:
+                top_entries = []
+            readme = next((e.name for e in top_entries if e.name.lower() in {"readme.md", "readme"}), "")
+            changelog = next((e.name for e in top_entries if e.name.lower() == "changelog.md"), "")
+            tree_lines = [f"{root.name}/"] + walk_tree(root, max_depth - 1)
+            summary = [
+                f"Workspace root: {root}",
+                f"Workspace folder name: {root.name}",
+                f"README present: {'yes' if readme else 'no'}{f' ({readme})' if readme else ''}",
+                f"CHANGELOG present: {'yes' if changelog else 'no'}{f' ({changelog})' if changelog else ''}",
+                "Verified directory tree:",
+                *tree_lines,
+                "Only treat the tree above as verified filesystem structure. Any deeper structure not shown here must be confirmed before claiming it exists.",
+            ]
+            return "\n".join(summary)
+
+        elif name == "search_code":
+            resolved_project = (args.get("project") or project or (Path(workspace_root).name if workspace_root else "")).strip()
+            if not resolved_project:
+                return "No active project is bound to this conversation. Index the current workspace first, then retry."
+            ctx = rt.project(resolved_project)
             results = await ctx.search(args["query"], top_k=min(args.get("top_k", 5), 10))
             if not results:
-                return "No results found."
+                return f"No results found in project '{resolved_project}'."
             parts = []
             for r in results:
                 loc = f"{r.get('file_path', '')}:{r.get('start_line', '?')}"
@@ -365,6 +432,8 @@ def _sse(type_: str, data: Any) -> str:
 
 
 def _tool_summary(name: str, args: dict[str, Any]) -> str:
+    if name == "inspect_repository":
+        return "检查仓库结构"
     if name == "search_code":
         return f"搜索代码：{args.get('query', '')}"
     if name == "read_file":
@@ -393,6 +462,48 @@ def _tool_summary(name: str, args: dict[str, Any]) -> str:
     return name
 
 
+def _latest_user_text(messages: list[dict[str, Any]]) -> str:
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        content = message.get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = []
+            for item in content:
+                if item.get("type") == "text" and item.get("text"):
+                    parts.append(item["text"])
+            return "\n".join(parts)
+    return ""
+
+
+def _is_repo_level_query(text: str) -> bool:
+    q = (text or "").lower()
+    if not q:
+        return False
+    patterns = [
+        "current project",
+        "project structure",
+        "repo structure",
+        "repository structure",
+        "architecture",
+        "recent updates",
+        "changelog",
+        "workspace",
+        "当前项目",
+        "项目结构",
+        "技术架构",
+        "仓库结构",
+        "代码结构",
+        "最近更新",
+        "更新日志",
+        "目录结构",
+        "项目概况",
+    ]
+    return any(pattern in q for pattern in patterns)
+
+
 # ── Agent loop ────────────────────────────────────────────────────────────────
 
 async def agent_stream(
@@ -401,6 +512,7 @@ async def agent_stream(
     cfg: NexusConfig,
     system_extra: str = "",
     workspace_root: str = "",
+    project: str = "",
 ) -> AsyncIterator[str]:
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
@@ -411,11 +523,70 @@ async def agent_stream(
         "Think step by step. When you have enough information, give a final answer."
     )
     if workspace_root:
-        system_msg += f"\n\nThe current workspace root is: {workspace_root}\nUse this as the base for relative file paths."
+        workspace_name = Path(workspace_root).name or project or "workspace"
+        system_msg += (
+            f"\n\nThe current workspace root is: {workspace_root}"
+            f"\nThe authoritative workspace folder name is: {workspace_name}."
+            "\nUse this as the base for relative file paths."
+            "\nDo not rename the current project unless repository files clearly identify a different project name."
+        )
+    if project:
+        system_msg += f"\nThe current project namespace for indexed search is: {project}."
+    repo_level_query = _is_repo_level_query(_latest_user_text(messages))
+    if repo_level_query:
+        system_msg += (
+            "\n\nThis request is about the repository as a whole."
+            "\nBefore answering, inspect the workspace root and verify repository identity from files."
+            "\nAt minimum, check the top-level directory layout and relevant repository docs such as README.md and CHANGELOG.md if they exist."
+            "\nIf the workspace folder name and a product name mentioned in docs differ, report both explicitly instead of overwriting one with the other."
+            "\nDo not rely on the currently open editor or previous assumptions alone for repository-level answers."
+            "\nDo not output a repository tree unless it is derived from verified tool output."
+        )
     if system_extra:
         system_msg += "\n\n" + system_extra
 
     working_messages = [{"role": "system", "content": system_msg}] + list(messages)
+
+    if repo_level_query and workspace_root:
+        preflight_args = {"path": workspace_root, "max_depth": 2}
+        started_at = time.time()
+        summary = _tool_summary("inspect_repository", preflight_args)
+        yield _sse(
+            "tool_call",
+            {
+                "id": "preflight-inspect-repository",
+                "name": "inspect_repository",
+                "summary": summary,
+                "args": preflight_args,
+                "started_at": started_at,
+            },
+        )
+        preflight_result = await execute_tool(
+            "inspect_repository",
+            preflight_args,
+            cfg,
+            workspace_root=workspace_root,
+            project=project,
+        )
+        duration_ms = int((time.time() - started_at) * 1000)
+        yield _sse(
+            "tool_result",
+            {
+                "id": "preflight-inspect-repository",
+                "name": "inspect_repository",
+                "summary": summary,
+                "result": preflight_result[:1000],
+                "duration_ms": duration_ms,
+            },
+        )
+        working_messages.append({
+            "role": "system",
+            "content": (
+                "Verified repository inspection result:\n"
+                f"{preflight_result}\n\n"
+                "Use this as the source of truth for repository structure unless you run more tools to verify additional paths."
+            ),
+        })
 
     for iteration in range(MAX_ITERATIONS):
         payload = {
@@ -476,7 +647,13 @@ async def agent_stream(
                 },
             )
 
-            result = await execute_tool(tool_name, tool_args, cfg, workspace_root=workspace_root)
+            result = await execute_tool(
+                tool_name,
+                tool_args,
+                cfg,
+                workspace_root=workspace_root,
+                project=project,
+            )
             duration_ms = int((time.time() - started_at) * 1000)
 
             yield _sse(
@@ -506,6 +683,7 @@ async def plan_stream(
     model: str,
     cfg: NexusConfig,
     workspace_root: str = "",
+    project: str = "",
 ) -> AsyncIterator[str]:
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
@@ -563,7 +741,14 @@ async def plan_stream(
         step_messages = list(messages)
         step_result_parts: list[str] = []
 
-        async for event in agent_stream(step_messages, model, cfg, system_extra=system_extra, workspace_root=workspace_root):
+        async for event in agent_stream(
+            step_messages,
+            model,
+            cfg,
+            system_extra=system_extra,
+            workspace_root=workspace_root,
+            project=project,
+        ):
             # Re-emit all events with step index
             try:
                 evt = json.loads(event[len("data: "):].strip())

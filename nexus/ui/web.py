@@ -641,7 +641,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
       </div>
       <div class="field">
         <label class="lbl">项目（可选）</label>
-        <input type="text" id="mem-add-project" placeholder="default">
+        <input type="text" id="mem-add-project" placeholder="localrag">
       </div>
     </div>
     <div class="field" style="margin-bottom:8px">
@@ -661,7 +661,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     <div class="sec-desc">索引统计与服务健康检查。</div>
   </div>
   <div style="display:flex;gap:10px;align-items:center;margin-bottom:20px">
-    <input type="text" id="st-project" value="default" style="width:180px">
+    <input type="text" id="st-project" placeholder="项目名" style="width:180px">
     <button class="btn btn-secondary" onclick="loadStatus()"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg> 刷新</button>
   </div>
   <div class="stat-grid" id="stat-grid"></div>
@@ -936,7 +936,8 @@ async function runInit() {
 
 // ── Status ───────────────────────────────────────────────────────────────────
 async function loadStatus() {
-  const proj = document.getElementById('st-project').value || 'default'
+  const proj = document.getElementById('st-project').value.trim()
+  if (!proj) { toast('请输入项目名'); return }
   try {
     const d = await (await fetch('/ui/api/status?project='+encodeURIComponent(proj))).json()
     document.getElementById('stat-grid').innerHTML = [
@@ -1216,7 +1217,7 @@ async function loadProjects() {
   const rows = await Promise.all(d.projects.map(async p => {
     let stats = {vector_nodes:0, indexed_files:0}
     try { const s = await fetch(`/v1/status/${p}`); stats = await s.json() } catch {}
-    const canDelete = p !== 'default'
+    const canDelete = true
     return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--surface2);border-radius:6px;margin-bottom:6px">
       <div>
         <div style="font-size:13px;font-weight:500;color:var(--text)">${p}</div>
@@ -1246,10 +1247,11 @@ async function deleteProject(name) {
 }
 
 async function indexProject() {
-  const name = document.getElementById('proj-name').value.trim() || 'default'
   const root = document.getElementById('proj-root').value.trim()
+  const name = document.getElementById('proj-name').value.trim() || root.replace(/\\/g,'/').split('/').filter(Boolean).pop() || ''
   const rebuild = document.getElementById('proj-rebuild').checked
   if (!root) { toast('请输入代码根目录'); return }
+  if (!name) { toast('无法从目录推断项目名'); return }
   const log = document.getElementById('proj-log')
   log.style.display = 'block'; log.textContent = ''
   const url = `/ui/api/index/stream?root=${encodeURIComponent(root)}&project=${encodeURIComponent(name)}&rebuild=${rebuild?1:0}`
@@ -1572,11 +1574,13 @@ async function sendChat() {
 
   // Agent / Plan modes
   if (_chatMode === 'agent' || _chatMode === 'plan') {
+    const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+    const workspace_root = roots[project] || ''
     const endpoint = _chatMode === 'plan' ? '/v1/nexus/plan' : '/v1/nexus/agent'
     try {
       const resp = await fetch(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({messages: _chatHistory, model})
+        body: JSON.stringify({messages: _chatHistory, model, project, workspace_root})
       })
       if (!resp.ok) {
         els.content.innerHTML = '<span style="color:#f85149">请求失败 ' + resp.status + '</span>'
@@ -2064,9 +2068,11 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     # ── Index stream (SSE) ────────────────────────────────────────────────────
 
     @router.get("/api/index/stream")
-    async def index_stream(root: str, project: str = "default", rebuild: str = "0"):
+    async def index_stream(root: str, project: str = "", rebuild: str = "0"):
         async def generate():
-            args = [sys.executable, "-m", "nexus.cli", "index", root, "-p", project]
+            args = [sys.executable, "-m", "nexus.cli", "index", root]
+            if project:
+                args += ["-p", project]
             if rebuild == "1":
                 args.append("--rebuild")
             proc = subprocess.Popen(
@@ -2111,7 +2117,9 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     # ── Status ────────────────────────────────────────────────────────────────
 
     @router.get("/api/status")
-    async def get_status(project: str = "default"):
+    async def get_status(project: str = ""):
+        if not project:
+            return JSONResponse({"error": "project required"}, status_code=400)
         r = subprocess.run(
             [sys.executable, "-m", "nexus.cli", "status", "-p", project],
             capture_output=True, text=True, timeout=10,
@@ -2303,8 +2311,6 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     @router.delete("/api/projects/{name}")
     async def ui_delete_project(name: str):
         import shutil
-        if name == "default":
-            return JSONResponse({"error": "Cannot delete default project"}, status_code=400)
         path = cfg.storage_path(name)
         if not path.exists():
             return JSONResponse({"error": "not found"}, status_code=404)

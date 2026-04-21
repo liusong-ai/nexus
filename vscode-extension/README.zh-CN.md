@@ -14,6 +14,7 @@
 - 从 `/v1/models` 刷新模型列表
 - 通过 `/v1/index` 触发工作区索引
 - 流式响应来自 `/v1/nexus/chat`、`/v1/nexus/agent`、`/v1/nexus/plan`
+- `Agent` / `Plan` 请求会显式传递当前工作区的 `project` 与 `workspace_root`
 - 自动注入当前编辑器上下文
 - 选区感知提问
 - 当前文件 diagnostics 随请求一起发送
@@ -25,6 +26,14 @@
 - 每条回答附带耗时和工作区变更快照
 - 可点击的变更文件行，直接在编辑器中打开
 - 紧凑任务时间线，风格对齐 Nexus Web UI / Codex 流程
+
+## 工作区与项目路由
+
+- 扩展会将当前 VS Code 工作区目录名视为 Nexus 的主项目命名空间。
+- `Chat` 模式会用这个项目名做 RAG 和记忆检索。
+- `Agent` 与 `Plan` 会同时发送 `project` 和 `workspace_root`，确保索引搜索、文件工具、Git 工具都绑定到同一个仓库。
+- Agent 类请求不再静默回退到旧的 `default` 索引。
+- 如果索引请求传入了无效目录，后端会直接拒绝，而不是创建一个空的项目壳。
 
 ---
 

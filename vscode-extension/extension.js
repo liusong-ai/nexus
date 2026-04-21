@@ -29,6 +29,10 @@ function activate(context) {
   context.subscriptions.push(
     vscode.window.onDidChangeTextEditorSelection(() => provider.postEditorContext())
   );
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => provider.postState())
+  );
 }
 
 class NexusViewProvider {
@@ -38,6 +42,19 @@ class NexusViewProvider {
     this.context = context;
     this.view = undefined;
     this.currentAbort = null;
+  }
+
+  getCurrentWorkspace() {
+    const activeUri = vscode.window.activeTextEditor?.document?.uri;
+    const activeFolder = activeUri ? vscode.workspace.getWorkspaceFolder(activeUri) : null;
+    const fallbackFolder = vscode.workspace.workspaceFolders?.[0];
+    const folder = activeFolder || fallbackFolder || null;
+    return {
+      folder,
+      project: folder?.name || "",
+      workspacePath: folder?.uri?.fsPath || "",
+      source: activeFolder ? "active-editor" : fallbackFolder ? "first-workspace-folder" : "none",
+    };
   }
 
   resolveWebviewView(view) {
@@ -119,15 +136,14 @@ class NexusViewProvider {
   async postState() {
     if (!this.view) return;
     const config = vscode.workspace.getConfiguration("nexus");
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    const project = workspaceFolder ? workspaceFolder.name : "default";
-    const workspacePath = workspaceFolder ? workspaceFolder.uri.fsPath : "";
+    const { project, workspacePath, source } = this.getCurrentWorkspace();
     this.postMessage({
       type: "state",
       baseUrl: config.get("apiBaseUrl", "http://127.0.0.1:8000"),
       mode: config.get("defaultMode", "agent"),
       project,
       workspacePath,
+      workspaceSource: source,
     });
     this.postMessage({ type: "sessions", sessions: this._loadSessions(workspacePath) });
     await this.postEditorContext();
@@ -319,12 +335,12 @@ class NexusViewProvider {
   }
 
   async handleIndexWorkspace(message) {
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    const root = message.workspacePath || workspaceFolder?.uri.fsPath;
+    const { project: currentProject, workspacePath: currentWorkspacePath } = this.getCurrentWorkspace();
+    const root = currentWorkspacePath || message.workspacePath;
     if (!root) {
       throw new Error("No workspace folder is open.");
     }
-    const project = message.project || workspaceFolder?.name || "default";
+    const project = currentProject || message.project || require("path").basename(root);
     this.postMessage({ type: "indexing", project, root });
     const response = await fetch(`${stripTrailingSlash(message.baseUrl)}/v1/index`, {
       method: "POST",
@@ -407,6 +423,10 @@ class NexusViewProvider {
   async handleSend(message) {
     const baseUrl = stripTrailingSlash(message.baseUrl);
     const mode = message.mode || "chat";
+    const { project: currentProject, workspacePath: currentWorkspacePath } = this.getCurrentWorkspace();
+    const workspacePath = currentWorkspacePath || message.workspacePath || "";
+    const project = currentProject || message.project || "";
+    const workspaceSnapshot = await this.getWorkspaceSnapshot();
     const endpoint =
       mode === "plan"
         ? `${baseUrl}/v1/nexus/plan`
@@ -418,8 +438,11 @@ class NexusViewProvider {
       includeEditorContext: message.includeEditorContext !== false,
       includeDiagnostics: message.includeDiagnostics !== false,
       includeSelection: message.includeSelection !== false,
-      includeFileSnippet: message.includeFileSnippet !== false,
-      workspacePath: message.workspacePath || "",
+      includeFileSnippet: message.includeFileSnippet !== false && mode === "chat",
+      workspacePath,
+      project,
+      workspaceSnapshot,
+      mode,
     });
 
     const modePreset = message.modePreset || "default";
@@ -442,7 +465,7 @@ class NexusViewProvider {
         ? {
             messages,
             model: message.model || undefined,
-            project: message.project || "default",
+            project,
             use_rag: message.useRag !== false,
             use_memory: message.useMemory !== false,
             stream: true,
@@ -452,7 +475,8 @@ class NexusViewProvider {
         : {
             messages,
             model: message.model || undefined,
-            workspace_root: message.workspacePath || undefined,
+            project: project || undefined,
+            workspace_root: workspacePath || undefined,
             ...presetOverrides,
             ...permOverrides,
           };
@@ -598,7 +622,7 @@ class NexusViewProvider {
       throw new Error("Patch diff preview requires both patch content and target path.");
     }
 
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    const { folder: workspaceFolder } = this.getCurrentWorkspace();
     if (!workspaceFolder) {
       throw new Error("Open a workspace folder before previewing a patch diff.");
     }
@@ -641,7 +665,7 @@ class NexusViewProvider {
     if (!targetPath) {
       throw new Error("No file path provided.");
     }
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    const { folder: workspaceFolder } = this.getCurrentWorkspace();
     if (!workspaceFolder) {
       throw new Error("Open a workspace folder before opening files.");
     }
@@ -651,7 +675,7 @@ class NexusViewProvider {
   }
 
   async applyUnifiedDiff(patchText) {
-    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    const { folder: workspaceFolder } = this.getCurrentWorkspace();
     if (!workspaceFolder) {
       throw new Error("Open a workspace folder before applying a patch.");
     }
@@ -682,14 +706,52 @@ class NexusViewProvider {
     return changedFiles;
   }
 
+  async getWorkspaceSnapshot() {
+    const { folder, project, workspacePath } = this.getCurrentWorkspace();
+    if (!folder || !workspacePath) {
+      return { project, workspacePath, entries: [] };
+    }
+    try {
+      const entries = await vscode.workspace.fs.readDirectory(folder.uri);
+      const formatted = entries
+        .sort((a, b) => {
+          const aDir = a[1] === vscode.FileType.Directory ? 0 : 1;
+          const bDir = b[1] === vscode.FileType.Directory ? 0 : 1;
+          if (aDir !== bDir) return aDir - bDir;
+          return a[0].localeCompare(b[0]);
+        })
+        .slice(0, 24)
+        .map(([name, type]) => `${name}${type === vscode.FileType.Directory ? "/" : ""}`);
+      return { project, workspacePath, entries: formatted };
+    } catch {
+      return { project, workspacePath, entries: [] };
+    }
+  }
+
   buildMessagesWithContext(messages, editorContext, options) {
     const workspacePath = options.workspacePath || "";
+    const project = options.project || "";
+    const workspaceSnapshot = options.workspaceSnapshot || {};
+    const mode = options.mode || "chat";
     const contextParts = [];
 
     if (workspacePath) {
       contextParts.push(`## Workspace`);
+      contextParts.push(`Project: ${project}`);
       contextParts.push(`Root: ${workspacePath}`);
+      contextParts.push(`The assistant UI is named Nexus, but the current project name is ${project}. Do not rename the project unless the files clearly indicate otherwise.`);
       contextParts.push(`When using file tools, use paths relative to this root or absolute paths under this root.`);
+      if (mode === "agent" || mode === "plan") {
+        contextParts.push(
+          "For repository-level questions (project structure, architecture, recent updates, file layout, changelog, current project), do not rely on the open editor alone. Inspect the workspace root and relevant files before answering."
+        );
+      }
+      if (workspaceSnapshot.entries?.length) {
+        contextParts.push("Top-level entries:");
+        for (const entry of workspaceSnapshot.entries) {
+          contextParts.push(`- ${entry}`);
+        }
+      }
     }
 
     if (options.includeEditorContext && editorContext?.hasEditor) {
@@ -698,9 +760,10 @@ class NexusViewProvider {
       const fileInWorkspace = !workspacePath || filePath.startsWith(workspacePath);
 
       if (fileInWorkspace) {
-        contextParts.push(`\n## Active editor`);
+        contextParts.push(`\n## Active editor hint`);
         contextParts.push(`File: ${editorContext.relativePath || filePath}`);
         contextParts.push(`Language: ${editorContext.languageId || "unknown"}`);
+        contextParts.push("This open file is only a local hint. It may not represent the whole repository.");
 
         if (options.includeSelection && editorContext.selectionText) {
           contextParts.push(`Selection: ${editorContext.selectionRange || "selected text"}`);
@@ -851,6 +914,10 @@ class NexusViewProvider {
           </svg>
         </button>
         </div>
+      </div>
+      <div class="topbar-debug">
+        <div id="workspaceRoot" class="topbar-root">No workspace root</div>
+        <div id="workspaceSource" class="topbar-root-source">source: none</div>
       </div>
     </div>
 

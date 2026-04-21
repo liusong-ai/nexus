@@ -23,6 +23,8 @@ const els = {
   baseUrl: document.getElementById("baseUrl"),
   workspaceName: document.getElementById("workspaceName"),
   workspaceInfo: document.getElementById("workspaceInfo"),
+  workspaceRoot: document.getElementById("workspaceRoot"),
+  workspaceSource: document.getElementById("workspaceSource"),
   model: document.getElementById("model"),
   contextMeter: document.getElementById("contextMeter"),
   contextMeterInner: document.getElementById("contextMeterInner"),
@@ -880,7 +882,7 @@ function sendPrompt() {
     requestId,
     type: "send",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.workspaceName.textContent.trim(),
+    project: els.workspaceName.dataset.project || "",
     model: els.model.value,
     mode: state.mode,
     modePreset: state.modePreset,
@@ -914,8 +916,22 @@ window.addEventListener("message", (event) => {
         updateSendButton();
       }
       els.baseUrl.value = message.baseUrl || "";
-      els.workspaceName.textContent = message.project || "default";
-      if (els.workspaceInfo) els.workspaceInfo.textContent = message.project || "default";
+      els.workspaceName.dataset.project = message.project || "";
+      els.workspaceName.textContent = message.project || "No workspace";
+      if (els.workspaceInfo) els.workspaceInfo.textContent = message.project || "No workspace";
+      if (els.workspaceRoot) {
+        els.workspaceRoot.textContent = message.workspacePath || "No workspace root";
+        els.workspaceRoot.title = message.workspacePath || "";
+      }
+      if (els.workspaceSource) {
+        const sourceLabel =
+          message.workspaceSource === "active-editor"
+            ? "source: active editor"
+            : message.workspaceSource === "first-workspace-folder"
+              ? "source: first workspace folder"
+              : "source: none";
+        els.workspaceSource.textContent = sourceLabel;
+      }
       setMode(message.mode || "chat");
       if (message.workspacePath) {
         els.indexWorkspace.dataset.workspacePath = message.workspacePath;
@@ -1147,7 +1163,7 @@ els.indexWorkspace.addEventListener("click", () => {
   vscode.postMessage({
     type: "indexWorkspace",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.workspaceName.textContent.trim(),
+    project: els.workspaceName.dataset.project || "",
     workspacePath: els.indexWorkspace.dataset.workspacePath || "",
   });
 });

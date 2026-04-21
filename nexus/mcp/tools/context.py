@@ -22,12 +22,19 @@ _RESULT_TEMPLATE = """\
 """
 
 
+def _require_project(project: str | None) -> str:
+    name = (project or "").strip()
+    if not name:
+        raise ValueError("project is required; bind the current workspace project explicitly")
+    return name
+
+
 def register(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def get_context(
         query: Annotated[str, "What the agent needs context for"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
         top_k: Annotated[int, "Number of context chunks"] = 5,
         format: Annotated[str, "Output format: 'markdown' or 'raw'"] = "markdown",
     ) -> str:
@@ -37,7 +44,7 @@ def register(mcp: FastMCP) -> None:
         ready to be inserted into an agent's system or user prompt.
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         results = await ctx.search(query, top_k=top_k)
 
         if format == "raw":
@@ -59,7 +66,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def get_related_context(
         file_path: Annotated[str, "File path to find related code for"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
         top_k: Annotated[int, "Number of related chunks"] = 5,
     ) -> list[dict]:
         """Return code and docs related to a given file.
@@ -68,7 +75,7 @@ def register(mcp: FastMCP) -> None:
         specified file, useful for understanding dependencies and callers.
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         import os
         filename = os.path.basename(file_path)
         stem = os.path.splitext(filename)[0]

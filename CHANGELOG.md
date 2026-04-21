@@ -55,6 +55,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 #### VS Code Extension
 - **Workspace routing**: `workspace_root` (the VS Code workspace folder path) is now passed in every agent/plan API request; all file reads, directory listings, and git commands default to this path as `cwd`, so agents operate on the correct project
 - **Editor context filter**: `buildMessagesWithContext` now injects `## Workspace\nRoot: <path>` as the first system context block; active-editor file/snippet/diagnostics are only injected when the file belongs to the current workspace — files from other projects are silently skipped
+- **Project binding**: agent / plan requests now send both `project` and `workspace_root`, and the extension shows the resolved workspace root/source in the header for easier debugging
 - Default mode changed from `chat` to `agent` (fixed in both `extension.js` fallback and `package.json` schema default)
 - Context meter (token usage ring) moved to front of the right toolbar; hover tooltip now binds to the outer wrapper div to avoid flickering
 - Composer outer padding reduced for a more compact layout
@@ -65,15 +66,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Agent system prompt includes the workspace root when provided
 - `plan_stream` accepts and threads `workspace_root` through to each step's `agent_stream` call
 - `/v1/nexus/agent` and `/v1/nexus/plan` endpoints extract `workspace_root` from the request body
+- Repository-level questions now run a verified `inspect_repository` preflight before summarising structure
+- Indexed code search no longer silently falls back to the `default` namespace; agent / plan tool calls now bind to the active project
 
 ### Fixed
 
 #### Agent Backend
 - Fixed bad import: `list_directory` tool was incorrectly importing `_get_sqlite` from `nexus.mcp.tools.terminal`; the function lives in `nexus.mcp.tools.sql` and `list_directory` does not need it — import removed
+- Fixed mixed-project answers caused by using the current workspace filesystem together with the old `default` semantic index
+- `/v1/index` now validates the requested root directory before building an index, preventing empty `0 files / 0 nodes` project shells from being created accidentally
 
 #### VS Code Extension
 - Stale "Working for Ns" loop: when the extension reconnects (sends `state` message), any assistant message with `startedAt` but no `finishedAt` is now marked finished with `canRetry = true`, clearing the stuck interval
 - Context chip click no longer accidentally dismisses the chip — the dismiss check now targets only `[data-del]` buttons
+
+#### Project / Index Management
+- Project listings no longer inject a permanent `default` namespace into the UI/API
+- Status and project management endpoints no longer materialise empty project contexts just by being viewed
+- CLI / Web UI indexing now derive the project name from the workspace root when one is not explicitly provided
 
 ---
 

@@ -9,12 +9,19 @@ from mcp.server.fastmcp import FastMCP
 from nexus.runtime import get_runtime
 
 
+def _require_project(project: str | None) -> str:
+    name = (project or "").strip()
+    if not name:
+        raise ValueError("project is required; bind the current workspace project explicitly")
+    return name
+
+
 def register(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def lookup_symbol(
         name: Annotated[str, "Exact or partial symbol name to look up"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
         top_k: Annotated[int, "Maximum results"] = 5,
     ) -> list[dict]:
         """Look up a code symbol by name.
@@ -24,7 +31,7 @@ def register(mcp: FastMCP) -> None:
         matches 'parse_config', 'parse_yaml', etc.).
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         # BM25 query biased toward exact name matches
         results = await ctx.search(f"symbol name {name} function class method", top_k=top_k * 2)
         # Prioritise exact name matches in metadata
@@ -35,7 +42,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def get_file_outline(
         file_path: Annotated[str, "Relative or absolute path of the file"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
     ) -> list[dict]:
         """Return a structured outline of all symbols in a file.
 
@@ -43,7 +50,7 @@ def register(mcp: FastMCP) -> None:
         in the specified file.  Useful for getting a bird's-eye view of a module.
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         # Query file summary node first, then individual symbol nodes
         results = await ctx.search(f"file summary {file_path}", top_k=30)
         file_results = [
@@ -67,7 +74,7 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def find_references(
         symbol_name: Annotated[str, "Symbol name to find usages of"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
         top_k: Annotated[int, "Maximum results"] = 10,
     ) -> list[dict]:
         """Find code that references or uses a given symbol.
@@ -76,7 +83,7 @@ def register(mcp: FastMCP) -> None:
         the entire indexed codebase.
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         results = await ctx.search(
             f"usage reference call import {symbol_name}", top_k=top_k
         )

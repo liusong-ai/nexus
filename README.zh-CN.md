@@ -275,6 +275,7 @@ nexus skills sync <root>        # 导出 skills 为 Claude slash commands
 - 流式任务时间线，风格对齐 Nexus Web UI 的 Agent / Plan 任务流
 - 支持 patch 预览、侧边 diff、以及回写编辑器
 - 每条回答可附带工作区改动文件快照
+- Agent / Plan 显式绑定当前工作区项目，避免误用旧的 `default` 索引
 
 开发调试：
 
@@ -286,6 +287,12 @@ npm install
 然后在 VS Code 中打开 `vscode-extension/`，运行 `Run Nexus Extension` 调试配置即可。
 
 安装与打包说明见 [vscode-extension/README.md](</Users/aistation/AI/workspace/nexus/vscode-extension/README.md>)。
+
+索引与项目路由说明：
+
+- 如果未手动指定项目名，Nexus 现在会默认使用当前工作区目录名作为项目命名空间。
+- `Agent` / `Plan` 请求会同时传递当前 `project` 和 `workspace_root`，确保文件工具与语义检索始终绑定到同一个项目。
+- 项目列表不再默认注入空的 `default` 命名空间；无效索引目录会直接报错，而不是生成 `0 文件 / 0 向量节点` 的空壳项目。
 
 ---
 
@@ -450,7 +457,7 @@ ruff check nexus/ tests/
 
 ## 版本
 
-**v0.4.0** — 默认 `nexus` 对话入口 · 自动拉起 REST/MCP 伴随服务 · 更丰富的 Agent/Plan 时间线 UI
+**v0.5.0** — VS Code 扩展会话历史 · 工作区感知项目绑定 · 更安全的索引/项目路由
 
 详见 [CHANGELOG](CHANGELOG.md)。
 

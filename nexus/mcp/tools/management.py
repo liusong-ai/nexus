@@ -9,11 +9,21 @@ from mcp.server.fastmcp import FastMCP
 from nexus.runtime import get_runtime
 
 
+def _require_project(project: str | None, root: str | None = None) -> str:
+    name = (project or "").strip()
+    if name:
+        return name
+    if root:
+        from pathlib import Path
+        return Path(root).expanduser().resolve().name
+    raise ValueError("project is required; bind the current workspace project explicitly")
+
+
 def register(mcp: FastMCP) -> None:
 
     @mcp.tool()
     async def index_status(
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"],
     ) -> dict:
         """Return statistics about the current index.
 
@@ -21,7 +31,7 @@ def register(mcp: FastMCP) -> None:
         and storage backend in use.
         """
         rt = get_runtime()
-        ctx = rt.project(project)
+        ctx = rt.project(_require_project(project))
         node_count = ctx.store.count()
         bm25_count = len(ctx.bm25)
         manifest = ctx.indexer._manifest
@@ -39,18 +49,28 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def list_projects() -> list[str]:
         """List all available project namespaces."""
+        from nexus.core.storage.factory import create_store
         rt = get_runtime()
-        base = rt.config.storage_path("default").parent
-        projects = ["default"]
-        projects_dir = base / "projects"
+        projects_dir = rt.config.storage_path("placeholder").parent
+        projects = []
         if projects_dir.exists():
-            projects += [d.name for d in projects_dir.iterdir() if d.is_dir()]
+            for d in projects_dir.iterdir():
+                if not d.is_dir():
+                    continue
+                if (d / "manifest.json").exists():
+                    projects.append(d.name)
+                    continue
+                try:
+                    if create_store(rt.config, d.name).count() > 0:
+                        projects.append(d.name)
+                except Exception:
+                    continue
         return sorted(projects)
 
     @mcp.tool()
     async def trigger_reindex(
         root: Annotated[str, "Directory path to reindex"],
-        project: Annotated[str, "Project namespace"] = "default",
+        project: Annotated[str, "Project namespace"] = "",
         rebuild: Annotated[bool, "Force full rebuild (ignore manifest)"] = False,
     ) -> dict:
         """Trigger an index build for a directory.
@@ -61,11 +81,15 @@ def register(mcp: FastMCP) -> None:
         """
         from pathlib import Path
         rt = get_runtime()
-        ctx = rt.project(project)
-        stats = await ctx.indexer.build(Path(root), rebuild=rebuild)
+        root_path = Path(root).expanduser().resolve()
+        if not root_path.exists() or not root_path.is_dir():
+            raise ValueError(f"Index root does not exist or is not a directory: {root}")
+        project_name = _require_project(project, root)
+        ctx = rt.project(project_name)
+        stats = await ctx.indexer.build(root_path, rebuild=rebuild)
         return {
-            "project": project,
-            "root": root,
+            "project": project_name,
+            "root": str(root_path),
             "files_scanned": stats.files_scanned,
             "files_indexed": stats.files_indexed,
             "files_skipped": stats.files_skipped,

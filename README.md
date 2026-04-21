@@ -276,6 +276,7 @@ Nexus now includes a local VS Code extension scaffold in [vscode-extension](</Us
 - Streaming task timeline aligned with Nexus Web UI plan / agent flows
 - Patch preview, side-by-side diff opening, and apply-back actions
 - Per-answer worktree snapshot card for changed files
+- Explicit workspace project binding for Agent / Plan, avoiding accidental fallback into a stale `default` index
 
 Development run:
 
@@ -287,6 +288,12 @@ npm install
 Then open `vscode-extension/` in VS Code and start the `Run Nexus Extension` launch configuration.
 
 See [vscode-extension/README.md](</Users/aistation/AI/workspace/nexus/vscode-extension/README.md>) for installation and packaging details.
+
+Indexing and project-routing notes:
+
+- Nexus now treats the active workspace folder name as the canonical project namespace unless you explicitly override it.
+- `Agent` and `Plan` requests send both the current `project` and `workspace_root`, so repository tools and semantic search stay bound to the same workspace.
+- Empty fallback namespaces are no longer injected into project lists, and invalid index roots are rejected instead of creating empty `0 files / 0 nodes` shells.
 
 ---
 
@@ -451,7 +458,7 @@ ruff check nexus/ tests/
 
 ## Version
 
-**v0.4.0** — Default `nexus` chat entry · Auto-start REST/MCP companion services · Richer Agent/Plan timeline UI
+**v0.5.0** — VS Code extension sessions · Workspace-aware project binding · Safer index / project routing
 
 See [CHANGELOG](CHANGELOG.md) for history.
 

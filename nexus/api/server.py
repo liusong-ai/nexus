@@ -27,6 +27,7 @@ Run:
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -43,7 +44,7 @@ log = logging.getLogger(__name__)
 
 class SearchRequest(BaseModel):
     query: str
-    project: str = "default"
+    project: str | None = None
     top_k: int = Field(default=5, ge=1, le=50)
     language: str | None = None
     kind: str | None = None
@@ -51,14 +52,14 @@ class SearchRequest(BaseModel):
 
 class ContextRequest(BaseModel):
     query: str
-    project: str = "default"
+    project: str | None = None
     top_k: int = Field(default=5, ge=1, le=20)
     format: str = "markdown"
 
 
 class IndexRequest(BaseModel):
     root: str
-    project: str = "default"
+    project: str | None = None
     rebuild: bool = False
 
 
@@ -70,7 +71,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Nexus API",
-        version="0.4.0",
+        version="0.5.0",
         description="Local AI infrastructure — RAG, search, and context for agents",
     )
 
@@ -106,6 +107,56 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     # ── Routes ────────────────────────────────────────────────────────────────
 
+    def _resolve_project(project: str | None = None, root: str | None = None) -> str:
+        candidate = (project or "").strip()
+        if candidate:
+            return candidate
+        root_candidate = (root or "").strip()
+        if root_candidate:
+            return Path(root_candidate).expanduser().resolve().name
+        return ""
+
+    def _project_dir(project: str) -> Path:
+        return cfg.storage_path(project)
+
+    def _project_stats(project: str) -> dict:
+        from nexus.core.storage.factory import create_store
+        from nexus.rag.bm25 import BM25Index
+        path = _project_dir(project)
+        if not path.exists():
+            return {
+                "project": project,
+                "vector_nodes": 0,
+                "bm25_nodes": 0,
+                "indexed_files": 0,
+                "last_updated": None,
+                "backend": cfg.backend.type,
+                "storage": cfg.storage.type,
+            }
+        import datetime
+        manifest_path = path / "manifest.json"
+        indexed_files = 0
+        last_updated = None
+        if manifest_path.exists():
+            try:
+                import json as _json
+                indexed_files = len(_json.loads(manifest_path.read_text(encoding="utf-8")))
+            except Exception:
+                indexed_files = 0
+            ts = manifest_path.stat().st_mtime
+            last_updated = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+        store = create_store(cfg, project)
+        bm25 = BM25Index(path)
+        return {
+            "project": project,
+            "vector_nodes": store.count(),
+            "bm25_nodes": len(bm25),
+            "indexed_files": indexed_files,
+            "last_updated": last_updated,
+            "backend": cfg.backend.type,
+            "storage": cfg.storage.type,
+        }
+
     @app.get("/v1/health")
     async def health():
         ok = await rt.backend.health_check()
@@ -113,18 +164,27 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     @app.get("/v1/projects", dependencies=[auth])
     async def list_projects():
-        base = cfg.storage_path("default").parent
-        projects = ["default"]
-        projects_dir = base / "projects"
+        from nexus.core.storage.factory import create_store
+        projects_dir = Path(cfg.storage.path).expanduser() / "projects"
+        projects = []
         if projects_dir.exists():
-            projects += [d.name for d in projects_dir.iterdir() if d.is_dir()]
+            for d in projects_dir.iterdir():
+                if not d.is_dir():
+                    continue
+                manifest_path = d / "manifest.json"
+                if manifest_path.exists():
+                    projects.append(d.name)
+                    continue
+                try:
+                    if create_store(cfg, d.name).count() > 0:
+                        projects.append(d.name)
+                except Exception:
+                    continue
         return {"projects": sorted(projects)}
 
     @app.delete("/v1/projects/{name}", dependencies=[auth])
     async def delete_project(name: str):
         import shutil
-        if name == "default":
-            raise HTTPException(status_code=400, detail="Cannot delete default project")
         path = cfg.storage_path(name)
         if not path.exists():
             raise HTTPException(status_code=404, detail=f"Project not found: {name}")
@@ -134,27 +194,18 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         return {"deleted": name}
 
     @app.get("/v1/status/{project}", dependencies=[auth])
-    async def index_status(project: str = "default"):
-        import datetime
-        ctx = rt.project(project)
-        manifest_path = ctx.indexer._manifest_path
-        last_updated = None
-        if manifest_path.exists():
-            ts = manifest_path.stat().st_mtime
-            last_updated = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
-        return {
-            "project": project,
-            "vector_nodes": ctx.store.count(),
-            "bm25_nodes": len(ctx.bm25),
-            "indexed_files": len(ctx.indexer._manifest),
-            "last_updated": last_updated,
-            "backend": cfg.backend.type,
-            "storage": cfg.storage.type,
-        }
+    async def index_status(project: str):
+        project_name = _resolve_project(project)
+        if not project_name:
+            raise HTTPException(status_code=400, detail="project is required")
+        return _project_stats(project_name)
 
     @app.post("/v1/search", dependencies=[auth])
     async def search(req: SearchRequest):
-        ctx = rt.project(req.project)
+        project = _resolve_project(req.project)
+        if not project:
+            raise HTTPException(status_code=400, detail="project is required")
+        ctx = rt.project(project)
         results = await ctx.search(req.query, top_k=req.top_k)
         if req.language:
             results = [r for r in results if r.get("language", "").lower() == req.language.lower()]
@@ -164,7 +215,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     @app.post("/v1/context", dependencies=[auth])
     async def get_context(req: ContextRequest):
-        ctx = rt.project(req.project)
+        project = _resolve_project(req.project)
+        if not project:
+            raise HTTPException(status_code=400, detail="project is required")
+        ctx = rt.project(project)
         results = await ctx.search(req.query, top_k=req.top_k)
         if req.format == "raw":
             text = "\n\n---\n\n".join(r["text"] for r in results)
@@ -182,12 +236,17 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     @app.post("/v1/index", dependencies=[auth])
     async def trigger_index(req: IndexRequest):
-        from pathlib import Path
-        ctx = rt.project(req.project)
-        stats = await ctx.indexer.build(Path(req.root), rebuild=req.rebuild)
+        root_path = Path(req.root).expanduser().resolve()
+        if not root_path.exists() or not root_path.is_dir():
+            raise HTTPException(status_code=400, detail=f"Index root does not exist or is not a directory: {req.root}")
+        project = _resolve_project(req.project, req.root)
+        if not project:
+            raise HTTPException(status_code=400, detail="project is required")
+        ctx = rt.project(project)
+        stats = await ctx.indexer.build(root_path, rebuild=req.rebuild)
         return {
-            "project": req.project,
-            "root": req.root,
+            "project": project,
+            "root": str(root_path),
             "files_scanned": stats.files_scanned,
             "files_indexed": stats.files_indexed,
             "nodes_added": stats.nodes_added,
@@ -292,7 +351,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         body = await request.json()
         messages: list[dict] = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
-        project = body.get("project", "default")
+        project = _resolve_project(body.get("project"))
         use_rag = body.get("use_rag", True)
         use_memory = body.get("use_memory", True)
         stream = body.get("stream", True)
@@ -305,7 +364,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         # Build system prompt with injected context
         system_parts: list[str] = []
 
-        if use_memory and user_query:
+        if use_memory and user_query and project:
             from nexus.memory.manager import get_memory_manager
             mgr = get_memory_manager(cfg)
             memories = await mgr.recall(user_query, project=project, limit=5)
@@ -315,7 +374,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
                 )
                 system_parts.append(f"## Relevant memories\n{mem_text}")
 
-        if use_rag and user_query:
+        if use_rag and user_query and project:
             try:
                 ctx = rt.project(project)
                 results = await ctx.search(user_query, top_k=4)
@@ -367,9 +426,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
         workspace_root = body.get("workspace_root", "")
+        project = _resolve_project(body.get("project"), workspace_root)
 
         async def _gen():
-            async for chunk in agent_stream(messages, model, cfg, workspace_root=workspace_root):
+            async for chunk in agent_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")
@@ -382,9 +442,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
         workspace_root = body.get("workspace_root", "")
+        project = _resolve_project(body.get("project"), workspace_root)
 
         async def _gen():
-            async for chunk in plan_stream(messages, model, cfg, workspace_root=workspace_root):
+            async for chunk in plan_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")

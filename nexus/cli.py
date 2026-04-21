@@ -33,6 +33,17 @@ def _load_config(config_path: str | None) -> "NexusConfig":
     return NexusConfig.default()
 
 
+def _resolve_project_name(project: str | None, root: str | Path | None = None) -> str:
+    candidate = (project or "").strip()
+    if candidate:
+        return candidate
+    if root:
+        root_name = Path(root).expanduser().resolve().name.strip()
+        if root_name:
+            return root_name
+    return Path.cwd().resolve().name
+
+
 def _find_available_port(host: str, preferred: int, attempts: int = 20) -> int:
     for port in range(preferred, preferred + attempts):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -137,8 +148,8 @@ def _run_terminal_chat(project: str, model: str | None, mode: str, config: str |
 
 
 @click.group(invoke_without_command=True)
-@click.version_option("0.4.0", prog_name="nexus")
-@click.option("--project", "-p", default="default", help="Project namespace for the default chat session")
+@click.version_option("0.5.0", prog_name="nexus")
+@click.option("--project", "-p", default=None, help="Project namespace for the default chat session")
 @click.option("--model", "-m", default=None, help="LLM model override for the default chat session")
 @click.option("--mode", type=click.Choice(["chat", "agent", "plan"]), default="chat", help="Default interaction mode")
 @click.option("--config", "-c", default=None, help="Path to nexus.yaml")
@@ -152,29 +163,30 @@ def main(
 ) -> None:
     """Nexus — local AI infrastructure for RAG, MCP, and agent integration."""
     if ctx.invoked_subcommand is None:
-        _run_terminal_chat(project, model, mode, config)
+        _run_terminal_chat(_resolve_project_name(project), model, mode, config)
 
 
 # ── nexus index ───────────────────────────────────────────────────────────────
 
 @main.command()
 @click.argument("root", default=".", type=click.Path(exists=True))
-@click.option("--project", "-p", default="default", help="Project namespace")
+@click.option("--project", "-p", default=None, help="Project namespace")
 @click.option("--rebuild", is_flag=True, help="Force full rebuild")
 @click.option("--config", "-c", default=None, help="Path to nexus.yaml")
 def index(root: str, project: str, rebuild: bool, config: str | None) -> None:
     """Build or update the index for a directory."""
     cfg = _load_config(config)
     root_path = Path(root).resolve()
+    project_name = _resolve_project_name(project, root_path)
 
-    console.print(f"[bold]Indexing[/bold] {root_path}  (project: [cyan]{project}[/cyan])")
+    console.print(f"[bold]Indexing[/bold] {root_path}  (project: [cyan]{project_name}[/cyan])")
     if rebuild:
         console.print("[yellow]Rebuild mode — clearing manifest[/yellow]")
 
     async def _run() -> None:
         from nexus.runtime import get_runtime
         rt = get_runtime(cfg)
-        ctx = rt.project(project)
+        ctx = rt.project(project_name)
 
         with console.status("Indexing…"):
             stats = await ctx.indexer.build(root_path, rebuild=rebuild)
@@ -198,18 +210,19 @@ def index(root: str, project: str, rebuild: bool, config: str | None) -> None:
 # ── nexus query ───────────────────────────────────────────────────────────────
 
 @main.command()
-@click.option("--project", "-p", default="default")
+@click.option("--project", "-p", default=None)
 @click.option("--top-k", "-k", default=5, type=int)
 @click.option("--config", "-c", default=None)
 @click.argument("query_text", nargs=-1)
 def query(project: str, top_k: int, config: str | None, query_text: tuple) -> None:
     """Search the index.  Runs interactively if no query is given."""
     cfg = _load_config(config)
+    project_name = _resolve_project_name(project)
 
     async def _search(q: str) -> None:
         from nexus.runtime import get_runtime
         rt = get_runtime(cfg)
-        ctx = rt.project(project)
+        ctx = rt.project(project_name)
         results = await ctx.search(q, top_k=top_k)
         _print_results(q, results)
 
@@ -219,7 +232,7 @@ def query(project: str, top_k: int, config: str | None, query_text: tuple) -> No
 
     # Interactive REPL
     console.print("[bold]Nexus Query REPL[/bold]  (Ctrl-C to exit)")
-    console.print(f"Project: [cyan]{project}[/cyan]  top_k={top_k}\n")
+    console.print(f"Project: [cyan]{project_name}[/cyan]  top_k={top_k}\n")
     while True:
         try:
             q = console.input("[bold green]>[/bold green] ").strip()
@@ -250,23 +263,38 @@ def _print_results(query: str, results: list[dict]) -> None:
 # ── nexus status ──────────────────────────────────────────────────────────────
 
 @main.command()
-@click.option("--project", "-p", default="default")
+@click.option("--project", "-p", default=None)
 @click.option("--config", "-c", default=None)
 def status(project: str, config: str | None) -> None:
     """Show index statistics."""
-    cfg = _load_config(config)
+    import json
 
-    from nexus.runtime import get_runtime
-    rt = get_runtime(cfg)
-    ctx = rt.project(project)
+    cfg = _load_config(config)
+    project_name = _resolve_project_name(project)
+    project_path = cfg.storage_path(project_name)
+    manifest_path = project_path / "manifest.json"
+    indexed_files = 0
+    if manifest_path.exists():
+        try:
+            indexed_files = len(json.loads(manifest_path.read_text(encoding="utf-8")))
+        except Exception:
+            indexed_files = 0
+
+    vector_nodes = 0
+    bm25_nodes = 0
+    if project_path.exists():
+        from nexus.core.storage.factory import create_store
+        from nexus.rag.bm25 import BM25Index
+        vector_nodes = create_store(cfg, project_name).count()
+        bm25_nodes = len(BM25Index(project_path))
 
     table = Table(show_header=False, box=None, padding=(0, 2))
-    table.add_row("Project",       f"[cyan]{project}[/cyan]")
+    table.add_row("Project",       f"[cyan]{project_name}[/cyan]")
     table.add_row("Backend",       cfg.backend.type)
     table.add_row("Storage",       cfg.storage.type)
-    table.add_row("Vector nodes",  str(ctx.store.count()))
-    table.add_row("BM25 nodes",    str(len(ctx.bm25)))
-    table.add_row("Indexed files", str(len(ctx.indexer._manifest)))
+    table.add_row("Vector nodes",  str(vector_nodes))
+    table.add_row("BM25 nodes",    str(bm25_nodes))
+    table.add_row("Indexed files", str(indexed_files))
     console.print(Panel(table, title="Nexus Status", border_style="blue"))
 
 
@@ -522,7 +550,7 @@ def launch(target: str, model: str | None, api_port: int | None, config: str | N
 # ── nexus chat ────────────────────────────────────────────────────────────────
 
 @main.command("chat")
-@click.option("--project", "-p", default="default", help="Project namespace for RAG")
+@click.option("--project", "-p", default=None, help="Project namespace for RAG")
 @click.option("--model", "-m", default=None, help="LLM model override")
 @click.option("--mode", type=click.Choice(["chat", "agent", "plan"]), default="chat", help="Interaction mode")
 @click.option("--config", "-c", default=None)
@@ -536,7 +564,7 @@ def chat(project: str, model: str | None, mode: str, config: str | None) -> None
       /tools                  — list available tools
       /exit or Ctrl-C/D       — quit
     """
-    _run_terminal_chat(project, model, mode, config)
+    _run_terminal_chat(_resolve_project_name(project), model, mode, config)
 
 
 # ── nexus ui ──────────────────────────────────────────────────────────────────
