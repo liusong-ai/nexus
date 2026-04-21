@@ -19,6 +19,9 @@ const state = {
   currentSessionId: null,
   projectHealth: null,
   sessionFileChanges: [], // task-level accumulated file changes across all turns
+  activeTaskId: null,    // AG-5: current server-side task_id for cancel
+  taskGitSha: null,      // ED-5: git HEAD at task start for rollback
+  pendingApproval: null, // SEC-5: {request_id, tool, summary, args}
 };
 
 const els = {
@@ -449,6 +452,34 @@ function renderAssistant(message, messageIndex) {
       ? `<div class="retry-row"><button class="inline-action retry-btn" data-action="retry">Retry</button></div>`
       : "";
   return `${meta}${timeline}${thinking}${answer}${fileChangesCard}${codeActions}${retryBtn}${worktreeCard}`;
+}
+
+function updateApprovalCard() {
+  if (!els.activityStrip) return;
+  const ap = state.pendingApproval;
+  if (!ap) {
+    // Clear any approval card from the strip (updateActivityStrip will redraw)
+    updateActivityStrip();
+    return;
+  }
+  // Show approval card in place of activity strip
+  els.activityStrip.classList.remove("hidden");
+  const argsText = Object.entries(ap.args || {})
+    .filter(([k]) => k !== "content") // skip file contents — too long
+    .map(([k, v]) => `${k}: ${String(v).slice(0, 80)}`)
+    .join("  ·  ");
+  els.activityStrip.innerHTML = `
+    <div class="approval-card">
+      <div class="approval-left">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" style="color:#d29922;flex-shrink:0"><path d="M8 1.5L1.5 13h13L8 1.5Z"/><path d="M8 6v4M8 11.5v.5"/></svg>
+        <span class="approval-tool">${escapeHtml(ap.tool)}</span>
+        <span class="approval-summary">${escapeHtml(ap.summary || argsText)}</span>
+      </div>
+      <div class="approval-actions">
+        <button class="approval-deny" data-req="${escapeHtml(ap.request_id)}">Deny</button>
+        <button class="approval-allow" data-req="${escapeHtml(ap.request_id)}">Allow</button>
+      </div>
+    </div>`;
 }
 
 function updateChangesetPanel() {
@@ -1056,9 +1087,13 @@ function createRequestId() {
 }
 
 function sendPrompt() {
-  // Stop button: if streaming, cancel the request
+  // Stop button: if streaming, cancel the server-side task
   if (state.streaming) {
-    vscode.postMessage({ type: "cancel" });
+    if (state.activeTaskId) {
+      vscode.postMessage({ type: "cancelTask", taskId: state.activeTaskId });
+    } else {
+      vscode.postMessage({ type: "cancel" });
+    }
     return;
   }
 
@@ -1066,7 +1101,9 @@ function sendPrompt() {
   if (!content) return;
 
   const requestId = createRequestId();
+  const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   state.activeRequestId = requestId;
+  state.activeTaskId = taskId;
   state.pendingWorktreeRequestId = requestId;
   state.streaming = true;
   appendUserMessage(content);
@@ -1121,6 +1158,7 @@ function sendPrompt() {
     includeDiagnostics: els.includeDiagnostics.checked,
     editorContext: state.editorContext,
     workspacePath: state.workspacePath || "",
+    taskId,
     messages,
   });
 }
@@ -1250,7 +1288,11 @@ window.addEventListener("message", (event) => {
       state.thinkingBuffer = "";
       const requestId = state.activeRequestId;
       state.activeRequestId = null;
+      state.activeTaskId = null;
       state.streaming = false;
+      state.pendingApproval = null;
+      if (message.git_sha) state.taskGitSha = message.git_sha;
+      updateApprovalCard();
       if (requestId) {
         const assistant = getAssistantByRequestId(requestId);
         if (assistant) assistant.finishedAt = Date.now();
@@ -1375,6 +1417,16 @@ function handleAgentEvent(event) {
       state.sessionFileChanges.push(event);
     }
     updateChangesetPanel();
+  } else if (event.type === "tool_approval_request") {
+    // SEC-5: pause and show approval card
+    state.pendingApproval = {
+      request_id: event.request_id,
+      tool: event.tool,
+      summary: event.summary,
+      args: event.args || {},
+    };
+    updateApprovalCard();
+    return; // don't re-render messages; approval card handles UI
   } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
     assistant.events.push(event);
   } else if (event.type === "error") {
@@ -1632,7 +1684,12 @@ els.changesetPanel?.addEventListener("click", (event) => {
   const rejectBtn = event.target.closest(".cs-reject-btn");
   if (rejectBtn) {
     const path = rejectBtn.dataset.rejectPath;
-    vscode.postMessage({ type: "revertFile", path });
+    const fc = state.sessionFileChanges.find((c) => c.path === path);
+    vscode.postMessage({
+      type: "revertFile",
+      path,
+      isNewFile: Boolean(fc?.is_new_file || fc?.isNewFile),
+    });
     state.sessionFileChanges = state.sessionFileChanges.filter((fc) => fc.path !== path);
     updateChangesetPanel();
     return;
@@ -1643,14 +1700,36 @@ els.changesetPanel?.addEventListener("click", (event) => {
     updateChangesetPanel();
     return;
   }
-  // Revert all
+  // Revert all — pass git snapshot SHA so extension can restore to task-start state
   if (event.target.closest(".cs-reject-all")) {
-    const paths = state.sessionFileChanges.map((fc) => fc.path);
-    vscode.postMessage({ type: "revertFiles", paths });
+    const files = state.sessionFileChanges.map((fc) => ({
+      path: fc.path,
+      isNewFile: Boolean(fc.is_new_file || fc.isNewFile),
+    }));
+    vscode.postMessage({ type: "revertFiles", files, gitSha: state.taskGitSha || null });
     state.sessionFileChanges = [];
+    state.taskGitSha = null;
     updateChangesetPanel();
     return;
   }
+});
+
+// Approval card click handling (Allow / Deny)
+els.activityStrip?.addEventListener("click", (event) => {
+  const allowBtn = event.target.closest(".approval-allow");
+  const denyBtn = event.target.closest(".approval-deny");
+  const btn = allowBtn || denyBtn;
+  if (!btn) return;
+  const requestId = btn.dataset.req;
+  const approved = Boolean(allowBtn);
+  state.pendingApproval = null;
+  vscode.postMessage({
+    type: "approveToolCall",
+    requestId,
+    approved,
+    baseUrl: els.baseUrl.value.trim(),
+  });
+  updateApprovalCard();
 });
 
 els.closePatchPreview.addEventListener("click", () => {

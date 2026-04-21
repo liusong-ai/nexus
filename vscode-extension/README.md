@@ -23,6 +23,9 @@ This extension lets you use Nexus directly inside VS Code with `Chat`, `Agent`, 
 - One-click code block application back into the active editor
 - Unified diff / patch application into workspace files
 - Patch preview modal before applying workspace diffs
+- Tool approval cards for sensitive actions such as `run_command` and file writes
+- Stop now sends a real task cancel signal to the backend for Agent / Plan runs
+- Changes review can roll files back to the task-start Git snapshot and remove task-created files
 - Per-answer timing and workspace change snapshots
 - Clickable changed-file rows that open files in the editor
 - Compact task timeline styled closer to the Nexus Web UI / Codex flow
@@ -164,6 +167,15 @@ If installed from VSIX:
 - `Preview Patch` opens a dry-run summary first so you can inspect which files and hunks will change.
 - In patch preview, `Open Diff` opens a side-by-side VS Code diff for that file before you apply it.
 - The preview modal now has direct `Apply Patch` and `Cancel` actions.
+
+## Approvals, cancel, and rollback
+
+- In `Agent` mode, sensitive tool calls such as `run_command`, `write_file`, and `str_replace` can trigger an inline approval card.
+- `Allow` resumes the task from the paused tool step; `Deny` rejects the tool call and ends that run safely.
+- `Stop` is task-aware for `Agent` / `Plan`: it now sends a backend cancel signal instead of only stopping the local stream.
+- `Review changes` keeps task-scoped file changes attached to the run.
+- `Reject` / `Reject all` restore files to the Git state captured at task start.
+- Files created during the task are removed on rollback instead of being restored from `HEAD`.
 
 ## UI notes
 

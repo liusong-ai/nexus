@@ -501,9 +501,15 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         project = _resolve_project(body.get("project"), workspace_root)
         if not workspace_root:
             workspace_root = _load_project_meta(project).get("root", "")
+        task_id = body.get("task_id", "")
+        require_approval = body.get("require_approval", False)
 
         async def _gen():
-            async for chunk in agent_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
+            async for chunk in agent_stream(
+                messages, model, cfg,
+                workspace_root=workspace_root, project=project,
+                task_id=task_id, require_approval=require_approval,
+            ):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")
@@ -519,12 +525,40 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         project = _resolve_project(body.get("project"), workspace_root)
         if not workspace_root:
             workspace_root = _load_project_meta(project).get("root", "")
+        task_id = body.get("task_id", "")
 
         async def _gen():
-            async for chunk in plan_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
+            async for chunk in plan_stream(
+                messages, model, cfg,
+                workspace_root=workspace_root, project=project,
+                task_id=task_id,
+            ):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")
+
+    @app.post("/v1/nexus/cancel", dependencies=[auth])
+    async def nexus_cancel(request: Request):
+        """Cancel a running agent/plan task by task_id."""
+        from nexus.api.agent import cancel_task
+        body = await request.json()
+        task_id = body.get("task_id", "")
+        if not task_id:
+            raise HTTPException(status_code=400, detail="task_id is required")
+        cancelled = cancel_task(task_id)
+        return {"cancelled": cancelled, "task_id": task_id}
+
+    @app.post("/v1/nexus/approve", dependencies=[auth])
+    async def nexus_approve(request: Request):
+        """Resolve a pending tool approval request."""
+        from nexus.api.agent import resolve_approval
+        body = await request.json()
+        request_id = body.get("request_id", "")
+        approved = bool(body.get("approved", False))
+        if not request_id:
+            raise HTTPException(status_code=400, detail="request_id is required")
+        resolved = resolve_approval(request_id, approved)
+        return {"resolved": resolved, "approved": approved}
 
     # ── OpenAI-compatible proxy endpoints ────────────────────────────────────
 

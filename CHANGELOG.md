@@ -9,6 +9,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+#### VS Code Extension — Tool Approval UI (SEC-5)
+- `Agent` mode can now pause on sensitive tool calls and surface an explicit **Allow / Deny** approval card for `run_command`, `write_file`, and `str_replace`
+- Approval decisions are sent to the backend through `/v1/nexus/approve`, so the running task can resume from the same tool step instead of forcing a full retry
+- Approval waits now honor task cancellation as well as timeout, preventing the UI from getting stuck in a pending state
+
+#### Agent Runtime — Task Cancellation Improvements (AG-5)
+- `/v1/nexus/cancel` now propagates into approval waits and tool execution rather than only stopping the client-side stream
+- `run_command` is now executed through an async subprocess path that can be terminated when a task is cancelled
+- Plan execution and agent loops now check cancellation more consistently before LLM calls, during approval gates, and before finishing summaries
+
+#### VS Code Extension — Task-Start Rollback Metadata (ED-5)
+- File change events now include `is_new_file` metadata so the extension can distinguish between restoring an existing file and removing a file created during the task
+- `Reject` / `Reject all` in the changes review flow now restore tracked files from the captured task-start Git SHA and delete newly created files instead of attempting a blind checkout
+
 ### Planned
 - Integration tests (requires running backend)
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation

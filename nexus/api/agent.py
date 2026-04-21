@@ -19,6 +19,7 @@ import logging
 import re
 import subprocess
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -32,6 +33,65 @@ log = logging.getLogger(__name__)
 MAX_ITERATIONS = 12       # max tool-call rounds per agent run
 MAX_TOOL_OUTPUT = 3000    # chars — truncate verbose tool output
 MAX_CONTEXT_CHARS = 80_000  # compact working_messages when accumulated content exceeds this
+
+# ── Task registry — cancel and approval coordination ─────────────────────────
+
+# task_id → asyncio.Event (set to cancel the task)
+_ACTIVE_TASKS: dict[str, asyncio.Event] = {}
+
+# request_id → (asyncio.Event, result_holder)  where result_holder = [bool]
+_PENDING_APPROVALS: dict[str, tuple[asyncio.Event, list]] = {}
+
+# Tools that require explicit user approval when require_approval=True
+_APPROVAL_REQUIRED_TOOLS = frozenset({"write_file", "str_replace", "run_command"})
+
+APPROVAL_TIMEOUT = 60  # seconds before auto-deny
+
+
+class TaskCancelledError(RuntimeError):
+    """Raised when a running task is cancelled by the user."""
+
+
+def register_task(task_id: str) -> asyncio.Event:
+    event = asyncio.Event()
+    _ACTIVE_TASKS[task_id] = event
+    return event
+
+
+def cancel_task(task_id: str) -> bool:
+    event = _ACTIVE_TASKS.get(task_id)
+    if event:
+        event.set()
+        return True
+    return False
+
+
+def resolve_approval(request_id: str, approved: bool) -> bool:
+    entry = _PENDING_APPROVALS.get(request_id)
+    if not entry:
+        return False
+    event, holder = entry
+    holder.append(approved)
+    event.set()
+    return True
+
+
+def _capture_git_sha(workspace_root: str) -> str | None:
+    """Return current git HEAD SHA for the workspace, or None if not a git repo."""
+    if not workspace_root:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=workspace_root,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        sha = result.stdout.strip()
+        return sha if sha else None
+    except Exception:
+        return None
 
 
 # ── Tool definitions (OpenAI function-calling format) ─────────────────────────
@@ -445,6 +505,7 @@ async def execute_tool(
     cfg: NexusConfig,
     workspace_root: str = "",
     project: str = "",
+    cancel_event: asyncio.Event | None = None,
 ) -> str:
     _sandbox = Path(workspace_root).resolve() if workspace_root else None
 
@@ -522,7 +583,6 @@ async def execute_tool(
 
         elif name == "run_command":
             from nexus.mcp.tools.terminal import _classify
-            import subprocess
             command = args["command"]
             tier = _classify(command)
             allow_all = getattr(cfg.tools, "terminal_allow_all", False)
@@ -537,13 +597,62 @@ async def execute_tool(
                         "Ask the user to enable it in nexus.yaml.")
             timeout = min(args.get("timeout", 30), 60)
             cwd = args.get("cwd") or workspace_root or None
-            r = subprocess.run(command, shell=True, capture_output=True, text=True,
-                               timeout=timeout, cwd=cwd)
-            out = (r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr else "")).strip()
+            if cancel_event and cancel_event.is_set():
+                raise TaskCancelledError("Task cancelled by user.")
+
+            proc = await asyncio.create_subprocess_shell(
+                command,
+                cwd=cwd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            communicate_task = asyncio.create_task(proc.communicate())
+            cancel_task = asyncio.create_task(cancel_event.wait()) if cancel_event else None
+            waiters = [communicate_task] + ([cancel_task] if cancel_task else [])
+
+            try:
+                done, _pending = await asyncio.wait(
+                    waiters,
+                    timeout=timeout,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if communicate_task in done:
+                    stdout, stderr = communicate_task.result()
+                elif cancel_task and cancel_task in done and cancel_event and cancel_event.is_set():
+                    with suppress(ProcessLookupError):
+                        proc.terminate()
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=3)
+                    except asyncio.TimeoutError:
+                        with suppress(ProcessLookupError):
+                            proc.kill()
+                        await proc.wait()
+                    communicate_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await communicate_task
+                    raise TaskCancelledError("Task cancelled by user.")
+                else:
+                    with suppress(ProcessLookupError):
+                        proc.kill()
+                    await proc.wait()
+                    communicate_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await communicate_task
+                    return f"Tool error: command timed out after {timeout}s"
+            finally:
+                for waiter in waiters:
+                    if waiter and not waiter.done():
+                        waiter.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await waiter
+
+            stdout_text = stdout.decode("utf-8", errors="replace")
+            stderr_text = stderr.decode("utf-8", errors="replace")
+            out = (stdout_text + ("\n--- stderr ---\n" + stderr_text if stderr_text else "")).strip()
             if not out:
-                out = f"(exited {r.returncode})"
-            if r.returncode != 0:
-                out = f"[exit {r.returncode}]\n{out}"
+                out = f"(exited {proc.returncode})"
+            if proc.returncode != 0:
+                out = f"[exit {proc.returncode}]\n{out}"
             return out[:MAX_TOOL_OUTPUT]
 
         elif name == "git_status":
@@ -608,7 +717,8 @@ async def execute_tool(
             p = resolve_path(args["path"])
             new_content = args["content"]
             old_content = ""
-            if p.exists():
+            existed_before = p.exists()
+            if existed_before:
                 try:
                     old_content = p.read_text(encoding="utf-8", errors="replace")
                 except OSError:
@@ -625,6 +735,7 @@ async def execute_tool(
             return json.dumps({
                 "status": "written",
                 "path": str(p),
+                "is_new_file": not existed_before,
                 "lines_before": old_content.count("\n"),
                 "lines_after": new_content.count("\n"),
                 "diff": diff[:3000] + ("\n... (truncated)" if len(diff) > 3000 else ""),
@@ -661,6 +772,7 @@ async def execute_tool(
             return json.dumps({
                 "status": "replaced",
                 "path": str(p),
+                "is_new_file": False,
                 "diff": diff[:3000] + ("\n... (truncated)" if len(diff) > 3000 else ""),
             })
 
@@ -671,6 +783,8 @@ async def execute_tool(
         else:
             return f"Unknown tool: {name}"
 
+    except TaskCancelledError:
+        raise
     except Exception as e:
         log.warning("Tool %s failed: %s", name, e)
         return f"Tool error: {e}"
@@ -816,6 +930,36 @@ def _is_repo_level_query(text: str) -> bool:
     return any(pattern in q for pattern in patterns)
 
 
+async def _await_approval_decision(
+    request_id: str,
+    holder: list[bool],
+    approval_event: asyncio.Event,
+    cancel_event: asyncio.Event | None,
+) -> bool:
+    approval_wait = asyncio.create_task(approval_event.wait())
+    cancel_wait = asyncio.create_task(cancel_event.wait()) if cancel_event else None
+    waiters = [approval_wait] + ([cancel_wait] if cancel_wait else [])
+    try:
+        done, _pending = await asyncio.wait(
+            waiters,
+            timeout=APPROVAL_TIMEOUT,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if cancel_wait and cancel_wait in done and cancel_event and cancel_event.is_set():
+            raise TaskCancelledError("Task cancelled by user.")
+        if approval_wait in done:
+            return bool(holder and holder[0])
+        return False
+    finally:
+        _PENDING_APPROVALS.pop(request_id, None)
+        for waiter in waiters:
+            if waiter.done():
+                continue
+            waiter.cancel()
+            with suppress(asyncio.CancelledError):
+                await waiter
+
+
 # ── Agent loop ────────────────────────────────────────────────────────────────
 
 async def agent_stream(
@@ -825,6 +969,8 @@ async def agent_stream(
     system_extra: str = "",
     workspace_root: str = "",
     project: str = "",
+    task_id: str = "",
+    require_approval: bool = False,
 ) -> AsyncIterator[str]:
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
@@ -886,6 +1032,10 @@ async def agent_stream(
 
     working_messages = [{"role": "system", "content": system_msg}] + list(messages)
 
+    # Register task for cancel support; capture git snapshot for rollback
+    cancel_event = register_task(task_id) if task_id else None
+    git_sha = _capture_git_sha(workspace_root)
+
     if repo_level_query and workspace_root:
         preflight_args = {"path": workspace_root, "max_depth": 2}
         started_at = time.time()
@@ -923,159 +1073,227 @@ async def agent_stream(
             "content": _repository_system_context(preflight_result),
         })
 
-    for iteration in range(MAX_ITERATIONS):
-        # Compact context before each LLM call if it has grown too large
-        working_messages = _compact_working_messages(working_messages)
+    try:
+        for _iteration in range(MAX_ITERATIONS):
+            if cancel_event and cancel_event.is_set():
+                yield _sse("error", {"message": "Task cancelled by user."})
+                return
 
-        payload = {
-            "model": model,
-            "messages": working_messages,
-            "tools": TOOL_DEFS,
-            "tool_choice": "auto",
-            "stream": True,
-        }
+            working_messages = _compact_working_messages(working_messages)
+            payload = {
+                "model": model,
+                "messages": working_messages,
+                "tools": TOOL_DEFS,
+                "tool_choice": "auto",
+                "stream": True,
+            }
 
-        # Streaming LLM call — accumulate content/tool_calls while emitting tokens live
-        accumulated_text = ""
-        accumulated_thinking = ""
-        accumulated_tool_calls: dict[int, dict] = {}  # index → partial tool call
-        finish = "stop"
-        message: dict[str, Any] = {"role": "assistant"}
+            accumulated_text = ""
+            accumulated_thinking = ""
+            accumulated_tool_calls: dict[int, dict[str, Any]] = {}
+            finish = "stop"
+            message: dict[str, Any] = {"role": "assistant"}
 
-        try:
-            async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
-                async with client.stream("POST", oai_url, json=payload, headers=headers) as resp:
-                    resp.raise_for_status()
-                    async for raw_line in resp.aiter_lines():
-                        if not raw_line.startswith("data: "):
-                            continue
-                        chunk_str = raw_line[6:].strip()
-                        if chunk_str == "[DONE]":
-                            break
-                        try:
-                            chunk = json.loads(chunk_str)
-                        except json.JSONDecodeError:
-                            continue
-                        choice = (chunk.get("choices") or [{}])[0]
-                        delta = choice.get("delta", {})
-                        finish_reason = choice.get("finish_reason")
-                        if finish_reason:
-                            finish = finish_reason
-
-                        # Reasoning / thinking content
-                        thinking_delta = delta.get("reasoning_content") or ""
-                        if thinking_delta:
-                            accumulated_thinking += thinking_delta
-                            yield _sse("thinking", {"content": thinking_delta})
-
-                        # Text content
-                        text_delta = delta.get("content") or ""
-                        if text_delta:
-                            accumulated_text += text_delta
-                            yield _sse("text", {"content": text_delta})
-
-                        # Tool calls (streamed as incremental chunks)
-                        for tc_delta in delta.get("tool_calls") or []:
-                            idx = tc_delta.get("index", 0)
-                            if idx not in accumulated_tool_calls:
-                                accumulated_tool_calls[idx] = {
-                                    "id": tc_delta.get("id", ""),
-                                    "type": "function",
-                                    "function": {"name": "", "arguments": ""},
-                                }
-                            tc = accumulated_tool_calls[idx]
-                            if tc_delta.get("id"):
-                                tc["id"] = tc_delta["id"]
-                            fn_delta = tc_delta.get("function", {})
-                            if fn_delta.get("name"):
-                                tc["function"]["name"] += fn_delta["name"]
-                            if fn_delta.get("arguments"):
-                                tc["function"]["arguments"] += fn_delta["arguments"]
-        except Exception as e:
-            yield _sse("error", {"message": str(e)})
-            return
-
-        # Build the complete assistant message for history
-        if accumulated_text:
-            message["content"] = accumulated_text
-        if accumulated_thinking:
-            message["reasoning_content"] = accumulated_thinking
-        if accumulated_tool_calls:
-            message["tool_calls"] = [accumulated_tool_calls[i] for i in sorted(accumulated_tool_calls)]
-
-        working_messages.append(message)
-
-        # Handle tool calls
-        tool_calls = message.get("tool_calls") or []
-        if not tool_calls or finish in ("stop", "end_turn", "length"):
-            break
-
-        # Parse all tool calls first, emit tool_call events, then execute in parallel
-        parsed: list[tuple[str, str, str, dict, float]] = []  # (id, name, summary, args, started_at)
-        for tc in tool_calls:
-            fn = tc.get("function", {})
-            tool_name = fn.get("name", "")
             try:
-                tool_args = json.loads(fn.get("arguments", "{}"))
-            except json.JSONDecodeError:
-                tool_args = {}
-            started_at = time.time()
-            summary = _tool_summary(tool_name, tool_args)
-            parsed.append((tc.get("id", ""), tool_name, summary, tool_args, started_at))
-            yield _sse(
-                "tool_call",
-                {
-                    "id": tc.get("id", ""),
-                    "name": tool_name,
-                    "summary": summary,
-                    "args": tool_args,
-                    "started_at": started_at,
-                },
-            )
+                async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
+                    async with client.stream("POST", oai_url, json=payload, headers=headers) as resp:
+                        resp.raise_for_status()
+                        async for raw_line in resp.aiter_lines():
+                            if cancel_event and cancel_event.is_set():
+                                yield _sse("error", {"message": "Task cancelled by user."})
+                                return
+                            if not raw_line.startswith("data: "):
+                                continue
+                            chunk_str = raw_line[6:].strip()
+                            if chunk_str == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(chunk_str)
+                            except json.JSONDecodeError:
+                                continue
+                            choice = (chunk.get("choices") or [{}])[0]
+                            delta = choice.get("delta", {})
+                            finish_reason = choice.get("finish_reason")
+                            if finish_reason:
+                                finish = finish_reason
 
-        # Execute all tools in this round concurrently
-        async def _run_tool(tc_id: str, tool_name: str, tool_args: dict) -> tuple[str, str]:
-            result = await execute_tool(tool_name, tool_args, cfg, workspace_root=workspace_root, project=project)
-            return tc_id, result
+                            thinking_delta = delta.get("reasoning_content") or ""
+                            if thinking_delta:
+                                accumulated_thinking += thinking_delta
+                                yield _sse("thinking", {"content": thinking_delta})
 
-        results = await asyncio.gather(*[
-            _run_tool(tc_id, name, args)
-            for tc_id, name, _summary, args, _started in parsed
-        ])
-        result_map = dict(results)  # tc_id → result
+                            text_delta = delta.get("content") or ""
+                            if text_delta:
+                                accumulated_text += text_delta
+                                yield _sse("text", {"content": text_delta})
 
-        for tc_id, tool_name, summary, tool_args, started_at in parsed:
-            result = result_map[tc_id]
-            duration_ms = int((time.time() - started_at) * 1000)
-            yield _sse(
-                "tool_result",
-                {
-                    "id": tc_id,
-                    "name": tool_name,
-                    "summary": summary,
-                    "result": result[:1000],
-                    "duration_ms": duration_ms,
-                },
-            )
-            # Emit structured file_change event for write tools
-            if tool_name in ("write_file", "str_replace"):
+                            for tc_delta in delta.get("tool_calls") or []:
+                                idx = tc_delta.get("index", 0)
+                                if idx not in accumulated_tool_calls:
+                                    accumulated_tool_calls[idx] = {
+                                        "id": tc_delta.get("id", ""),
+                                        "type": "function",
+                                        "function": {"name": "", "arguments": ""},
+                                    }
+                                tc = accumulated_tool_calls[idx]
+                                if tc_delta.get("id"):
+                                    tc["id"] = tc_delta["id"]
+                                fn_delta = tc_delta.get("function", {})
+                                if fn_delta.get("name"):
+                                    tc["function"]["name"] += fn_delta["name"]
+                                if fn_delta.get("arguments"):
+                                    tc["function"]["arguments"] += fn_delta["arguments"]
+            except Exception as e:
+                yield _sse("error", {"message": str(e)})
+                return
+
+            if accumulated_text:
+                message["content"] = accumulated_text
+            if accumulated_thinking:
+                message["reasoning_content"] = accumulated_thinking
+            if accumulated_tool_calls:
+                message["tool_calls"] = [
+                    accumulated_tool_calls[i] for i in sorted(accumulated_tool_calls)
+                ]
+
+            working_messages.append(message)
+
+            tool_calls = message.get("tool_calls") or []
+            if not tool_calls or finish in ("stop", "end_turn", "length"):
+                break
+
+            parsed: list[tuple[str, str, str, dict[str, Any], float]] = []
+            for tc in tool_calls:
+                fn = tc.get("function", {})
+                tool_name = fn.get("name", "")
                 try:
-                    fc = json.loads(result)
-                    if isinstance(fc, dict) and "diff" in fc:
-                        yield _sse("file_change", {
-                            "path": fc.get("path", tool_args.get("path", "")),
-                            "diff": fc.get("diff", ""),
-                            "status": fc.get("status", "changed"),
-                        })
-                except (json.JSONDecodeError, TypeError):
-                    pass
-            working_messages.append({
-                "role": "tool",
-                "tool_call_id": tc_id,
-                "content": result,
-            })
+                    tool_args = json.loads(fn.get("arguments", "{}"))
+                except json.JSONDecodeError:
+                    tool_args = {}
+                started_at = time.time()
+                summary = _tool_summary(tool_name, tool_args)
+                parsed.append((tc.get("id", ""), tool_name, summary, tool_args, started_at))
+                yield _sse(
+                    "tool_call",
+                    {
+                        "id": tc.get("id", ""),
+                        "name": tool_name,
+                        "summary": summary,
+                        "args": tool_args,
+                        "started_at": started_at,
+                    },
+                )
 
-    yield _sse("done", {})
+            if cancel_event and cancel_event.is_set():
+                yield _sse("error", {"message": "Task cancelled by user."})
+                return
+
+            if require_approval:
+                import uuid as _uuid
+
+                for _tc_id, tool_name, summary, tool_args, _started in parsed:
+                    if tool_name not in _APPROVAL_REQUIRED_TOOLS:
+                        continue
+                    req_id = str(_uuid.uuid4())
+                    holder: list[bool] = []
+                    approval_event = asyncio.Event()
+                    _PENDING_APPROVALS[req_id] = (approval_event, holder)
+                    yield _sse(
+                        "tool_approval_request",
+                        {
+                            "request_id": req_id,
+                            "tool": tool_name,
+                            "summary": summary,
+                            "args": tool_args,
+                        },
+                    )
+                    try:
+                        approved = await _await_approval_decision(
+                            req_id,
+                            holder,
+                            approval_event,
+                            cancel_event,
+                        )
+                    except TaskCancelledError:
+                        yield _sse("error", {"message": "Task cancelled by user."})
+                        return
+                    if not approved:
+                        yield _sse("error", {"message": f"Tool '{tool_name}' was denied by user."})
+                        return
+
+            async def _run_tool(
+                tc_id: str,
+                tool_name: str,
+                tool_args: dict[str, Any],
+            ) -> tuple[str, str]:
+                result = await execute_tool(
+                    tool_name,
+                    tool_args,
+                    cfg,
+                    workspace_root=workspace_root,
+                    project=project,
+                    cancel_event=cancel_event,
+                )
+                return tc_id, result
+
+            results = await asyncio.gather(
+                *[
+                    _run_tool(tc_id, name, args)
+                    for tc_id, name, _summary, args, _started in parsed
+                ],
+                return_exceptions=True,
+            )
+
+            result_map: dict[str, str] = {}
+            for (tc_id, _tool_name, _summary, _tool_args, _started), outcome in zip(parsed, results):
+                if isinstance(outcome, TaskCancelledError):
+                    yield _sse("error", {"message": "Task cancelled by user."})
+                    return
+                if isinstance(outcome, Exception):
+                    result_map[tc_id] = f"Tool error: {outcome}"
+                else:
+                    result_map[tc_id] = outcome[1]
+
+            for tc_id, tool_name, summary, tool_args, started_at in parsed:
+                result = result_map[tc_id]
+                duration_ms = int((time.time() - started_at) * 1000)
+                yield _sse(
+                    "tool_result",
+                    {
+                        "id": tc_id,
+                        "name": tool_name,
+                        "summary": summary,
+                        "result": result[:1000],
+                        "duration_ms": duration_ms,
+                    },
+                )
+                if tool_name in ("write_file", "str_replace"):
+                    try:
+                        fc = json.loads(result)
+                        if isinstance(fc, dict) and "diff" in fc:
+                            yield _sse(
+                                "file_change",
+                                {
+                                    "path": fc.get("path", tool_args.get("path", "")),
+                                    "diff": fc.get("diff", ""),
+                                    "status": fc.get("status", "changed"),
+                                    "is_new_file": bool(fc.get("is_new_file", False)),
+                                },
+                            )
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                working_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": result,
+                    }
+                )
+
+        yield _sse("done", {"git_sha": git_sha})
+    finally:
+        if task_id:
+            _ACTIVE_TASKS.pop(task_id, None)
 
 
 # ── Plan mode ─────────────────────────────────────────────────────────────────
@@ -1086,7 +1304,10 @@ async def plan_stream(
     cfg: NexusConfig,
     workspace_root: str = "",
     project: str = "",
+    task_id: str = "",
 ) -> AsyncIterator[str]:
+    cancel_event = register_task(task_id) if task_id else None
+    git_sha = _capture_git_sha(workspace_root)
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
 
@@ -1128,91 +1349,106 @@ async def plan_stream(
     # ── Step 2: execute each step with agent loop ─────────────────────────────
     accumulated_context: list[str] = []
 
-    for idx, step in enumerate(steps):
-        step_started_at = time.time()
-        yield _sse("step_start", {"index": idx, "description": step, "started_at": step_started_at})
-
-        # Pass full accumulated context, trimmed to avoid runaway token growth
-        step_context_parts = accumulated_context
-        step_context = "\n\n".join(step_context_parts)
-        if len(step_context) > 6000:
-            # Keep first entry (earliest facts) + last 2 entries (most recent)
-            step_context = "\n\n".join(accumulated_context[:1] + ["…"] + accumulated_context[-2:])
-        system_extra = (
-            f"You are executing step {idx+1} of a plan: '{step}'\n"
-            f"Overall goal: {user_query}\n"
-            + (f"Context from previous steps:\n{step_context}" if step_context else "")
-            + "\nComplete this specific step concisely."
-        )
-
-        step_messages = list(messages)
-        step_result_parts: list[str] = []
-
-        async for event in agent_stream(
-            step_messages,
-            model,
-            cfg,
-            system_extra=system_extra,
-            workspace_root=workspace_root,
-            project=project,
-        ):
-            # Re-emit all events with step index
-            try:
-                evt = json.loads(event[len("data: "):].strip())
-            except Exception:
-                continue
-            evt["step"] = idx
-            yield f"data: {json.dumps(evt)}\n\n"
-            if evt.get("type") == "text" and evt.get("content"):
-                step_result_parts.append(evt["content"])
-
-        accumulated_context.append(f"Step {idx+1} ({step}): {''.join(step_result_parts)}")
-        yield _sse(
-            "step_done",
-            {
-                "index": idx,
-                "duration_ms": int((time.time() - step_started_at) * 1000),
-            },
-        )
-
-    # Final summary: synthesize all step results into one clean answer
-    context_text = "\n\n".join(accumulated_context)
-    summary_system = (
-        "You have just completed a multi-step task. "
-        "Based on the results below, write a concise and clear final answer for the user. "
-        "Be direct. No need to repeat the steps — just give the conclusion."
-    )
-    if _is_repo_level_query(user_query):
-        summary_system += (
-            " For repository-level answers, only describe filesystem structure that was verified during the task. "
-            "Treat README and CHANGELOG as documentation, not proof that deeper files exist. "
-            "If the workspace folder name differs from a documented product name, report both explicitly."
-        )
-
-    summary_messages = [
-        {
-            "role": "system",
-            "content": summary_system,
-        },
-        {"role": "user", "content": user_query},
-        {
-            "role": "assistant",
-            "content": f"I have completed all steps. Here are the results:\n\n{context_text}",
-        },
-        {"role": "user", "content": "Please give me a concise final answer."},
-    ]
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            resp = await client.post(
-                oai_url,
-                json={"model": model, "messages": summary_messages, "stream": False},
-                headers=headers,
-            )
-            resp.raise_for_status()
-            summary = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
-        if summary:
-            yield _sse("text", {"content": summary})  # no step field → goes to main result div
-    except Exception as e:
-        log.warning("Plan summary failed: %s", e)
+        for idx, step in enumerate(steps):
+            if cancel_event and cancel_event.is_set():
+                yield _sse("error", {"message": "Task cancelled by user."})
+                return
+            step_started_at = time.time()
+            yield _sse("step_start", {"index": idx, "description": step, "started_at": step_started_at})
 
-    yield _sse("done", {})
+            step_context = "\n\n".join(accumulated_context)
+            if len(step_context) > 6000:
+                step_context = "\n\n".join(accumulated_context[:1] + ["…"] + accumulated_context[-2:])
+            system_extra = (
+                f"You are executing step {idx+1} of a plan: '{step}'\n"
+                f"Overall goal: {user_query}\n"
+                + (f"Context from previous steps:\n{step_context}" if step_context else "")
+                + "\nComplete this specific step concisely."
+            )
+
+            step_messages = list(messages)
+            step_result_parts: list[str] = []
+
+            async for event in agent_stream(
+                step_messages,
+                model,
+                cfg,
+                system_extra=system_extra,
+                workspace_root=workspace_root,
+                project=project,
+                task_id="",
+            ):
+                try:
+                    evt = json.loads(event[len("data: "):].strip())
+                except Exception:
+                    continue
+                evt["step"] = idx
+                yield f"data: {json.dumps(evt)}\n\n"
+                if evt.get("type") == "text" and evt.get("content"):
+                    step_result_parts.append(evt["content"])
+                if evt.get("type") == "error" and "cancelled" in str(evt.get("message", "")).lower():
+                    if cancel_event:
+                        cancel_event.set()
+                    break
+
+            if cancel_event and cancel_event.is_set():
+                yield _sse("error", {"message": "Task cancelled by user."})
+                return
+
+            accumulated_context.append(f"Step {idx+1} ({step}): {''.join(step_result_parts)}")
+            yield _sse(
+                "step_done",
+                {
+                    "index": idx,
+                    "duration_ms": int((time.time() - step_started_at) * 1000),
+                },
+            )
+
+        if cancel_event and cancel_event.is_set():
+            yield _sse("error", {"message": "Task cancelled by user."})
+            return
+
+        context_text = "\n\n".join(accumulated_context)
+        summary_system = (
+            "You have just completed a multi-step task. "
+            "Based on the results below, write a concise and clear final answer for the user. "
+            "Be direct. No need to repeat the steps — just give the conclusion."
+        )
+        if _is_repo_level_query(user_query):
+            summary_system += (
+                " For repository-level answers, only describe filesystem structure that was verified during the task. "
+                "Treat README and CHANGELOG as documentation, not proof that deeper files exist. "
+                "If the workspace folder name differs from a documented product name, report both explicitly."
+            )
+
+        summary_messages = [
+            {"role": "system", "content": summary_system},
+            {"role": "user", "content": user_query},
+            {
+                "role": "assistant",
+                "content": f"I have completed all steps. Here are the results:\n\n{context_text}",
+            },
+            {"role": "user", "content": "Please give me a concise final answer."},
+        ]
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                resp = await client.post(
+                    oai_url,
+                    json={"model": model, "messages": summary_messages, "stream": False},
+                    headers=headers,
+                )
+                resp.raise_for_status()
+                summary = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content", "")
+            if summary:
+                yield _sse("text", {"content": summary})
+        except Exception as e:
+            log.warning("Plan summary failed: %s", e)
+
+        if cancel_event and cancel_event.is_set():
+            yield _sse("error", {"message": "Task cancelled by user."})
+            return
+        yield _sse("done", {"git_sha": git_sha})
+    finally:
+        if task_id:
+            _ACTIVE_TASKS.pop(task_id, None)

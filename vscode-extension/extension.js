@@ -184,10 +184,16 @@ class NexusViewProvider {
             await this.showFileDiff(message.path, message.diff);
             break;
           case "revertFile":
-            await this.revertFiles([message.path]);
+            await this.revertFiles([{ path: message.path, isNewFile: Boolean(message.isNewFile) }], null);
             break;
           case "revertFiles":
-            await this.revertFiles(message.paths || []);
+            await this.revertFiles(message.files || message.paths || [], message.gitSha || null);
+            break;
+          case "cancelTask":
+            await this.cancelTask(message.taskId, message.baseUrl || "");
+            break;
+          case "approveToolCall":
+            await this.approveToolCall(message.requestId, message.approved, message.baseUrl || "");
             break;
           case "insertContext":
             await this.insertContextIntoComposer(message.part);
@@ -740,6 +746,8 @@ class NexusViewProvider {
             model: message.model || undefined,
             project: project || undefined,
             workspace_root: workspacePath || undefined,
+            task_id: message.taskId || undefined,
+            require_approval: permissions === "default",
             ...presetOverrides,
             ...permOverrides,
           };
@@ -937,26 +945,75 @@ class NexusViewProvider {
     await vscode.window.showTextDocument(document, { preview: false });
   }
 
-  async revertFiles(paths) {
-    if (!paths || !paths.length) return;
+  async revertFiles(filesOrPaths, gitSha) {
+    if (!filesOrPaths || !filesOrPaths.length) return;
     const { folder: workspaceFolder } = this.getCurrentWorkspace();
     if (!workspaceFolder) return;
     const cp = require("child_process");
     const cwd = workspaceFolder.uri.fsPath;
-    for (const p of paths) {
+    const files = filesOrPaths.map((entry) =>
+      typeof entry === "string" ? { path: entry, isNewFile: false } : entry
+    );
+    const ref = gitSha || "HEAD";
+    for (const file of files) {
+      const p = String(file.path || "");
+      if (!p) continue;
+      if (file.isNewFile) {
+        try {
+          const targetUri = vscode.Uri.joinPath(workspaceFolder.uri, p);
+          await vscode.workspace.fs.delete(targetUri, { recursive: true, useTrash: false });
+        } catch (error) {
+          vscode.window.showWarningMessage(`Could not remove ${p}: ${error.message || error}`);
+        }
+        continue;
+      }
       await new Promise((resolve) => {
-        cp.exec(`git checkout HEAD -- ${JSON.stringify(p)}`, { cwd }, (err) => {
-          if (err) {
-            vscode.window.showWarningMessage(`Could not revert ${p}: ${err.message}`);
-          }
+        cp.exec(`git checkout ${ref} -- ${JSON.stringify(p)}`, { cwd }, (err) => {
+          if (err) vscode.window.showWarningMessage(`Could not revert ${p}: ${err.message}`);
           resolve();
         });
       });
     }
-    if (paths.length === 1) {
-      vscode.window.showInformationMessage(`Reverted ${paths[0]}`);
+    const label = gitSha ? `task start (${gitSha.slice(0, 7)})` : "HEAD";
+    if (files.length === 1) {
+      vscode.window.showInformationMessage(`Reverted ${files[0].path} to ${label}`);
     } else {
-      vscode.window.showInformationMessage(`Reverted ${paths.length} files`);
+      vscode.window.showInformationMessage(`Reverted ${files.length} files to ${label}`);
+    }
+    await this.postEditorContext();
+    await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:8000"));
+  }
+
+  async cancelTask(taskId, baseUrl) {
+    if (!taskId) return;
+    const url = (baseUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+    try {
+      await fetch(`${url}/v1/nexus/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_id: taskId }),
+      });
+    } catch (e) {
+      log.error("cancelTask failed:", e);
+    }
+    if (this.currentAbort) {
+      this.currentAbort.abort();
+      this.currentAbort = null;
+    }
+    this.postMessage({ type: "done" });
+  }
+
+  async approveToolCall(requestId, approved, baseUrl) {
+    if (!requestId) return;
+    const url = (baseUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+    try {
+      await fetch(`${url}/v1/nexus/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: requestId, approved }),
+      });
+    } catch (e) {
+      log.error("approveToolCall failed:", e);
     }
   }
 

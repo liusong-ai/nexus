@@ -101,7 +101,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | AG-2 | 默认使用紧凑活动摘要替代原始工具卡片 | P0 | ✅ 已完成 | 底部 activity strip 实时显示 Thinking/Working 状态，完成后折叠为 disclosure |
 | AG-3 | 详细 trace 收到 disclosure / debug 模式后 | P1 | 📋 计划中 | 高级可观测性保留，但主体验不被污染 |
 | AG-4 | 后端直接输出"当前在做什么"的结构化状态摘要 | P1 | 📋 计划中 | 前端不必再从工具名反推语义状态 |
-| AG-5 | 任务级 cancel / resume / retry（含服务端取消信号） | P1 | 📋 计划中 | 长任务可管理、可恢复，停止按钮真正终止工具执行 |
+| AG-5 | 任务级 cancel / resume / retry（含服务端取消信号） | P1 | 🔄 进行中 | 长任务可管理、可恢复，停止按钮真正终止工具执行 |
 | AG-6 | 并行工具调用（asyncio.gather） | P0 | ✅ 已完成 | 同轮多工具并发，延迟明显降低 |
 | AG-7 | 上下文自动压缩（80k chars 阈值） | P0 | ✅ 已完成 | 长任务不因 context 溢出截断 |
 | AG-8 | Plan 步骤间传递完整 context（首步+近两步，6k 上限） | P1 | ✅ 已完成 | 计划步骤不因截断丢失早期关键事实 |
@@ -178,7 +178,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | SEC-2 | `resolve_path` 加路径沙箱：workspace_root 外路径拒绝访问 | P0 | ✅ 已完成 | 路径穿越被系统层拦截 |
 | SEC-3 | `fetch_url` 过滤内网地址（127.x / 192.168.x / 10.x / 169.254.x / ::1） | P0 | ✅ 已完成 | SSRF 向量封堵 |
 | SEC-4 | 引入结构化 `write_file(path, content)` 和 `str_replace(path, old, new)` 工具 | P0 | ✅ 已完成 | write_file + str_replace 均已实现，生成 unified diff |
-| SEC-5 | 前端工具审批 UI：run_command / write_file 触发 allow/deny 确认 | P1 | 📋 计划中 | 危险操作执行前可被用户拦截 |
+| SEC-5 | 前端工具审批 UI：run_command / write_file 触发 allow/deny 确认 | P1 | 🔄 进行中 | 危险操作执行前可被用户拦截 |
 | SEC-6 | tool result 来源标记，防止 prompt injection | P1 | 📋 计划中 | 外部内容不能伪装成用户指令 |
 | SEC-7 | 工具执行审计日志：工具名、参数摘要、时间、结果摘要 | P2 | 📋 计划中 | 出问题时有可追溯记录 |
 
@@ -217,7 +217,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | ED-2 | `file_change` SSE 事件：携带 path / before / after / unified_diff | P0 | ✅ 已完成 | 前端有稳定事件消费写操作 |
 | ED-3 | VS Code 扩展 diff review 卡片：高亮 diff + accept/reject | P0 | ✅ 已完成 | file_change 事件渲染为卡片，支持 side-by-side diff 查看 |
 | ED-4 | 多文件变更集 panel：本次任务所有改动文件的统一视图 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject |
-| ED-5 | 变更集回滚：reject all → git checkout 恢复到任务开始时状态 | P1 | 📋 计划中 | 任何修改操作都可安全撤销 |
+| ED-5 | 变更集回滚：reject all → git checkout 恢复到任务开始时状态 | P1 | 🔄 进行中 | 任何修改操作都可安全撤销 |
 | ED-6 | Web UI 补齐 file_change 渲染（与扩展对齐） | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
 
 ---
@@ -238,13 +238,12 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 - **VS-1**：Composer 控制项首屏收敛（RAG/Memory/diagnostics 移出主界面）
 - **VS-9 / ED-4**：多文件变更集 panel，统一 accept/reject
+- **SEC-5 / AG-5 / ED-5**：审批 UI、服务端取消信号、基于任务起点的变更回滚已接入，正在补端到端验收与任务对象衔接
 
 ### 下一轮
 
-- SEC-5：工具执行审批 UI（allow/deny 确认）
-- AG-5：任务级 cancel（服务端终止信号）
-- ED-5：变更集回滚（git checkout）
 - AG-1：任务对象模型
+- RL-1：整理验收矩阵并执行三条关键链路验收
 
 ---
 

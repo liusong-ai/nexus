@@ -155,7 +155,7 @@ Turn agent mode from “tool traces plus answer” into a trustworthy task workf
 | AG-2 | Replace raw event traces with compact action summaries by default | P0 | In progress | Users see concise process information, not debug cards |
 | AG-3 | Keep detailed traces behind disclosure / debug mode | P1 | Planned | Power users retain observability without cluttering primary UX |
 | AG-4 | Add structured “what I’m doing now” summaries from backend events | P1 | Planned | Frontends do not need to infer semantic status from low-level tool names |
-| AG-5 | Add cancellation / resume / retry semantics around task lifecycle | P1 | Planned | Long-running tasks become manageable and predictable |
+| AG-5 | Add cancellation / resume / retry semantics around task lifecycle | P1 | In progress | Long-running tasks become manageable and predictable |
 
 ## WS4. VS Code Extension Productization
 
@@ -269,11 +269,12 @@ Make the product shippable and maintainable, not just demoable.
 - Final-answer grounding still needs stronger separation between verified facts, documented claims, and inference.
 - Diff-first editing is materially improved, but patch, snippet, and worktree review still need one unified review model.
 - Web UI now tracks extension-side process language more closely, but some interaction details still differ.
+- Approval UI, server-side cancellation, and task-start rollback are now wired through the stack and need end-to-end validation.
 
 ### Recommended Next Steps
 
-1. Collapse diff / patch / snippet flows into a single `Review changes` model.
-2. Run an end-to-end acceptance pass covering project binding, index health, context-menu entry points, quick fixes, and patch review.
+1. Run an end-to-end acceptance pass covering approval prompts, server-side cancellation, and rollback-to-task-start behavior.
+2. Collapse diff / patch / snippet flows into a single `Review changes` model.
 3. Add more regression coverage for wrong-project routing, empty indexes, diagnostic flows, and edit application.
 
 ## P0 Implementation Blueprint
