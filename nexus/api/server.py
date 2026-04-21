@@ -499,6 +499,8 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         model = body.get("model") or cfg.backend.llm_model
         workspace_root = body.get("workspace_root", "")
         project = _resolve_project(body.get("project"), workspace_root)
+        if not workspace_root:
+            workspace_root = _load_project_meta(project).get("root", "")
 
         async def _gen():
             async for chunk in agent_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
@@ -515,6 +517,8 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         model = body.get("model") or cfg.backend.llm_model
         workspace_root = body.get("workspace_root", "")
         project = _resolve_project(body.get("project"), workspace_root)
+        if not workspace_root:
+            workspace_root = _load_project_meta(project).get("root", "")
 
         async def _gen():
             async for chunk in plan_stream(messages, model, cfg, workspace_root=workspace_root, project=project):
