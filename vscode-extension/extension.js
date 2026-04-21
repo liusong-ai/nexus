@@ -183,6 +183,12 @@ class NexusViewProvider {
           case "showDiff":
             await this.showFileDiff(message.path, message.diff);
             break;
+          case "revertFile":
+            await this.revertFiles([message.path]);
+            break;
+          case "revertFiles":
+            await this.revertFiles(message.paths || []);
+            break;
           case "insertContext":
             await this.insertContextIntoComposer(message.part);
             break;
@@ -931,6 +937,29 @@ class NexusViewProvider {
     await vscode.window.showTextDocument(document, { preview: false });
   }
 
+  async revertFiles(paths) {
+    if (!paths || !paths.length) return;
+    const { folder: workspaceFolder } = this.getCurrentWorkspace();
+    if (!workspaceFolder) return;
+    const cp = require("child_process");
+    const cwd = workspaceFolder.uri.fsPath;
+    for (const p of paths) {
+      await new Promise((resolve) => {
+        cp.exec(`git checkout HEAD -- ${JSON.stringify(p)}`, { cwd }, (err) => {
+          if (err) {
+            vscode.window.showWarningMessage(`Could not revert ${p}: ${err.message}`);
+          }
+          resolve();
+        });
+      });
+    }
+    if (paths.length === 1) {
+      vscode.window.showInformationMessage(`Reverted ${paths[0]}`);
+    } else {
+      vscode.window.showInformationMessage(`Reverted ${paths.length} files`);
+    }
+  }
+
   async showFileDiff(filePath, diffText) {
     if (!filePath || !diffText) return;
     // Write the diff to a temp virtual document and open it side-by-side
@@ -1210,6 +1239,8 @@ class NexusViewProvider {
     </div>
 
     <div id="messages" class="messages"></div>
+
+    <div id="changeset-panel" class="changeset-panel hidden"></div>
 
     <div id="activity-strip" class="activity-strip hidden" aria-live="polite" aria-label="Agent activity"></div>
 

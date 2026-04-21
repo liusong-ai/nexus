@@ -18,6 +18,7 @@ const state = {
   sessions: [],
   currentSessionId: null,
   projectHealth: null,
+  sessionFileChanges: [], // task-level accumulated file changes across all turns
 };
 
 const els = {
@@ -79,6 +80,7 @@ const els = {
   closePatchPreview: document.getElementById("closePatchPreview"),
   applyPatchPreview: document.getElementById("applyPatchPreview"),
   activityStrip: document.getElementById("activity-strip"),
+  changesetPanel: document.getElementById("changeset-panel"),
   rejectPatchPreview: document.getElementById("rejectPatchPreview"),
 };
 
@@ -447,6 +449,52 @@ function renderAssistant(message, messageIndex) {
       ? `<div class="retry-row"><button class="inline-action retry-btn" data-action="retry">Retry</button></div>`
       : "";
   return `${meta}${timeline}${thinking}${answer}${fileChangesCard}${codeActions}${retryBtn}${worktreeCard}`;
+}
+
+function updateChangesetPanel() {
+  if (!els.changesetPanel) return;
+  const changes = state.sessionFileChanges;
+  if (!changes.length) {
+    els.changesetPanel.classList.add("hidden");
+    els.changesetPanel.innerHTML = "";
+    return;
+  }
+  const totalAdded = changes.reduce((n, fc) =>
+    n + (fc.diff || "").split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length, 0);
+  const totalRemoved = changes.reduce((n, fc) =>
+    n + (fc.diff || "").split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length, 0);
+
+  const rows = changes.map((fc) => {
+    const added = (fc.diff || "").split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+    const removed = (fc.diff || "").split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+    const fname = (fc.path || "").split("/").pop() || fc.path;
+    return `<div class="cs-row">
+      <button class="cs-file-btn" data-open-path="${escapeHtml(fc.path || "")}" title="${escapeHtml(fc.path || "")}">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="opacity:.6;flex-shrink:0"><path d="M4 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm5 1v3.5h3.5L9 3Z"/></svg>
+        <span class="cs-fname">${escapeHtml(fname)}</span>
+        <span class="cs-fpath">${escapeHtml(fc.path || "")}</span>
+      </button>
+      <div class="cs-stats">
+        ${added ? `<span class="cs-add">+${added}</span>` : ""}
+        ${removed ? `<span class="cs-rem">-${removed}</span>` : ""}
+      </div>
+      <button class="cs-diff-btn" data-diff-path="${escapeHtml(fc.path || "")}" title="View diff">diff</button>
+      <button class="cs-reject-btn" data-reject-path="${escapeHtml(fc.path || "")}" title="Revert this file">↩</button>
+    </div>`;
+  }).join("");
+
+  els.changesetPanel.classList.remove("hidden");
+  els.changesetPanel.innerHTML = `
+    <div class="cs-head">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.7;flex-shrink:0"><path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>
+      <span class="cs-title">${changes.length} file${changes.length === 1 ? "" : "s"} changed</span>
+      <span class="cs-summary">${totalAdded ? `<span class="cs-add">+${totalAdded}</span>` : ""}${totalRemoved ? `<span class="cs-rem"> -${totalRemoved}</span>` : ""}</span>
+      <div class="cs-actions">
+        <button class="cs-accept-all" title="Accept all changes (keep files as written)">Accept all</button>
+        <button class="cs-reject-all" title="Revert all changes via git">Revert all</button>
+      </div>
+    </div>
+    <div class="cs-list">${rows}</div>`;
 }
 
 function updateActivityStrip() {
@@ -1288,6 +1336,8 @@ window.addEventListener("message", (event) => {
       state.messages = [];
       state.currentSessionId = null;
       state.streaming = false;
+      state.sessionFileChanges = [];
+      updateChangesetPanel();
       updateSendButton();
       renderMessages();
       renderSessionsList();
@@ -1310,13 +1360,21 @@ function handleAgentEvent(event) {
   } else if (event.type === "text") {
     assistant.content = (assistant.content || "") + (event.content || "");
   } else if (event.type === "file_change") {
-    // Accumulate file changes for diff review card
+    // Per-message accumulation (for per-message card)
     const existing = assistant.fileChanges.findIndex((fc) => fc.path === event.path);
     if (existing >= 0) {
-      assistant.fileChanges[existing] = event; // last write wins
+      assistant.fileChanges[existing] = event;
     } else {
       assistant.fileChanges.push(event);
     }
+    // Session-level accumulation (for changeset panel)
+    const sessionIdx = state.sessionFileChanges.findIndex((fc) => fc.path === event.path);
+    if (sessionIdx >= 0) {
+      state.sessionFileChanges[sessionIdx] = event;
+    } else {
+      state.sessionFileChanges.push(event);
+    }
+    updateChangesetPanel();
   } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
     assistant.events.push(event);
   } else if (event.type === "error") {
@@ -1551,6 +1609,47 @@ els.messages.addEventListener("click", (event) => {
     if (fc?.diff) {
       vscode.postMessage({ type: "showDiff", path: fc.path, diff: fc.diff });
     }
+  }
+});
+
+// Changeset panel click handling
+els.changesetPanel?.addEventListener("click", (event) => {
+  // Open file
+  const openBtn = event.target.closest(".cs-file-btn");
+  if (openBtn) {
+    vscode.postMessage({ type: "openWorkspaceFile", path: openBtn.dataset.openPath });
+    return;
+  }
+  // View diff for single file
+  const diffBtn = event.target.closest(".cs-diff-btn");
+  if (diffBtn) {
+    const path = diffBtn.dataset.diffPath;
+    const fc = state.sessionFileChanges.find((c) => c.path === path);
+    if (fc?.diff) vscode.postMessage({ type: "showDiff", path: fc.path, diff: fc.diff });
+    return;
+  }
+  // Revert single file
+  const rejectBtn = event.target.closest(".cs-reject-btn");
+  if (rejectBtn) {
+    const path = rejectBtn.dataset.rejectPath;
+    vscode.postMessage({ type: "revertFile", path });
+    state.sessionFileChanges = state.sessionFileChanges.filter((fc) => fc.path !== path);
+    updateChangesetPanel();
+    return;
+  }
+  // Accept all
+  if (event.target.closest(".cs-accept-all")) {
+    state.sessionFileChanges = [];
+    updateChangesetPanel();
+    return;
+  }
+  // Revert all
+  if (event.target.closest(".cs-reject-all")) {
+    const paths = state.sessionFileChanges.map((fc) => fc.path);
+    vscode.postMessage({ type: "revertFiles", paths });
+    state.sessionFileChanges = [];
+    updateChangesetPanel();
+    return;
   }
 });
 
