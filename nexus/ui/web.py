@@ -198,6 +198,7 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .think-box.disc.disc-open .think-disc-arrow{transform:rotate(90deg)}
 @keyframes thinkPulse{0%,100%{opacity:.26;transform:translateY(0)}50%{opacity:1;transform:translateY(-1px)}}
 @keyframes thinkBars{0%,100%{transform:scaleY(.55);opacity:.34}50%{transform:scaleY(1);opacity:1}}
+.web-abar-s{display:inline-block;width:2px;border-radius:999px;background:color-mix(in srgb,var(--blue) 80%,#9cc2ff 20%);animation:thinkBars .95s ease-in-out infinite}
 .wsess-item{display:flex;align-items:center;gap:4px;padding:7px 6px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:background .1s}
 .wsess-item:hover{background:rgba(255,255,255,.05)}
 .wsess-active{background:rgba(88,166,255,.1)!important;border-color:rgba(88,166,255,.25)!important}
@@ -577,6 +578,14 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
       <div style="font-size:15px;font-weight:500;color:var(--text)">开始与本地模型对话</div>
       <div style="font-size:12px;margin-top:8px;opacity:.6">自动注入代码上下文与历史记忆</div>
     </div>
+  </div>
+  <div id="web-activity-strip" style="display:none;align-items:center;gap:8px;padding:5px 10% 4px;flex-shrink:0;border-top:1px solid var(--border);background:var(--surface1,var(--bg))">
+    <div id="web-activity-bars" style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0">
+      <span class="web-abar-s" style="height:7px"></span><span class="web-abar-s" style="height:11px;animation-delay:.12s"></span><span class="web-abar-s" style="height:6px;animation-delay:.24s"></span><span class="web-abar-s" style="height:9px;animation-delay:.36s"></span>
+    </div>
+    <span id="web-activity-title" style="font-size:11px;font-weight:600;color:var(--text);flex-shrink:0"></span>
+    <span style="font-size:11px;color:var(--fg-muted);opacity:.5;flex-shrink:0">·</span>
+    <span id="web-activity-sub" style="font-size:11px;color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0"></span>
   </div>
   <div style="padding:12px 10% 20px;flex-shrink:0">
     <div id="chat-dir-picker" style="display:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px">
@@ -1651,6 +1660,7 @@ async function sendChat() {
       }
       await _handleAgentStream(resp, els, _chatMode)
     } catch(e) {
+      _hideActivityStrip()
       els.content.innerHTML = '<span style="color:#f85149">错误: ' + _escHtml(e.message) + '</span>'
     } finally {
       _chatStreaming = false
@@ -1746,10 +1756,26 @@ async function sendChat() {
 }
 
 // ── Agent / Plan stream handler ───────────────────────────────────────────────
+function _setActivityStrip(title, sub) {
+  const strip = document.getElementById('web-activity-strip')
+  if (!strip) return
+  strip.style.display = 'flex'
+  const t = document.getElementById('web-activity-title')
+  const s = document.getElementById('web-activity-sub')
+  if (t) t.textContent = title || ''
+  if (s) s.textContent = sub || ''
+}
+
+function _hideActivityStrip() {
+  const strip = document.getElementById('web-activity-strip')
+  if (strip) strip.style.display = 'none'
+}
+
 async function _handleAgentStream(resp, els, mode) {
   const reader = resp.body.getReader()
   const dec = new TextDecoder()
   let buf = '', fullText = ''
+  _setActivityStrip(mode === 'plan' ? 'Planning' : 'Thinking', 'Preparing the next action')
     els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
 
   // ── Plan mode helpers ─────────────────────────────────────────────────────
@@ -1850,6 +1876,7 @@ async function _handleAgentStream(resp, els, mode) {
 
       // ── plan ───────────────────────────────────────────────────────────
       if (evt.type === 'plan') {
+        _setActivityStrip('Planning', `${(evt.steps || []).length} steps`)
         els.setThinkingState('Planning…')
         _renderPlan(evt.steps || [])
       }
@@ -1860,6 +1887,7 @@ async function _handleAgentStream(resp, els, mode) {
         if (dot) dot.className = 'step-dot dot-running'
         const meta = document.getElementById('step-meta-' + evt.index)
         if (meta) meta.textContent = 'Running…'
+        _setActivityStrip('Working', evt.description || `Step ${evt.index + 1}`)
         els.setThinkingState(`Working · step ${evt.index + 1}`)
       }
 
@@ -1884,30 +1912,38 @@ async function _handleAgentStream(resp, els, mode) {
           bodyEl.textContent = (bodyEl.textContent || '') + (evt.content || '')
           els.scroll()
         }
+        _setActivityStrip('Thinking', 'Reasoning through the problem')
         els.setThinkingState('Thinking…')
       }
 
       // ── tool_call ──────────────────────────────────────────────────────
       else if (evt.type === 'tool_call') {
+        const summary = _toolSummary(evt)
         if (stepIdx >= 0) {
           // Plan mode: show what's happening inside the step drawer
           const d = _getDrawer(stepIdx)
           if (d) {
             d.classList.add('open')
             const prev = d.dataset.log || ''
-            d.dataset.log = prev + `• ${_toolSummary(evt)}\n`
+            d.dataset.log = prev + `• ${summary}\n`
             d.textContent = d.dataset.log
           }
+          _setActivityStrip('Working', summary)
         } else {
           // Agent mode: single status line
-          _updateAgentStatus('Working · ' + _toolSummary(evt))
-          _appendThinkingStep(_toolSummary(evt))
+          _updateAgentStatus('Working · ' + summary)
+          _appendThinkingStep(summary)
+          _setActivityStrip('Working', summary)
         }
       }
 
       // ── tool_result ────────────────────────────────────────────────────
       else if (evt.type === 'tool_result') {
-        if (stepIdx < 0) _updateAgentStatus(evt.duration_ms ? `Completed in ${_formatSecs(evt.duration_ms)}` : 'Completed')
+        if (stepIdx < 0) {
+          const label = evt.duration_ms ? `Done in ${_formatSecs(evt.duration_ms)}` : 'Done'
+          _updateAgentStatus(label)
+          _setActivityStrip('Working', label)
+        }
       }
 
       // ── text ───────────────────────────────────────────────────────────
@@ -1934,6 +1970,7 @@ async function _handleAgentStream(resp, els, mode) {
 
       // ── done ───────────────────────────────────────────────────────────
       else if (evt.type === 'done') {
+        _hideActivityStrip()
         els.stopThinking(mode === 'plan' ? 'Plan completed' : 'Completed')
         _finishAgentIndicator()
         if (fullText) {

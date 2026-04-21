@@ -98,7 +98,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
 | AG-1 | 引入任务对象模型：pending / inspecting / planning / editing / completed / errored | P1 | 📋 计划中 | 各端可共享统一任务状态 |
-| AG-2 | 默认使用紧凑活动摘要替代原始工具卡片 | P0 | 🔄 进行中 | 用户看到的是过程摘要，而不是调试卡片 |
+| AG-2 | 默认使用紧凑活动摘要替代原始工具卡片 | P0 | ✅ 已完成 | 底部 activity strip 实时显示 Thinking/Working 状态，完成后折叠为 disclosure |
 | AG-3 | 详细 trace 收到 disclosure / debug 模式后 | P1 | 📋 计划中 | 高级可观测性保留，但主体验不被污染 |
 | AG-4 | 后端直接输出"当前在做什么"的结构化状态摘要 | P1 | 📋 计划中 | 前端不必再从工具名反推语义状态 |
 | AG-5 | 任务级 cancel / resume / retry（含服务端取消信号） | P1 | 📋 计划中 | 长任务可管理、可恢复，停止按钮真正终止工具执行 |
@@ -106,8 +106,8 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | AG-7 | 上下文自动压缩（80k chars 阈值） | P0 | ✅ 已完成 | 长任务不因 context 溢出截断 |
 | AG-8 | Plan 步骤间传递完整 context（首步+近两步，6k 上限） | P1 | ✅ 已完成 | 计划步骤不因截断丢失早期关键事实 |
 | AG-9 | reasoning_content 渲染为可折叠 Thought 区块 | P0 | ✅ 已完成 | 思维链内容折叠展示，不污染主回答流 |
-| AG-10 | **agent loop 改流式 LLM 调用（stream: True）** | P0 | 📋 计划中 | LLM 思考期间 token 实时流出，消除静止感 |
-| AG-11 | **系统提示语言与用户语言一致（中文用户发中文系统提示）** | P1 | 📋 计划中 | 中文模型（Qwen 系列）指令遵从质量提升 |
+| AG-10 | **agent loop 改流式 LLM 调用（stream: True）** | P0 | ✅ 已完成 | LLM 思考期间 token 实时流出，消除静止感 |
+| AG-11 | **系统提示语言与用户语言一致（中文用户发中文系统提示）** | P1 | ✅ 已完成 | 中文模型（Qwen 系列）指令遵从质量提升 |
 | AG-12 | 模型能力检测：无 function calling 时降级到纯文本模式 | P1 | 📋 计划中 | 旧模型不再静默失败或死循环 |
 
 ---
@@ -118,15 +118,15 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| VS-1 | Composer 控制项收敛：首屏只保留 mode/model/send/context indicator | P0 | 🔄 进行中 | 主输入区更像产品，RAG/Memory/diagnostics 移出首屏 |
+| VS-1 | Composer 控制项收敛：首屏只保留 mode/model/send/context indicator | P0 | 🔄 进行中（本轮） | 主输入区更像产品，RAG/Memory/diagnostics 移出首屏 |
 | VS-2 | reasoning / permissions 移入次级设置 | P0 | ✅ 已完成 | 首屏复杂度明显降低 |
 | VS-3 | 编辑器右键入口：Ask / Explain / Refactor / Fix with Nexus | P0 | ✅ 已完成 | 用户可直接从代码发起工作流 |
 | VS-4 | diagnostics quick fix 集成 | P1 | ✅ 已完成 | 问题面板可直接触发修复 |
-| VS-5 | **diff-first apply 流程**（依赖 write_file 工具） | P0 | 🔄 进行中 | 改代码进入 review 界面，不再是 snippet 卡片 |
+| VS-5 | **diff-first apply 流程**（依赖 write_file 工具） | P0 | ✅ 已完成 | file_change 事件 + diff review 卡片，扩展内 side-by-side diff 查看 |
 | VS-6 | 顶部调试信息改为正式产品视图，可选 debug overlay | P1 | 📋 计划中 | 顶部更轻，但排障能力仍保留 |
 | VS-7 | 会话历史：分组、搜索、固定、工作区元数据 | P2 | 📋 计划中 | 历史记录可扩展，不会越用越乱 |
 | VS-8 | 扩展 smoke test 与回归验证 | P1 | 📋 计划中 | 扩展可发布性增强 |
-| VS-9 | **多文件变更集视图**：统一展示本次任务的所有文件改动 | P1 | 📋 计划中 | 用户可整体 accept/reject，不再逐文件手动确认 |
+| VS-9 | **多文件变更集视图**：统一展示本次任务的所有文件改动 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject，不再逐文件手动确认 |
 
 ---
 
@@ -136,7 +136,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| WB-1 | Web UI 思考态和活动摘要与扩展对齐 | P0 | 🔄 进行中 | 两端过程语言一致（thinking block 已对齐） |
+| WB-1 | Web UI 思考态和活动摘要与扩展对齐 | P0 | ✅ 已完成 | 底部 activity strip 两端一致，thinking block 折叠展示 |
 | WB-2 | 将后台管理与日常对话进一步解耦 | P1 | 📋 计划中 | 用户进入页面时优先看到可用对话产品 |
 | WB-3 | 强化项目/索引健康状态展示 | P1 | 📋 计划中 | 索引失败和项目状态一眼可见 |
 | WB-4 | 补齐与扩展一致的 patch/apply/review 语义 | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
@@ -174,10 +174,10 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| SEC-1 | 重设计 `_is_safe` 白名单：读取层（ls/cat/grep/git/stat/find）/ 构建层（python/npm，需用户授权）/ 执行层（明确拒绝） | P0 | 📋 计划中 | python/curl 不再默认安全 |
-| SEC-2 | `resolve_path` 加路径沙箱：workspace_root 外路径拒绝访问 | P0 | 📋 计划中 | 路径穿越被系统层拦截 |
-| SEC-3 | `fetch_url` 过滤内网地址（127.x / 192.168.x / 10.x / 169.254.x / ::1） | P0 | 📋 计划中 | SSRF 向量封堵 |
-| SEC-4 | 引入结构化 `write_file(path, content)` 和 `str_replace(path, old, new)` 工具 | P0 | 📋 计划中 | 写操作有明确工具入口，diff-first 流程的硬性前提 |
+| SEC-1 | 重设计 `_is_safe` 白名单：读取层（ls/cat/grep/git/stat/find）/ 构建层（python/npm，需用户授权）/ 执行层（明确拒绝） | P0 | ✅ 已完成 | python/curl 移出安全层，三层分类体系上线 |
+| SEC-2 | `resolve_path` 加路径沙箱：workspace_root 外路径拒绝访问 | P0 | ✅ 已完成 | 路径穿越被系统层拦截 |
+| SEC-3 | `fetch_url` 过滤内网地址（127.x / 192.168.x / 10.x / 169.254.x / ::1） | P0 | ✅ 已完成 | SSRF 向量封堵 |
+| SEC-4 | 引入结构化 `write_file(path, content)` 和 `str_replace(path, old, new)` 工具 | P0 | ✅ 已完成 | write_file + str_replace 均已实现，生成 unified diff |
 | SEC-5 | 前端工具审批 UI：run_command / write_file 触发 allow/deny 确认 | P1 | 📋 计划中 | 危险操作执行前可被用户拦截 |
 | SEC-6 | tool result 来源标记，防止 prompt injection | P1 | 📋 计划中 | 外部内容不能伪装成用户指令 |
 | SEC-7 | 工具执行审计日志：工具名、参数摘要、时间、结果摘要 | P2 | 📋 计划中 | 出问题时有可追溯记录 |
@@ -213,10 +213,10 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| ED-1 | 后端 `write_file` 工具（完整写入）+ `str_replace` 工具（精确替换）| P0 | 📋 计划中 | Agent 可通过工具调用结构化写文件 |
-| ED-2 | `file_change` SSE 事件：携带 path / before / after / unified_diff | P0 | 📋 计划中 | 前端有稳定事件消费写操作 |
-| ED-3 | VS Code 扩展 diff review 卡片：高亮 diff + accept/reject | P0 | 📋 计划中 | 修改类请求先进入 review，不再是 snippet 卡片 |
-| ED-4 | 多文件变更集 panel：本次任务所有改动文件的统一视图 | P1 | 📋 计划中 | 用户可整体 accept/reject |
+| ED-1 | 后端 `write_file` 工具（完整写入）+ `str_replace` 工具（精确替换）| P0 | ✅ 已完成 | Agent 可通过工具调用结构化写文件，返回 unified diff |
+| ED-2 | `file_change` SSE 事件：携带 path / before / after / unified_diff | P0 | ✅ 已完成 | 前端有稳定事件消费写操作 |
+| ED-3 | VS Code 扩展 diff review 卡片：高亮 diff + accept/reject | P0 | ✅ 已完成 | file_change 事件渲染为卡片，支持 side-by-side diff 查看 |
+| ED-4 | 多文件变更集 panel：本次任务所有改动文件的统一视图 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject |
 | ED-5 | 变更集回滚：reject all → git checkout 恢复到任务开始时状态 | P1 | 📋 计划中 | 任何修改操作都可安全撤销 |
 | ED-6 | Web UI 补齐 file_change 渲染（与扩展对齐） | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
 
@@ -224,32 +224,27 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 ## 当前 P0 执行快照
 
-### 已完成
+### 已完成（截至 v0.5.3）
 
 - 结构化仓库检查（BG-1/2/3）：preflight + verified tree + fact guardrails
 - 项目路由绑定（PI-2/3/6）：workspace_root 从服务端 meta 回填，Web UI 不再依赖 localStorage
 - VS Code 编辑器右键入口（VS-3）+ diagnostics quick fix（VS-4）
-- ReAct 增强（AG-6/7/8/9）：并行工具、auto compaction、完整 plan context、thinking block
-- 安全分析：确认 SEC-1/2/3 为高风险缺陷，已列入 M2
+- ReAct 增强（AG-6/7/8/9/10/11）：并行工具、auto compaction、完整 plan context、thinking block、streaming LLM、语言自适应
+- 安全护栏（SEC-1/2/3/4）：命令三层分类、路径沙箱、SSRF 防护、write_file/str_replace 工具
+- 编辑链路（ED-1/2/3）：write_file + str_replace + file_change SSE + VS Code diff review 卡片
+- 底部 activity strip（AG-2 / WB-1）：两端 Claude-style Noodling 栏，streaming 期间实时显示
 
-### 正在进行
+### 正在进行（本轮）
 
-- AG-2：工具卡片向活动摘要收敛（VS Code 扩展）
-- VS-1：Composer 控制项最终收敛
-- VS-5 / ED 系列：diff-first 编辑链路（依赖 SEC-4 write_file 工具）
-- WB-1：Web UI 思考态与扩展对齐
+- **VS-1**：Composer 控制项首屏收敛（RAG/Memory/diagnostics 移出主界面）
+- **VS-9 / ED-4**：多文件变更集 panel，统一 accept/reject
 
-### 本轮实施目标（M2 + M3 起点）
+### 下一轮
 
-按照以下顺序实施：
-
-1. **SEC-1** — 修复 `_is_safe` 白名单（安全缺陷，立即修）
-2. **SEC-2** — 路径沙箱（安全缺陷，立即修）
-3. **SEC-3** — SSRF 防护（安全缺陷，立即修）
-4. **AG-10** — agent loop 改流式 LLM（消除响应静止感）
-5. **AG-11** — 系统提示语言一致性
-6. **ED-1** — write_file + str_replace 工具（diff-first 链路前提）
-7. **ED-2/3** — file_change 事件 + VS Code review 卡片
+- SEC-5：工具执行审批 UI（allow/deny 确认）
+- AG-5：任务级 cancel（服务端终止信号）
+- ED-5：变更集回滚（git checkout）
+- AG-1：任务对象模型
 
 ---
 

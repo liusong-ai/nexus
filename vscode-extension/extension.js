@@ -1165,9 +1165,11 @@ class NexusViewProvider {
   <div class="app">
     <div class="topbar">
       <div class="topbar-head">
-        <div class="topbar-title">Nexus</div>
+        <div class="topbar-left">
+          <div class="topbar-title">Nexus</div>
+          <div id="workspaceInfo" class="topbar-ws-badge">No workspace</div>
+        </div>
         <div class="topbar-meta">
-          <div id="workspaceName" class="topbar-subtitle">Current workspace</div>
         <button id="newChatBtn" class="icon-btn" aria-label="New conversation" title="New conversation">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>
         </button>
@@ -1185,7 +1187,8 @@ class NexusViewProvider {
         </button>
         </div>
       </div>
-      <div class="topbar-debug">
+      <!-- Debug overlay: hidden by default, toggled via settings -->
+      <div class="topbar-debug hidden" id="topbarDebug">
         <div id="workspaceRoot" class="topbar-root">No workspace root</div>
         <div id="workspaceSource" class="topbar-root-source">No source</div>
       </div>
@@ -1207,6 +1210,8 @@ class NexusViewProvider {
     </div>
 
     <div id="messages" class="messages"></div>
+
+    <div id="activity-strip" class="activity-strip hidden" aria-live="polite" aria-label="Agent activity"></div>
 
     <div class="composer">
       <textarea id="prompt" rows="2" placeholder="Ask Nexus about this workspace..."></textarea>
@@ -1336,9 +1341,16 @@ class NexusViewProvider {
         <input id="baseUrl" type="text" placeholder="http://127.0.0.1:8000" />
         <div class="row">
           <div class="grow">
-            <label>Workspace</label>
-            <div id="workspaceInfo" class="readonly-field">Current workspace</div>
+            <label>Workspace root</label>
+            <div id="workspaceName" class="readonly-field" style="font-size:11px">No workspace</div>
           </div>
+        </div>
+        <div class="row toggles" style="margin-top:2px">
+          <label><input id="useRag" type="checkbox" checked /> RAG</label>
+          <label><input id="useMemory" type="checkbox" checked /> Memory</label>
+          <label><input id="includeEditorContext" type="checkbox" checked /> Editor context</label>
+          <label><input id="includeSelection" type="checkbox" checked /> Selection</label>
+          <label><input id="includeDiagnostics" type="checkbox" checked /> Diagnostics</label>
         </div>
         <div class="row">
           <div class="grow">
@@ -1357,15 +1369,6 @@ class NexusViewProvider {
               <option value="thinking">Thinking</option>
             </select>
           </div>
-        </div>
-        <div class="row toggles">
-          <label><input id="useRag" type="checkbox" checked /> RAG</label>
-          <label><input id="useMemory" type="checkbox" checked /> Memory</label>
-        </div>
-        <div class="row toggles">
-          <label><input id="includeEditorContext" type="checkbox" checked /> Editor context</label>
-          <label><input id="includeSelection" type="checkbox" checked /> Selection</label>
-          <label><input id="includeDiagnostics" type="checkbox" checked /> Diagnostics</label>
         </div>
         <div class="context-inline">
           <div id="editorContextSummary" class="context-summary">No active editor.</div>

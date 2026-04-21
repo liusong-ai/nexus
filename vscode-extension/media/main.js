@@ -78,6 +78,7 @@ const els = {
   patchPreviewFiles: document.getElementById("patchPreviewFiles"),
   closePatchPreview: document.getElementById("closePatchPreview"),
   applyPatchPreview: document.getElementById("applyPatchPreview"),
+  activityStrip: document.getElementById("activity-strip"),
   rejectPatchPreview: document.getElementById("rejectPatchPreview"),
 };
 
@@ -448,19 +449,33 @@ function renderAssistant(message, messageIndex) {
   return `${meta}${timeline}${thinking}${answer}${fileChangesCard}${codeActions}${retryBtn}${worktreeCard}`;
 }
 
+function updateActivityStrip() {
+  if (!els.activityStrip) return;
+  if (!state.streaming) {
+    els.activityStrip.classList.add("hidden");
+    els.activityStrip.innerHTML = "";
+    return;
+  }
+  const assistant = getLastAssistantMessage();
+  const events = assistant?.events || [];
+  const label = describeAssistantState(events, false);
+  els.activityStrip.classList.remove("hidden");
+  els.activityStrip.innerHTML = `
+    <div class="activity-strip-inner">
+      <div class="activity-strip-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <span class="activity-strip-title">${escapeHtml(label.title)}</span>
+      <span class="activity-strip-sep">·</span>
+      <span class="activity-strip-sub">${escapeHtml(label.subtitle)}</span>
+    </div>`;
+}
+
 function renderThinkingStatus(message, events, complete) {
   const hasThinkingText = Boolean((message.thinking || "").trim());
   const stateLabel = describeAssistantState(events, complete);
   const activityEntries = getAgentActivityEntries(events);
   if (!complete) {
-    return `<div class="thinking thinking-inline active">
-      <div class="thinking-inline-main">
-        <span class="thinking-inline-label">${escapeHtml(stateLabel.title)}</span>
-        <span class="thinking-inline-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span class="thinking-inline-subtitle">${escapeHtml(stateLabel.subtitle)}</span>
-      </div>
-      <div class="thinking-inline-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-    </div>`;
+    // Activity shown in bottom strip — no inline block while streaming
+    return "";
   }
 
   if (!hasThinkingText && !activityEntries.length) return "";
@@ -1013,6 +1028,7 @@ function sendPrompt() {
   state.thinkingBuffer = "";
   renderMessages();
   updateSendButton();
+  updateActivityStrip();
 
   // Build the last user message content — multimodal if images attached
   const buildLastUserContent = (textContent) => {
@@ -1045,7 +1061,7 @@ function sendPrompt() {
     requestId,
     type: "send",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.workspaceName.dataset.project || "",
+    project: els.workspaceInfo?.dataset?.project || "",
     model: els.model.value,
     mode: state.mode,
     modePreset: state.modePreset,
@@ -1079,9 +1095,15 @@ window.addEventListener("message", (event) => {
         updateSendButton();
       }
       els.baseUrl.value = message.baseUrl || "";
-      els.workspaceName.dataset.project = message.project || "";
-      els.workspaceName.textContent = message.project || "No workspace";
-      if (els.workspaceInfo) els.workspaceInfo.textContent = message.project || "No workspace";
+      // workspaceInfo = topbar badge (stores project id + shows health summary)
+      if (els.workspaceInfo) {
+        els.workspaceInfo.dataset.project = message.project || "";
+        els.workspaceInfo.textContent = message.project || "No workspace";
+      }
+      // workspaceName = settings modal path display
+      if (els.workspaceName) {
+        els.workspaceName.textContent = message.workspacePath || message.project || "No workspace";
+      }
       if (els.workspaceRoot) {
         els.workspaceRoot.textContent = message.workspacePath || "No workspace root";
         els.workspaceRoot.title = message.workspacePath || "";
@@ -1157,6 +1179,7 @@ window.addEventListener("message", (event) => {
         scrollIfNeeded();
       }
       updateModeHint();
+      updateActivityStrip();
       break;
     }
     case "chunk": {
@@ -1184,6 +1207,7 @@ window.addEventListener("message", (event) => {
         const assistant = getAssistantByRequestId(requestId);
         if (assistant) assistant.finishedAt = Date.now();
       }
+      updateActivityStrip();
       updateSendButton();
       renderMessages();
       updateModeHint();
@@ -1305,6 +1329,7 @@ function handleAgentEvent(event) {
 
   renderMessages();
   updateModeHint();
+  updateActivityStrip();
 }
 
 function renderFileChanges(fileChanges) {
@@ -1339,31 +1364,28 @@ function renderFileChanges(fileChanges) {
 }
 
 function renderProjectHealth(health) {
-  const projectName = els.workspaceName?.dataset?.project || "No workspace";
+  const projectName = els.workspaceInfo?.dataset?.project || "No workspace";
   if (els.workspaceInfo) {
+    // Topbar badge: project name + compact health indicator
     if (!health) {
       els.workspaceInfo.textContent = projectName;
+      els.workspaceInfo.className = "topbar-ws-badge";
     } else if (health.error) {
-      els.workspaceInfo.textContent = `${projectName} • index status unavailable`;
+      els.workspaceInfo.textContent = projectName;
+      els.workspaceInfo.className = "topbar-ws-badge ws-badge-warn";
     } else if (!health.indexed) {
-      els.workspaceInfo.textContent = `${projectName} • not indexed`;
+      els.workspaceInfo.textContent = `${projectName} · not indexed`;
+      els.workspaceInfo.className = "topbar-ws-badge ws-badge-warn";
     } else if (health.empty) {
-      els.workspaceInfo.textContent = `${projectName} • empty index`;
+      els.workspaceInfo.textContent = `${projectName} · empty`;
+      els.workspaceInfo.className = "topbar-ws-badge ws-badge-warn";
     } else if (health.stale) {
-      els.workspaceInfo.textContent = `${projectName} • stale index • ${health.indexed_files || 0} files`;
+      els.workspaceInfo.textContent = `${projectName} · stale`;
+      els.workspaceInfo.className = "topbar-ws-badge ws-badge-warn";
     } else {
-      els.workspaceInfo.textContent = `${projectName} • indexed • ${health.indexed_files || 0} files • ${health.vector_nodes || 0} nodes`;
+      els.workspaceInfo.textContent = `${projectName} · ${health.indexed_files || 0} files`;
+      els.workspaceInfo.className = "topbar-ws-badge ws-badge-ok";
     }
-  }
-  if (els.workspaceSource) {
-    const base = els.workspaceSource.textContent || "";
-    if (!health || health.error) return;
-    let suffix = "";
-    if (!health.indexed) suffix = " • not indexed";
-    else if (health.empty) suffix = " • empty index";
-    else if (health.stale) suffix = " • stale";
-    else suffix = " • indexed";
-    els.workspaceSource.textContent = base.replace(/\s•\s(?:not indexed|empty index|stale index|indexed)$/,"") + suffix;
   }
 }
 
@@ -1407,7 +1429,7 @@ els.indexWorkspace.addEventListener("click", () => {
   vscode.postMessage({
     type: "indexWorkspace",
     baseUrl: els.baseUrl.value.trim(),
-    project: els.workspaceName.dataset.project || "",
+    project: els.workspaceInfo?.dataset?.project || "",
     workspacePath: els.indexWorkspace.dataset.workspacePath || "",
   });
 });
