@@ -587,52 +587,157 @@ textarea {
 
 .thinking {
   margin-bottom: 8px;
-  padding: 7px 9px 6px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--vscode-textCodeBlock-background) 93%, #0f161f 7%);
-  border: 1px solid color-mix(in srgb, var(--vscode-widget-border) 45%, transparent);
 }
 
-.thinking.active {
-  border-color: color-mix(in srgb, var(--vscode-textLink-foreground) 38%, transparent);
-}
-
-.thinking.complete {
-  border-color: color-mix(in srgb, #3fb950 34%, transparent);
-}
-
-.thinking-head {
+.thinking-inline {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 4px;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  padding: 4px 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-panel-border) 38%, transparent);
 }
 
-.thinking-title {
+.thinking-inline-main {
+  min-width: 0;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.thinking-inline-label {
   font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--vscode-foreground) 84%, #f2f2f2 16%);
+  flex-shrink: 0;
+}
+
+.thinking-inline-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: color-mix(in srgb, var(--vscode-descriptionForeground) 82%, var(--vscode-textLink-foreground) 18%);
+}
+
+.thinking-inline-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.thinking-inline-dots span {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 78%, #9fc1ff 22%);
+  opacity: 0.28;
+  animation: thinking-pulse 1.15s ease-in-out infinite;
+}
+
+.thinking-inline-dots span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.thinking-inline-dots span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+.thinking-inline-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.thinking-inline-bars span {
+  width: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground) 72%, #9cc2ff 28%);
+  animation: thinking-bars 0.95s ease-in-out infinite;
+}
+
+.thinking-inline-bars span:nth-child(1) { height: 8px; }
+.thinking-inline-bars span:nth-child(2) { height: 12px; animation-delay: 0.12s; }
+.thinking-inline-bars span:nth-child(3) { height: 7px; animation-delay: 0.24s; }
+.thinking-inline-bars span:nth-child(4) { height: 10px; animation-delay: 0.36s; }
+
+.thinking-disclosure {
+  border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border) 30%, transparent);
+  padding-top: 6px;
+}
+
+.thinking-disclosure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+.thinking-disclosure-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.thinking-disclosure-title {
+  font-size: 10px;
   font-weight: 600;
   color: var(--vscode-foreground);
 }
 
-.thinking-subtitle {
+.thinking-disclosure-meta {
   font-size: 10px;
-  color: var(--vscode-descriptionForeground);
-  opacity: 0.8;
-}
-
-.thinking.active .thinking-subtitle {
-  color: color-mix(in srgb, var(--vscode-textLink-foreground) 72%, var(--vscode-descriptionForeground) 28%);
-}
-
-.thinking.complete .thinking-subtitle {
   color: color-mix(in srgb, #3fb950 78%, var(--vscode-descriptionForeground) 22%);
 }
 
 .thinking-body {
+  margin-top: 8px;
   font-size: 10px;
   line-height: 1.42;
   opacity: 0.88;
   white-space: pre-wrap;
+}
+
+.thinking-activity {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border) 24%, transparent);
+}
+
+.thinking-activity-label {
+  margin-bottom: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--vscode-descriptionForeground) 88%, var(--vscode-foreground) 12%);
+}
+
+.thinking-status-icon {
+  flex-shrink: 0;
+}
+
+.thinking-status-icon.done {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #3fb950;
+  box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.12);
+}
+
+.thinking-status-icon.done.mini {
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+  margin-top: 4px;
 }
 
 .think-steps {
@@ -652,6 +757,32 @@ textarea {
 
 .think-step.done {
   color: var(--vscode-foreground);
+}
+
+.think-step.compact {
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 10.5px;
+  line-height: 1.38;
+}
+
+.think-step-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.think-step-duration {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.72;
+}
+
+.thinking-activity-more {
+  font-size: 9.5px;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.82;
+  padding-left: 12px;
 }
 
 .answer {
@@ -687,16 +818,25 @@ textarea {
   }
 }
 
+@keyframes thinking-pulse {
+  0%, 100% { opacity: 0.26; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-1px); }
+}
+
+@keyframes thinking-bars {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.34; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
 .code-actions {
-  margin-top: 8px;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
 .code-actions.compact {
-  border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border) 42%, transparent);
-  padding-top: 6px;
+  padding-top: 2px;
 }
 
 .code-actions-summary {
@@ -733,8 +873,8 @@ textarea {
 .code-actions-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 7px;
+  gap: 5px;
+  margin-top: 6px;
 }
 
 .code-action-card {
@@ -757,10 +897,33 @@ textarea {
   color: var(--vscode-descriptionForeground);
 }
 
+.code-action-card.minimal {
+  padding: 4px 0 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+}
+
 .code-action-buttons {
   display: flex;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.answer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 2px;
+}
+
+.answer-actions-label {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  opacity: 0.82;
 }
 
 .inline-action {
@@ -775,6 +938,8 @@ textarea {
 
 .inline-action.subtle {
   background: transparent;
+  border-color: color-mix(in srgb, var(--vscode-panel-border) 45%, transparent);
+  color: color-mix(in srgb, var(--vscode-foreground) 82%, var(--vscode-descriptionForeground) 18%);
 }
 
 .inline-action.primary {

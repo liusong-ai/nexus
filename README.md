@@ -421,7 +421,9 @@ nexus/
     ├── rag.md
     ├── mcp.md
     ├── api.md
-    └── agents.md
+    ├── agents.md
+    ├── product-plan.md
+    └── product-plan.zh-CN.md
 ```
 
 ---
@@ -452,6 +454,8 @@ ruff check nexus/ tests/
 - [MCP Server](docs/mcp.md)
 - [REST API Reference](docs/api.md)
 - [Agent Integration](docs/agents.md)
+- [Productization Plan](docs/product-plan.md)
+- [Productization Plan (Chinese)](docs/product-plan.zh-CN.md)
 - [Architecture](ARCHITECTURE.md)
 
 ---

@@ -370,23 +370,17 @@ function renderAssistant(message, messageIndex) {
     // the currently-running step bar stays pinned at the bottom so the user
     // always sees what's happening next to the latest content.
     const doneSteps = renderDoneSteps(events);
-    const thinking = message.thinking
-      ? `<div class="thinking active"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">Streaming trace</div></div><div class="thinking-body">${escapeHtml(normalizeContentSpacing(message.thinking))}</div></div>`
-      : "";
+    const thinking = renderThinkingStatus(message, events, false);
     const answer = message.content
       ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}<span class="streaming-cursor"></span></div>`
       : "";
     const activeBar = renderActiveStatusBar(events);
-    const isLoading = !message.content && !message.thinking && !events.length;
-    const loadingDots = isLoading ? `<div class="loading-dots"><span></span><span></span><span></span></div>` : "";
-    return `${meta}${doneSteps}${thinking}${answer}${activeBar}${loadingDots}`;
+    return `${meta}${doneSteps}${thinking}${answer}${activeBar}`;
   }
 
   // ── Completed layout ───────────────────────────────────────────────────────
   const timeline = renderTimeline(events);
-  const thinking = message.thinking
-    ? `<div class="thinking complete"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">Completed</div></div><div class="thinking-body">${escapeHtml(normalizeContentSpacing(message.thinking))}</div></div>`
-    : "";
+  const thinking = renderThinkingStatus(message, events, true);
   const answer = message.content
     ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}</div>`
     : "";
@@ -399,19 +393,76 @@ function renderAssistant(message, messageIndex) {
   return `${meta}${timeline}${thinking}${answer}${codeActions}${retryBtn}${worktreeCard}`;
 }
 
+function renderThinkingStatus(message, events, complete) {
+  const hasThinkingText = Boolean((message.thinking || "").trim());
+  const stateLabel = describeAssistantState(events, complete);
+  const activityEntries = getAgentActivityEntries(events);
+  if (!complete) {
+    return `<div class="thinking thinking-inline active">
+      <div class="thinking-inline-main">
+        <span class="thinking-inline-label">${escapeHtml(stateLabel.title)}</span>
+        <span class="thinking-inline-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="thinking-inline-subtitle">${escapeHtml(stateLabel.subtitle)}</span>
+      </div>
+      <div class="thinking-inline-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    </div>`;
+  }
+
+  if (!hasThinkingText && !activityEntries.length) return "";
+
+  const metaParts = ["Completed"];
+  if (activityEntries.length) {
+    metaParts.push(`${activityEntries.length} action${activityEntries.length === 1 ? "" : "s"}`);
+  }
+  const thinkingBody = hasThinkingText
+    ? `<div class="thinking-body">${escapeHtml(normalizeContentSpacing(message.thinking))}</div>`
+    : "";
+  const activityLog = activityEntries.length
+    ? renderAgentActivityLog(activityEntries)
+    : "";
+
+  return `<details class="thinking thinking-disclosure complete">
+    <summary class="thinking-disclosure-toggle">
+      <span class="thinking-status-icon done"></span>
+      <span class="thinking-disclosure-title">Thought process</span>
+      <span class="thinking-disclosure-meta">${escapeHtml(metaParts.join(" · "))}</span>
+    </summary>
+    ${thinkingBody}
+    ${activityLog}
+  </details>`;
+}
+
+function describeAssistantState(events, complete) {
+  const lastToolCall = [...events].reverse().find((event) => event?.type === "tool_call");
+  const runningStep = [...events].reverse().find((event) => event?.type === "step_start");
+  if (complete) {
+    return { title: "Thought process", subtitle: "Completed" };
+  }
+  if (lastToolCall?.summary) {
+    return {
+      title: "Working",
+      subtitle: lastToolCall.summary,
+    };
+  }
+  if (runningStep?.description) {
+    return {
+      title: "Planning",
+      subtitle: runningStep.description,
+    };
+  }
+  return {
+    title: "Thinking",
+    subtitle: "Preparing the next action",
+  };
+}
+
 // Renders only the completed/pending steps — the running step is excluded
 // so it can be shown at the bottom of the message instead.
 function renderDoneSteps(events) {
   const planEvent = events.find((e) => e?.type === "plan");
 
   if (!planEvent?.steps?.length) {
-    // Agent mode: pair completed tool_call + tool_result
-    const calls = events.filter((e) => e?.type === "tool_call");
-    const results = events.filter((e) => e?.type === "tool_result");
-    const completed = calls.filter((c) => results.some((r) => r.id === c.id));
-    if (!completed.length) return "";
-    const cards = completed.map((c) => renderToolCard(c, results.find((r) => r.id === c.id))).join("");
-    return `<div class="timeline"><div class="tool-cards">${cards}</div></div>`;
+    return "";
   }
 
   const rows = planEvent.steps
@@ -477,12 +528,7 @@ function renderActiveStatusBar(events) {
     </div>`;
   }
 
-  // Agent mode: show the in-flight tool_call (no result yet) as a running card
-  const calls = events.filter((e) => e?.type === "tool_call");
-  const resultIds = new Set(events.filter((e) => e?.type === "tool_result").map((e) => e.id));
-  const running = calls.filter((c) => !resultIds.has(c.id));
-  if (!running.length) return "";
-  return `<div class="timeline" style="margin-top:8px"><div class="tool-cards">${running.map((c) => renderToolCard(c, null)).join("")}</div></div>`;
+  return "";
 }
 
 function renderAssistantMeta(message) {
@@ -506,11 +552,40 @@ function renderTaskTimeline(events) {
   if (planEvent?.steps?.length) {
     return renderPlanQueue(planEvent.steps, events);
   }
-  const calls = events.filter((e) => e?.type === "tool_call");
-  const results = events.filter((e) => e?.type === "tool_result");
-  const cards = calls.map((c) => renderToolCard(c, results.find((r) => r.id === c.id))).join("");
-  if (!cards) return "";
-  return `<div class="timeline"><div class="tool-cards">${cards}</div></div>`;
+  return "";
+}
+
+function getAgentActivityEntries(events) {
+  const planEvent = events.find((event) => event?.type === "plan");
+  if (planEvent?.steps?.length) return [];
+  const resultsById = new Map(
+    events
+      .filter((event) => event?.type === "tool_result")
+      .map((event) => [event.id, event])
+  );
+  return events
+    .filter((event) => event?.type === "tool_call")
+    .map((event) => {
+      const result = resultsById.get(event.id);
+      return {
+        summary: toolSummary(event),
+        duration: result?.duration_ms ? formatDuration(result.duration_ms) : "",
+      };
+    })
+    .filter((entry) => entry.summary);
+}
+
+function renderAgentActivityLog(entries) {
+  const maxVisible = 8;
+  const visible = entries.slice(-maxVisible);
+  const hidden = entries.length - visible.length;
+  return `<div class="thinking-activity">
+    <div class="thinking-activity-label">Activity</div>
+    <div class="think-steps activity-steps">
+      ${hidden > 0 ? `<div class="thinking-activity-more">+${hidden} earlier actions</div>` : ""}
+      ${visible.map((entry) => `<div class="think-step done compact"><span class="thinking-status-icon done mini"></span><span class="think-step-text">${escapeHtml(entry.summary)}</span>${entry.duration ? `<span class="think-step-duration">${escapeHtml(entry.duration)}</span>` : ""}</div>`).join("")}
+    </div>
+  </div>`;
 }
 
 function renderPlanQueue(steps, events) {
@@ -676,27 +751,51 @@ function renderMessageWorktree(worktree) {
 function renderCodeActions(content, messageIndex) {
   const blocks = getActionableCodeBlocks(content);
   if (!blocks.length) return "";
-  const compact = blocks.length > 1;
+  const hasEditor = Boolean(state.editorContext?.hasEditor);
+  const patches = blocks.filter((block) => block.isPatch);
+  const snippets = blocks.filter((block) => !block.isPatch);
+  if (patches.length) {
+    return `
+      <div class="answer-actions patch-actions">
+        ${patches
+          .map(
+            (block, index) => `
+              <button class="inline-action subtle" data-action="preview-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Review patch</button>
+              <button class="inline-action" data-action="apply-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Apply patch</button>
+            `
+          )
+          .join("")}
+      </div>
+    `;
+  }
+  if (!hasEditor) return "";
+  if (snippets.length === 1) {
+    const block = snippets[0];
+    const blockIndex = blocks.indexOf(block);
+    return `
+      <div class="answer-actions snippet-actions">
+        <span class="answer-actions-label">Use in editor</span>
+        <button class="inline-action subtle" data-action="replace-selection" data-message="${messageIndex}" data-block="${blockIndex}">Replace selection</button>
+        <button class="inline-action subtle" data-action="insert-cursor" data-message="${messageIndex}" data-block="${blockIndex}">Insert at cursor</button>
+      </div>
+    `;
+  }
+  const compact = snippets.length > 1;
   return `
     <div class="code-actions${compact ? " compact" : ""}">
       <details class="code-actions-disclosure">
-        <summary class="code-actions-summary">${blocks.length === 1 ? "Code actions" : `${blocks.length} code actions`}</summary>
+        <summary class="code-actions-summary">${snippets.length === 1 ? "Snippet available" : `${snippets.length} snippets available`}</summary>
         <div class="code-actions-list">
-      ${blocks
+      ${snippets
         .map(
           (block, index) => `
-            <div class="code-action-card">
+            <div class="code-action-card minimal">
               <div class="code-action-head">
-                <div class="code-action-title">${block.isPatch ? "Patch" : "Snippet"} ${index + 1}${block.language ? ` • ${escapeHtml(block.language)}` : ""}</div>
+                <div class="code-action-title">Snippet ${index + 1}${block.language ? ` • ${escapeHtml(block.language)}` : ""}</div>
               </div>
               <div class="code-action-buttons">
-                ${
-                  block.isPatch
-                    ? `<button class="inline-action" data-action="preview-unified-diff" data-message="${messageIndex}" data-block="${index}">Preview Patch</button>
-                <button class="inline-action primary" data-action="apply-unified-diff" data-message="${messageIndex}" data-block="${index}">Apply Patch</button>`
-                    : `<button class="inline-action" data-action="replace-selection" data-message="${messageIndex}" data-block="${index}">Replace Selection</button>
-                <button class="inline-action" data-action="insert-cursor" data-message="${messageIndex}" data-block="${index}">Insert At Cursor</button>`
-                }
+                <button class="inline-action subtle" data-action="replace-selection" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Replace selection</button>
+                <button class="inline-action subtle" data-action="insert-cursor" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Insert at cursor</button>
               </div>
             </div>
           `

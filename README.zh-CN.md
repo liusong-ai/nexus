@@ -420,7 +420,9 @@ nexus/
     ├── rag.md
     ├── mcp.md
     ├── api.md
-    └── agents.md
+    ├── agents.md
+    ├── product-plan.md
+    └── product-plan.zh-CN.md
 ```
 
 ---
@@ -451,6 +453,8 @@ ruff check nexus/ tests/
 - [MCP Server](docs/mcp.md) — 所有工具的参数和返回格式
 - [REST API Reference](docs/api.md) — 端点参考和示例
 - [Agent Integration](docs/agents.md) — 各 Agent 接入详细步骤
+- [Productization Plan](docs/product-plan.md) — 产品化优化路线图（英文）
+- [产品化优化计划](docs/product-plan.zh-CN.md) — 本地长期维护的产品计划表
 - [Architecture](ARCHITECTURE.md) — 系统架构和设计决策
 
 ---

@@ -147,7 +147,7 @@ class NexusViewProvider {
     });
     this.postMessage({ type: "sessions", sessions: this._loadSessions(workspacePath) });
     await this.postEditorContext();
-    await this.postWorktree(config.get("apiBaseUrl", "http://127.0.0.1:8000"));
+    await this.postWorktree(undefined);
     await this.handleRefreshModels(config.get("apiBaseUrl", "http://127.0.0.1:8000"));
   }
 
@@ -159,12 +159,10 @@ class NexusViewProvider {
     });
   }
 
-  async postWorktree(baseUrl, requestId) {
+  async postWorktree(_baseUrl, requestId) {
     if (!this.view) return;
     try {
-      const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
-      if (!response.ok) throw new Error(`Worktree request failed: ${response.status}`);
-      const data = await response.json();
+      const data = await this.getWorkspaceWorktree();
       this.postMessage({ type: "worktree", data, requestId });
     } catch (error) {
       this.postMessage({
@@ -176,11 +174,9 @@ class NexusViewProvider {
   }
 
   // Returns the set of changed file paths from the worktree API (for before/after diff)
-  async getWorktreePaths(baseUrl) {
+  async getWorktreePaths(_baseUrl) {
     try {
-      const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
-      if (!response.ok) return new Set();
-      const data = await response.json();
+      const data = await this.getWorkspaceWorktree();
       return new Set((data.files || []).map((f) => f.path || "").filter(Boolean));
     } catch {
       return new Set();
@@ -188,12 +184,10 @@ class NexusViewProvider {
   }
 
   // Only posts a worktree card if files were added or modified during the request
-  async postWorktreeIfChanged(baseUrl, requestId, pathsBefore) {
+  async postWorktreeIfChanged(_baseUrl, requestId, pathsBefore) {
     if (!this.view) return;
     try {
-      const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
-      if (!response.ok) return;
-      const data = await response.json();
+      const data = await this.getWorkspaceWorktree();
       const files = data.files || [];
       // Keep only files that are new or weren't in the before snapshot
       const newFiles = files.filter((f) => f.path && !pathsBefore.has(f.path));
@@ -206,6 +200,105 @@ class NexusViewProvider {
     } catch {
       // silently ignore — worktree card is optional
     }
+  }
+
+  async getWorkspaceWorktree() {
+    const { workspacePath } = this.getCurrentWorkspace();
+    if (!workspacePath) {
+      return { summary: "", files: [] };
+    }
+
+    const path = require("path");
+    const cp = require("child_process");
+
+    const runGit = (args, cwd) => {
+      try {
+        return cp.execFileSync("git", args, {
+          cwd,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+        }).trimEnd();
+      } catch {
+        return "";
+      }
+    };
+
+    const repoRoot = runGit(["rev-parse", "--show-toplevel"], workspacePath);
+    if (!repoRoot) {
+      return { summary: "", files: [] };
+    }
+
+    const workspaceRoot = path.resolve(workspacePath);
+    const repoPath = path.resolve(repoRoot);
+    const workspacePrefix = workspaceRoot.startsWith(repoPath)
+      ? path.relative(repoPath, workspaceRoot).replace(/\\/g, "/")
+      : "";
+
+    const isInScope = (gitPath) => {
+      if (!gitPath) return false;
+      const normalized = gitPath.replace(/\\/g, "/");
+      if (!workspacePrefix) return true;
+      return normalized === workspacePrefix || normalized.startsWith(`${workspacePrefix}/`);
+    };
+
+    const toWorkspacePath = (gitPath) => {
+      const normalized = gitPath.replace(/\\/g, "/");
+      if (!workspacePrefix) return normalized;
+      if (normalized === workspacePrefix) return path.basename(workspaceRoot);
+      return normalized.startsWith(`${workspacePrefix}/`)
+        ? normalized.slice(workspacePrefix.length + 1)
+        : normalized;
+    };
+
+    const statusOut = runGit(["status", "--short"], repoRoot);
+    const numstatOut = runGit(["diff", "--numstat"], repoRoot);
+
+    const statusMap = new Map();
+    for (const line of statusOut.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const code = line.slice(0, 2).trim() || "??";
+      const rawPath = line.slice(3).trim().split(" -> ").pop();
+      if (!isInScope(rawPath)) continue;
+      statusMap.set(toWorkspacePath(rawPath), code);
+    }
+
+    const files = [];
+    let addedTotal = 0;
+    let deletedTotal = 0;
+    for (const line of numstatOut.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const parts = line.split("\t");
+      if (parts.length !== 3) continue;
+      const [addedRaw, deletedRaw, rawPath] = parts;
+      if (!isInScope(rawPath)) continue;
+      const added = /^\d+$/.test(addedRaw) ? Number(addedRaw) : 0;
+      const deleted = /^\d+$/.test(deletedRaw) ? Number(deletedRaw) : 0;
+      const relPath = toWorkspacePath(rawPath);
+      addedTotal += added;
+      deletedTotal += deleted;
+      files.push({
+        path: relPath,
+        status: statusMap.get(relPath) || "M",
+        added,
+        deleted,
+      });
+    }
+
+    for (const [relPath, code] of statusMap.entries()) {
+      if (files.some((file) => file.path === relPath)) continue;
+      files.push({
+        path: relPath,
+        status: code,
+        added: 0,
+        deleted: 0,
+      });
+    }
+
+    return {
+      repo: workspaceRoot,
+      summary: files.length ? `${files.length} file${files.length === 1 ? "" : "s"} changed` : "",
+      files,
+    };
   }
 
   async pushSelectionToComposer() {

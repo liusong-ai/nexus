@@ -166,15 +166,30 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .step-drawer{display:none;margin:0 0 4px 18px;padding:5px 8px;font-size:11px;color:var(--muted);border-left:2px solid var(--border);max-height:160px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.5}
 .step-drawer.open{display:block}
 .agent-result{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
-.think-box{display:none;margin-bottom:8px;padding:10px 12px;border:1px solid var(--border-s);border-radius:10px;background:rgba(255,255,255,.02)}
-.think-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.think-box{display:none;margin-bottom:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--blue) 24%,var(--border) 76%);border-radius:10px;background:linear-gradient(90deg,rgba(88,166,255,.045),rgba(88,166,255,.012) 34%,transparent 60%),rgba(255,255,255,.02);overflow:hidden}
+.think-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.think-head-copy{min-width:0;flex:1}
 .think-title{font-size:12px;color:var(--text);font-weight:600}
 .think-meta{font-size:11px;color:var(--muted)}
+.think-status-icon{flex-shrink:0}
+.think-status-icon.done{width:8px;height:8px;border-radius:50%;background:#3fb950;box-shadow:0 0 0 3px rgba(63,185,80,.12)}
+.think-status-icon.live{display:inline-flex;align-items:center;gap:2px;min-width:16px}
+.think-status-icon.live span{width:3px;height:3px;border-radius:50%;background:var(--blue);opacity:.3;animation:thinkPulse 1.2s ease-in-out infinite}
+.think-status-icon.live span:nth-child(2){animation-delay:.15s}
+.think-status-icon.live span:nth-child(3){animation-delay:.3s}
+.think-activity{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;margin-left:auto;opacity:.82}
+.think-activity span{width:2px;border-radius:999px;background:color-mix(in srgb,var(--blue) 78%,#9cc2ff 22%);animation:thinkBars 1s ease-in-out infinite}
+.think-activity span:nth-child(1){height:8px}
+.think-activity span:nth-child(2){height:12px;animation-delay:.12s}
+.think-activity span:nth-child(3){height:7px;animation-delay:.24s}
+.think-activity span:nth-child(4){height:10px;animation-delay:.36s}
 .think-steps{display:flex;flex-direction:column;gap:6px}
 .think-step{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--muted);line-height:1.5}
 .think-step.done{color:var(--text)}
 .think-step-running .step-dot{margin-top:5px}
 .think-raw{display:none;margin-top:8px;padding-left:16px;border-left:1px solid var(--border);font-size:11px;color:var(--muted);white-space:pre-wrap;line-height:1.55}
+@keyframes thinkPulse{0%,100%{opacity:.26;transform:translateY(0)}50%{opacity:1;transform:translateY(-1px)}}
+@keyframes thinkBars{0%,100%{transform:scaleY(.55);opacity:.34}50%{transform:scaleY(1);opacity:1}}
 .wsess-item{display:flex;align-items:center;gap:4px;padding:7px 6px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:background .1s}
 .wsess-item:hover{background:rgba(255,255,255,.05)}
 .wsess-active{background:rgba(88,166,255,.1)!important;border-color:rgba(88,166,255,.25)!important}
@@ -1483,7 +1498,7 @@ function _appendUserMsg(text) {
   document.getElementById('chat-placeholder')?.remove()
   const div = document.createElement('div')
   div.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:4px'
-  div.innerHTML = `<div style="max-width:72%;background:var(--blue);color:#fff;border-radius:12px 12px 3px 12px;padding:10px 14px;font-size:13px;line-height:1.6;white-space:pre-wrap">${_escHtml(text)}</div>`
+  div.innerHTML = `<div style="max-width:72%;background:color-mix(in srgb,var(--surface2) 92%,#141414 8%);color:var(--text);border:1px solid color-mix(in srgb,var(--border) 78%,transparent);border-radius:12px 12px 3px 12px;padding:10px 14px;font-size:13px;line-height:1.6;white-space:pre-wrap">${_escHtml(text)}</div>`
   box.appendChild(div)
   box.scrollTop = box.scrollHeight
 }
@@ -1500,8 +1515,12 @@ function _appendAiMsg(id) {
     <div style="flex:1;min-width:0">
       <div id="${id}-think" class="think-box">
         <div class="think-head">
-          <div class="think-title" id="${id}-think-label">Working…</div>
+          <div class="think-status-icon live" id="${id}-think-icon"><span></span><span></span><span></span></div>
+          <div class="think-head-copy">
+            <div class="think-title" id="${id}-think-label">Thinking</div>
+          </div>
           <div class="think-meta" id="${id}-think-meta">0s</div>
+          <div class="think-activity" id="${id}-think-activity"><span></span><span></span><span></span><span></span></div>
         </div>
         <div id="${id}-think-steps" class="think-steps"></div>
         <div id="${id}-think-body" class="think-raw"></div>
@@ -1516,9 +1535,13 @@ function _appendAiMsg(id) {
     const think = document.getElementById(id + '-think')
     const title = document.getElementById(id + '-think-label')
     const meta = document.getElementById(id + '-think-meta')
+    const icon = document.getElementById(id + '-think-icon')
+    const activity = document.getElementById(id + '-think-activity')
     if (think) think.style.display = 'block'
     if (title && label) title.textContent = label
     if (meta) meta.textContent = _formatSecs(Date.now() - startedAt)
+    if (icon) icon.className = 'think-status-icon live'
+    if (activity) activity.style.display = 'inline-flex'
     if (!timer) {
       timer = setInterval(() => {
         const nowMeta = document.getElementById(id + '-think-meta')
@@ -1531,8 +1554,12 @@ function _appendAiMsg(id) {
     timer = null
     const title = document.getElementById(id + '-think-label')
     const meta = document.getElementById(id + '-think-meta')
+    const icon = document.getElementById(id + '-think-icon')
+    const activity = document.getElementById(id + '-think-activity')
     if (title && label) title.textContent = label
     if (meta) meta.textContent = _formatSecs(Date.now() - startedAt)
+    if (icon) icon.className = 'think-status-icon done'
+    if (activity) activity.style.display = 'none'
   }
   return {
     content: document.getElementById(id),
@@ -1635,7 +1662,7 @@ async function sendChat() {
     const reader = resp.body.getReader()
     const dec = new TextDecoder()
     let buf = '', full = ''
-    els.setThinkingState('Working…')
+    els.setThinkingState('Thinking')
     while (true) {
       const {done, value} = await reader.read()
       if (done) break
@@ -1650,7 +1677,7 @@ async function sendChat() {
           const delta = JSON.parse(raw).choices?.[0]?.delta || {}
           if (delta.reasoning_content) {
             thinking += delta.reasoning_content
-            els.setThinkingState('Working…')
+            els.setThinkingState('Thinking')
             if (els.thinkBody) {
               els.thinkBody.style.display = 'block'
               els.thinkBody.textContent = thinking
@@ -1687,7 +1714,7 @@ async function _handleAgentStream(resp, els, mode) {
   const reader = resp.body.getReader()
   const dec = new TextDecoder()
   let buf = '', fullText = ''
-  els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
+  els.setThinkingState(mode === 'plan' ? 'Planning' : 'Thinking')
 
   // ── Plan mode helpers ─────────────────────────────────────────────────────
 
@@ -1725,7 +1752,7 @@ async function _handleAgentStream(resp, els, mode) {
   // ── Agent mode helpers ────────────────────────────────────────────────────
 
   let agentIndicator = null
-  function _ensureAgentIndicator(summary='Working…') {
+  function _ensureAgentIndicator(summary='Thinking') {
     if (!agentIndicator) {
       agentIndicator = document.createElement('div')
       agentIndicator.className = 'think-step think-step-running'
