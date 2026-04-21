@@ -13,6 +13,7 @@ SSE event types streamed to the client:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -28,8 +29,9 @@ from nexus.runtime import get_runtime
 
 log = logging.getLogger(__name__)
 
-MAX_ITERATIONS = 12   # max tool-call rounds per agent run
-MAX_TOOL_OUTPUT = 3000  # chars — truncate verbose tool output
+MAX_ITERATIONS = 12       # max tool-call rounds per agent run
+MAX_TOOL_OUTPUT = 3000    # chars — truncate verbose tool output
+MAX_CONTEXT_CHARS = 80_000  # compact working_messages when accumulated content exceeds this
 
 
 # ── Tool definitions (OpenAI function-calling format) ─────────────────────────
@@ -534,6 +536,55 @@ async def execute_tool(
         return f"Tool error: {e}"
 
 
+# ── Context compaction ────────────────────────────────────────────────────────
+
+def _estimated_chars(messages: list[dict]) -> int:
+    total = 0
+    for m in messages:
+        c = m.get("content") or ""
+        total += len(c) if isinstance(c, str) else sum(len(p.get("text", "")) for p in c if isinstance(p, dict))
+    return total
+
+
+def _compact_working_messages(messages: list[dict]) -> list[dict]:
+    """Compress middle tool-exchange messages into a single summary when context grows too large.
+
+    Keeps: system messages (all), first user message, last 6 messages.
+    Middle messages are summarised as a compact assistant note.
+    """
+    if _estimated_chars(messages) <= MAX_CONTEXT_CHARS:
+        return messages
+
+    system_msgs = [m for m in messages if m.get("role") == "system"]
+    non_system = [m for m in messages if m.get("role") != "system"]
+
+    # Always preserve first user message + tail of last 6 exchanges
+    keep_head = non_system[:1]
+    keep_tail = non_system[-6:]
+    middle = non_system[1:-6]
+
+    if not middle:
+        return messages  # nothing compressible
+
+    # Summarise middle as a compact system note listing what was done
+    tool_actions: list[str] = []
+    for m in middle:
+        if m.get("role") == "tool":
+            content = m.get("content", "")
+            preview = content[:120].replace("\n", " ") if isinstance(content, str) else ""
+            tool_actions.append(f"- tool result: {preview}…" if len(content) > 120 else f"- tool result: {preview}")
+        elif m.get("role") == "assistant" and m.get("tool_calls"):
+            for tc in m["tool_calls"]:
+                fn = tc.get("function", {})
+                tool_actions.append(f"- called {fn.get('name', '?')}")
+    summary_text = (
+        "[Context compacted — earlier tool exchanges summarised]\n"
+        + ("\n".join(tool_actions) if tool_actions else "Several tool calls were made.")
+    )
+    compacted = {"role": "system", "content": summary_text}
+    return system_msgs + keep_head + [compacted] + keep_tail
+
+
 # ── SSE helpers ───────────────────────────────────────────────────────────────
 
 def _sse(type_: str, data: Any) -> str:
@@ -694,6 +745,9 @@ async def agent_stream(
         })
 
     for iteration in range(MAX_ITERATIONS):
+        # Compact context before each LLM call if it has grown too large
+        working_messages = _compact_working_messages(working_messages)
+
         payload = {
             "model": model,
             "messages": working_messages,
@@ -731,6 +785,8 @@ async def agent_stream(
         if not tool_calls or finish == "stop":
             break
 
+        # Parse all tool calls first, emit tool_call events, then execute in parallel
+        parsed: list[tuple[str, str, str, dict, float]] = []  # (id, name, summary, args, started_at)
         for tc in tool_calls:
             fn = tc.get("function", {})
             tool_name = fn.get("name", "")
@@ -740,7 +796,7 @@ async def agent_stream(
                 tool_args = {}
             started_at = time.time()
             summary = _tool_summary(tool_name, tool_args)
-
+            parsed.append((tc.get("id", ""), tool_name, summary, tool_args, started_at))
             yield _sse(
                 "tool_call",
                 {
@@ -752,29 +808,33 @@ async def agent_stream(
                 },
             )
 
-            result = await execute_tool(
-                tool_name,
-                tool_args,
-                cfg,
-                workspace_root=workspace_root,
-                project=project,
-            )
-            duration_ms = int((time.time() - started_at) * 1000)
+        # Execute all tools in this round concurrently
+        async def _run_tool(tc_id: str, tool_name: str, tool_args: dict) -> tuple[str, str]:
+            result = await execute_tool(tool_name, tool_args, cfg, workspace_root=workspace_root, project=project)
+            return tc_id, result
 
+        results = await asyncio.gather(*[
+            _run_tool(tc_id, name, args)
+            for tc_id, name, _summary, args, _started in parsed
+        ])
+        result_map = dict(results)  # tc_id → result
+
+        for tc_id, tool_name, summary, tool_args, started_at in parsed:
+            result = result_map[tc_id]
+            duration_ms = int((time.time() - started_at) * 1000)
             yield _sse(
                 "tool_result",
                 {
-                    "id": tc.get("id", ""),
+                    "id": tc_id,
                     "name": tool_name,
                     "summary": summary,
                     "result": result[:1000],
                     "duration_ms": duration_ms,
                 },
             )
-
             working_messages.append({
                 "role": "tool",
-                "tool_call_id": tc.get("id", ""),
+                "tool_call_id": tc_id,
                 "content": result,
             })
 
@@ -835,7 +895,12 @@ async def plan_stream(
         step_started_at = time.time()
         yield _sse("step_start", {"index": idx, "description": step, "started_at": step_started_at})
 
-        step_context = "\n\n".join(accumulated_context[-3:])  # last 3 results as context
+        # Pass full accumulated context, trimmed to avoid runaway token growth
+        step_context_parts = accumulated_context
+        step_context = "\n\n".join(step_context_parts)
+        if len(step_context) > 6000:
+            # Keep first entry (earliest facts) + last 2 entries (most recent)
+            step_context = "\n\n".join(accumulated_context[:1] + ["…"] + accumulated_context[-2:])
         system_extra = (
             f"You are executing step {idx+1} of a plan: '{step}'\n"
             f"Overall goal: {user_query}\n"

@@ -188,7 +188,14 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .think-step{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--muted);line-height:1.5}
 .think-step.done{color:var(--text)}
 .think-step-running .step-dot{margin-top:5px}
-.think-raw{display:none;margin-top:8px;padding-left:16px;border-left:1px solid var(--border);font-size:11px;color:var(--muted);white-space:pre-wrap;line-height:1.55}
+.think-raw{display:none;margin-top:8px;padding-left:16px;border-left:2px solid color-mix(in srgb,var(--blue) 30%,var(--border) 70%);font-size:11px;color:var(--muted);white-space:pre-wrap;line-height:1.55;max-height:320px;overflow-y:auto}
+.think-box.disc .think-head{cursor:pointer;user-select:none;margin-bottom:0}
+.think-box.disc .think-head:hover .think-title{color:var(--blue)}
+.think-box.disc .think-steps{display:none}
+.think-box.disc .think-raw{display:none}
+.think-box.disc.disc-open .think-raw{display:block}
+.think-disc-arrow{margin-left:auto;font-size:11px;color:var(--muted);transition:transform .2s;flex-shrink:0;padding-left:4px}
+.think-box.disc.disc-open .think-disc-arrow{transform:rotate(90deg)}
 @keyframes thinkPulse{0%,100%{opacity:.26;transform:translateY(0)}50%{opacity:1;transform:translateY(-1px)}}
 @keyframes thinkBars{0%,100%{transform:scaleY(.55);opacity:.34}50%{transform:scaleY(1);opacity:1}}
 .wsess-item{display:flex;align-items:center;gap:4px;padding:7px 6px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:background .1s}
@@ -1567,6 +1574,7 @@ function _appendAiMsg(id) {
   function stopThinking(label) {
     if (timer) clearInterval(timer)
     timer = null
+    const thinkEl = document.getElementById(id + '-think')
     const title = document.getElementById(id + '-think-label')
     const meta = document.getElementById(id + '-think-meta')
     const icon = document.getElementById(id + '-think-icon')
@@ -1575,6 +1583,19 @@ function _appendAiMsg(id) {
     if (meta) meta.textContent = _formatSecs(Date.now() - startedAt)
     if (icon) icon.className = 'think-status-icon done'
     if (activity) activity.style.display = 'none'
+    // Convert to collapsible disclosure if there is reasoning content
+    const bodyEl = document.getElementById(id + '-think-body')
+    if (thinkEl && bodyEl && bodyEl.textContent.trim()) {
+      thinkEl.classList.add('disc')
+      const headEl = thinkEl.querySelector('.think-head')
+      if (headEl && !headEl.querySelector('.think-disc-arrow')) {
+        const arrow = document.createElement('span')
+        arrow.className = 'think-disc-arrow'
+        arrow.textContent = '›'
+        headEl.appendChild(arrow)
+        headEl.addEventListener('click', () => thinkEl.classList.toggle('disc-open'))
+      }
+    }
   }
   return {
     content: document.getElementById(id),
@@ -1853,6 +1874,17 @@ async function _handleAgentStream(resp, els, mode) {
         // collapse drawer when step finishes
         const d = document.getElementById('step-drawer-' + evt.index)
         if (d) d.classList.remove('open')
+      }
+
+      // ── thinking ───────────────────────────────────────────────────────
+      else if (evt.type === 'thinking') {
+        const bodyEl = els.thinkBody
+        if (bodyEl) {
+          bodyEl.style.display = 'block'
+          bodyEl.textContent = (bodyEl.textContent || '') + (evt.content || '')
+          els.scroll()
+        }
+        els.setThinkingState('Thinking…')
       }
 
       // ── tool_call ──────────────────────────────────────────────────────

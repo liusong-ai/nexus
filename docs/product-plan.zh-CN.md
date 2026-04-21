@@ -154,8 +154,12 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | AG-1 | 引入任务对象模型：pending / inspecting / planning / editing / completed / errored | P1 | 计划中 | 各端可共享统一任务状态 |
 | AG-2 | 默认使用紧凑活动摘要替代原始工具卡片 | P0 | 进行中 | 用户看到的是过程摘要，而不是调试卡片 |
 | AG-3 | 将详细 trace 收到 disclosure / debug 模式后 | P1 | 计划中 | 高级可观测性保留，但主体验不被污染 |
-| AG-4 | 后端直接输出“当前在做什么”的结构化状态摘要 | P1 | 计划中 | 前端不必再从工具名反推语义状态 |
+| AG-4 | 后端直接输出”当前在做什么”的结构化状态摘要 | P1 | 计划中 | 前端不必再从工具名反推语义状态 |
 | AG-5 | 增加任务级 cancel / resume / retry 模型 | P1 | 计划中 | 长任务可管理、可恢复 |
+| AG-6 | 并行工具调用：同轮多个 tool_call 并发执行（asyncio.gather） | P0 | 已完成 | 同轮多工具不再串行等待，延迟明显降低 |
+| AG-7 | 上下文自动压缩（auto compaction）：超过 80k chars 时将中间工具消息归纳为系统摘要 | P0 | 已完成 | 长任务不再因 context 溢出而截断或报错 |
+| AG-8 | Plan 模式步骤间传递完整 context（保留首步+近两步，字符上限 6000） | P1 | 已完成 | 计划步骤不再因截断丢失早期发现的关键事实 |
+| AG-9 | reasoning_content 渲染为可折叠 Thought 区块（Web UI + VS Code 扩展） | P0 | 已完成 | 思维链内容折叠展示，不污染主回答流 |
 
 ## WS4. VS Code 扩展产品化
 
@@ -215,6 +219,40 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | WB-2 | 将后台管理与日常对话进一步解耦 | P1 | 计划中 | 用户进入页面时优先看到可用对话产品 |
 | WB-3 | 强化项目/索引健康状态展示 | P1 | 计划中 | 索引失败和项目状态一眼可见 |
 | WB-4 | 补齐与扩展一致的 patch/apply/review 语义 | P2 | 计划中 | 跨端编辑体验不割裂 |
+
+## WS7. 安全护栏与 Blackbox 控制
+
+### 目标
+
+让 Agent 的工具执行有可信边界，而不是完全依赖 prompt 约束或模型自制力。
+
+### 需要解决的问题
+
+- `_is_safe` 白名单包含 `python`/`node`/`curl` 等任意代码执行入口，白名单设计失效
+- `read_file` 的 `resolve_path` 不防止路径穿越（`../../etc/passwd`）
+- `fetch_url` 无内网地址过滤，存在 SSRF 风险
+- `sql_query` 对 DDL/DML 无审批，可直接执行 `DROP TABLE`
+- 工具执行结果直接注入上下文，存在 prompt injection 风险
+- 长任务无取消入口，无审计日志
+
+### 交付物
+
+- 分层命令白名单（读取层 / 构建层 / 执行层）
+- 路径沙箱：限制 read_file / list_directory 在 workspace_root 内
+- 内网地址过滤（SSRF 防护）
+- 写操作（write_file / run_command 写文件）前端审批机制
+
+### 任务表
+
+| ID | 任务 | 优先级 | 状态 | 完成标准 |
+|---|---|---|---|---|
+| SEC-1 | 重新设计 `_is_safe` 白名单：读取层（ls/cat/grep/git）/ 构建层（python/npm）/ 执行层（需显式授权） | P0 | 计划中 | python/curl 不再默认安全，改代码执行需用户授权 |
+| SEC-2 | `resolve_path` 加路径沙箱：workspace_root 之外的路径拒绝访问 | P0 | 计划中 | 路径穿越攻击被系统层拦截，不依赖模型自制 |
+| SEC-3 | `fetch_url` 过滤内网地址（127.x / 192.168.x / 10.x / 169.254.x） | P0 | 计划中 | SSRF 向量被封堵 |
+| SEC-4 | 引入 `write_file` / `apply_patch` 工具，替代 run_command 间接写文件 | P1 | 计划中 | 写操作有明确工具入口，可配合审批机制拦截 |
+| SEC-5 | 前端工具审批 UI：run_command / write_file 触发 allow/deny 弹窗 | P1 | 计划中 | 危险操作在执行前可被用户拦截 |
+| SEC-6 | tool result 来源标记：工具输出在注入上下文时做隔离，防止 prompt injection | P1 | 计划中 | fetch_url 等外部内容不能伪装成用户指令 |
+| SEC-7 | 工具执行审计日志：记录每次工具调用的工具名、参数、结果摘要、时间 | P2 | 计划中 | 出问题时有可追溯的操作记录 |
 
 ## WS6. 发布质量与可观测性
 

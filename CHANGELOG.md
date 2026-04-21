@@ -17,6 +17,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.2] — 2026-04-21
+
+### Added
+
+#### Agent Backend — Parallel Tool Execution
+- All tool calls in a single LLM round are now executed concurrently via `asyncio.gather` — if the model calls `read_file` and `git_status` together, both run at the same time rather than sequentially
+- `tool_call` SSE events are still emitted immediately for each tool so the UI shows all cards at once; `tool_result` events follow as each completes
+
+#### Agent Backend — Context Auto-Compaction
+- `_compact_working_messages()`: when accumulated message content exceeds 80 k characters, middle tool-exchange messages are summarised into a compact system note, keeping the system prompt + first user message + last 6 messages intact
+- Prevents context-window overflow on long agent runs without losing the essential trajectory of what was done
+
+#### Agent Backend — Full Plan Step Context
+- Each plan step now receives the full `accumulated_context` from all previous steps (not just the last 3), with a 6 000-character cap that keeps the first step result (earliest verified facts) plus the two most recent results
+- Prevents later steps from losing key facts discovered early in a long plan
+
+#### Agent Backend — Thinking / Reasoning Emission
+- `reasoning_content` from models that support it (e.g. Qwen-R1 series) is now emitted as a structured `thinking` SSE event before the tool loop begins, so frontends can render it as a distinct thought block
+
+#### Web UI — Collapsible Thought Block
+- Agent and Plan mode now handle `thinking` SSE events: reasoning text streams live into the think-body area during generation
+- After `stopThinking()`, if reasoning content was captured, the think-box converts to a collapsible disclosure panel (`.think-box.disc`) — clicking the header toggles the full thought text; default state is collapsed
+- A `›` arrow indicator rotates 90° when the block is expanded
+
+### Changed
+
+- Product plan updated: AG-6 through AG-9 added for ReAct improvements; WS7 security guardrail work-stream added with SEC-1 through SEC-7
+
+---
+
 ## [0.5.1] — 2026-04-20
 
 ### Added
