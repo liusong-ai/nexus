@@ -22,6 +22,7 @@ const state = {
   activeTaskId: null,    // AG-5: current server-side task_id for cancel
   taskGitSha: null,      // ED-5: git HEAD at task start for rollback
   pendingApproval: null, // SEC-5: {request_id, tool, summary, args}
+  showDebugOverlay: false,
 };
 
 const els = {
@@ -30,6 +31,7 @@ const els = {
   workspaceInfo: document.getElementById("workspaceInfo"),
   workspaceRoot: document.getElementById("workspaceRoot"),
   workspaceSource: document.getElementById("workspaceSource"),
+  topbarDebug: document.getElementById("topbarDebug"),
   model: document.getElementById("model"),
   contextMeter: document.getElementById("contextMeter"),
   contextMeterInner: document.getElementById("contextMeterInner"),
@@ -55,6 +57,7 @@ const els = {
   permMenu: document.getElementById("permMenu"),
   settingsPreset: document.getElementById("settingsPreset"),
   settingsPermissions: document.getElementById("settingsPermissions"),
+  settingsDebugOverlay: document.getElementById("settingsDebugOverlay"),
   addContextBtn: document.getElementById("addContextBtn"),
   addMenu: document.getElementById("addMenu"),
   useRag: document.getElementById("useRag"),
@@ -96,6 +99,12 @@ const MODE_HINTS = {
 function syncAdvancedControls() {
   if (els.settingsPreset) els.settingsPreset.value = state.modePreset || "default";
   if (els.settingsPermissions) els.settingsPermissions.value = state.permissions || "default";
+  if (els.settingsDebugOverlay) els.settingsDebugOverlay.checked = Boolean(state.showDebugOverlay);
+}
+
+function syncDebugOverlay() {
+  if (!els.topbarDebug) return;
+  els.topbarDebug.classList.toggle("hidden", !state.showDebugOverlay);
 }
 
 function getLastAssistantMessage() {
@@ -443,15 +452,12 @@ function renderAssistant(message, messageIndex) {
   const answer = message.content
     ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}</div>`
     : "";
-  // Prefer structured file_change events over legacy snippet code actions
-  const fileChangesCard = renderFileChanges(message.fileChanges);
-  const codeActions = fileChangesCard ? "" : renderCodeActions(message.content || "", messageIndex);
-  const worktreeCard = fileChangesCard ? "" : renderMessageWorktree(message.worktreeSnapshot);
+  const reviewChanges = renderReviewChanges(message, messageIndex);
   const retryBtn =
     message.canRetry && !state.streaming
       ? `<div class="retry-row"><button class="inline-action retry-btn" data-action="retry">Retry</button></div>`
       : "";
-  return `${meta}${timeline}${thinking}${answer}${fileChangesCard}${codeActions}${retryBtn}${worktreeCard}`;
+  return `${meta}${timeline}${thinking}${answer}${reviewChanges}${retryBtn}`;
 }
 
 function updateApprovalCard() {
@@ -520,6 +526,7 @@ function updateChangesetPanel() {
       <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.7;flex-shrink:0"><path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>
       <span class="cs-title">${changes.length} file${changes.length === 1 ? "" : "s"} changed</span>
       <span class="cs-summary">${totalAdded ? `<span class="cs-add">+${totalAdded}</span>` : ""}${totalRemoved ? `<span class="cs-rem"> -${totalRemoved}</span>` : ""}</span>
+      <span class="fc-action-label">Review changes</span>
       <div class="cs-actions">
         <button class="cs-accept-all" title="Accept all changes (keep files as written)">Accept all</button>
         <button class="cs-reject-all" title="Revert all changes via git">Revert all</button>
@@ -548,9 +555,13 @@ function updateActivityStrip() {
     </div>`;
 }
 
+function getLatestTaskState(events) {
+  return [...(events || [])].reverse().find((event) => event?.type === "task_state") || null;
+}
+
 function renderThinkingStatus(message, events, complete) {
   const hasThinkingText = Boolean((message.thinking || "").trim());
-  const stateLabel = describeAssistantState(events, complete);
+  const latestTaskState = getLatestTaskState(events);
   const activityEntries = getAgentActivityEntries(events);
   if (!complete) {
     // Activity shown in bottom strip — no inline block while streaming
@@ -559,7 +570,7 @@ function renderThinkingStatus(message, events, complete) {
 
   if (!hasThinkingText && !activityEntries.length) return "";
 
-  const metaParts = ["Completed"];
+  const metaParts = [latestTaskState?.title || "Completed"];
   if (activityEntries.length) {
     metaParts.push(`${activityEntries.length} action${activityEntries.length === 1 ? "" : "s"}`);
   }
@@ -582,10 +593,17 @@ function renderThinkingStatus(message, events, complete) {
 }
 
 function describeAssistantState(events, complete) {
+  const latestTaskState = getLatestTaskState(events);
   const lastToolCall = [...events].reverse().find((event) => event?.type === "tool_call");
   const runningStep = [...events].reverse().find((event) => event?.type === "step_start");
   if (complete) {
-    return { title: "Thought process", subtitle: "Completed" };
+    return { title: "Thought process", subtitle: latestTaskState?.title || "Completed" };
+  }
+  if (latestTaskState) {
+    return {
+      title: latestTaskState.title || "Working",
+      subtitle: latestTaskState.detail || "Preparing the next action",
+    };
   }
   if (lastToolCall?.summary) {
     return {
@@ -902,6 +920,113 @@ function renderMessageWorktree(worktree) {
   `;
 }
 
+function diffStats(diff) {
+  const lines = String(diff || "").split("\n");
+  return {
+    added: lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length,
+    removed: lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length,
+  };
+}
+
+function renderReviewChanges(message, messageIndex) {
+  const fileChanges = message.fileChanges || [];
+  const worktree = message.worktreeSnapshot || null;
+  const blocks = getActionableCodeBlocks(message.content || "");
+  const hasEditor = Boolean(state.editorContext?.hasEditor);
+  const patches = blocks.filter((block) => block.isPatch);
+  const snippets = hasEditor ? blocks.filter((block) => !block.isPatch) : [];
+  const hasWorktree = Boolean(worktree?.files?.length);
+  if (!fileChanges.length && !patches.length && !snippets.length && !hasWorktree) return "";
+
+  const fileRows = fileChanges
+    .map((fc) => {
+      const stats = diffStats(fc.diff);
+      const fname = (fc.path || "").split("/").pop() || fc.path;
+      return `
+        <div class="file-change-row">
+          <button class="file-change-open" data-open-path="${escapeHtml(fc.path || "")}" title="Open file">
+            <span class="file-change-name">${escapeHtml(fname)}</span>
+            <span class="file-change-path">${escapeHtml(fc.path || "")}</span>
+          </button>
+          <div class="file-change-stats">
+            ${stats.added ? `<span class="fc-added">+${stats.added}</span>` : ""}
+            ${stats.removed ? `<span class="fc-removed">-${stats.removed}</span>` : ""}
+          </div>
+          <button class="file-change-diff-btn" data-diff-path="${escapeHtml(fc.path || "")}" title="Show diff">diff</button>
+        </div>`;
+    })
+    .join("");
+
+  const patchRows = patches
+    .map((block, patchIndex) => {
+      const blockIndex = blocks.indexOf(block);
+      return `
+        <div class="review-change-row review-change-action">
+          <div class="review-change-copy">
+            <div class="review-change-title">Patch ${patches.length > 1 ? patchIndex + 1 : "ready"}</div>
+            <div class="review-change-subtle">${block.language ? escapeHtml(block.language) : "Unified diff"}</div>
+          </div>
+          <div class="review-change-buttons">
+            <button class="inline-action subtle" data-action="preview-unified-diff" data-message="${messageIndex}" data-block="${blockIndex}">Review</button>
+            <button class="inline-action primary" data-action="apply-unified-diff" data-message="${messageIndex}" data-block="${blockIndex}">Apply</button>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  const snippetRows = snippets
+    .map((block, index) => `
+      <div class="review-change-row review-change-action">
+        <div class="review-change-copy">
+          <div class="review-change-title">Snippet ${index + 1}</div>
+          <div class="review-change-subtle">${block.language ? escapeHtml(block.language) : "Code edit"}</div>
+        </div>
+        <div class="review-change-buttons">
+          <button class="inline-action subtle" data-action="replace-selection" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Replace</button>
+          <button class="inline-action subtle" data-action="insert-cursor" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Insert</button>
+        </div>
+      </div>
+    `)
+    .join("");
+
+  const worktreeRows = hasWorktree
+    ? worktree.files.slice(0, 6).map((file) => `
+        <button class="worktree-row clickable" data-open-path="${escapeHtml(file.path || "")}">
+          <div class="worktree-path">${escapeHtml(file.path || "")}</div>
+          <div class="worktree-badge">${escapeHtml(file.status || "")}</div>
+          <div class="worktree-stat"><span class="added">${formatChangeValue(file.added, "+")}</span> / <span class="deleted">${formatChangeValue(file.deleted, "-")}</span></div>
+        </button>
+      `).join("")
+    : "";
+
+  const fileStatTotal = fileChanges.reduce((sum, fc) => sum + diffStats(fc.diff).added, 0);
+  const fileRemovedTotal = fileChanges.reduce((sum, fc) => sum + diffStats(fc.diff).removed, 0);
+  const worktreeAdded = (worktree?.files || []).reduce((sum, file) => sum + Math.max(0, Number(file.added) || 0), 0);
+  const worktreeRemoved = (worktree?.files || []).reduce((sum, file) => sum + Math.max(0, Number(file.deleted) || 0), 0);
+  const totalAdded = fileChanges.length ? fileStatTotal : worktreeAdded;
+  const totalRemoved = fileChanges.length ? fileRemovedTotal : worktreeRemoved;
+  const headlineParts = [];
+  if (fileChanges.length) headlineParts.push(`${fileChanges.length} file${fileChanges.length === 1 ? "" : "s"} changed`);
+  else if (hasWorktree) headlineParts.push(`${worktree.files.length} file${worktree.files.length === 1 ? "" : "s"} changed`);
+  if (patches.length) headlineParts.push(`${patches.length} patch${patches.length === 1 ? "" : "es"} ready`);
+  if (snippets.length) headlineParts.push(`${snippets.length} edit${snippets.length === 1 ? "" : "s"} ready`);
+
+  return `
+    <details class="review-changes-card"${fileChanges.length || patches.length ? " open" : ""}>
+      <summary class="file-changes-head">
+        <span class="fc-icon">✎</span>
+        <span class="fc-title">${escapeHtml(headlineParts.join(" · ") || "Changes ready")}</span>
+        <span class="review-changes-stats">${totalAdded || totalRemoved ? `<span class="fc-added">${formatChangeValue(totalAdded, "+")}</span> <span class="fc-removed">${formatChangeValue(totalRemoved, "-")}</span>` : ""}</span>
+        <span class="fc-action-label">Review changes</span>
+      </summary>
+      ${fileRows ? `<div class="file-changes-list">${fileRows}</div>` : ""}
+      ${patchRows ? `<div class="review-change-section">${patchRows}</div>` : ""}
+      ${snippetRows ? `<div class="review-change-section">${snippetRows}</div>` : ""}
+      ${worktreeRows ? `<div class="worktree-list compact">${worktreeRows}${worktree.files.length > 6 ? `<div class="worktree-more">+${worktree.files.length - 6} more files</div>` : ""}</div>` : ""}
+    </details>
+  `;
+}
+
 function renderCodeActions(content, messageIndex) {
   const blocks = getActionableCodeBlocks(content);
   if (!blocks.length) return "";
@@ -1203,6 +1328,7 @@ window.addEventListener("message", (event) => {
               : "Workspace";
         els.workspaceSource.textContent = sourceLabel;
       }
+      syncDebugOverlay();
       setMode(message.mode || "chat");
       syncAdvancedControls();
       if (message.workspacePath) {
@@ -1427,7 +1553,7 @@ function handleAgentEvent(event) {
     };
     updateApprovalCard();
     return; // don't re-render messages; approval card handles UI
-  } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
+  } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done" || event.type === "task_state" || event.type === "audit_log") {
     assistant.events.push(event);
   } else if (event.type === "error") {
     assistant.events.push({
@@ -1440,37 +1566,6 @@ function handleAgentEvent(event) {
   renderMessages();
   updateModeHint();
   updateActivityStrip();
-}
-
-function renderFileChanges(fileChanges) {
-  if (!fileChanges || !fileChanges.length) return "";
-  const count = fileChanges.length;
-  const filesHtml = fileChanges.map((fc) => {
-    const addedLines = (fc.diff || "").split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
-    const removedLines = (fc.diff || "").split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
-    const fname = (fc.path || "").split("/").pop() || fc.path;
-    return `
-      <div class="file-change-row">
-        <button class="file-change-open" data-open-path="${escapeHtml(fc.path || "")}" title="Open file">
-          <span class="file-change-name">${escapeHtml(fname)}</span>
-          <span class="file-change-path">${escapeHtml(fc.path || "")}</span>
-        </button>
-        <div class="file-change-stats">
-          ${addedLines ? `<span class="fc-added">+${addedLines}</span>` : ""}
-          ${removedLines ? `<span class="fc-removed">-${removedLines}</span>` : ""}
-        </div>
-        <button class="file-change-diff-btn" data-diff-path="${escapeHtml(fc.path || "")}" title="Show diff">diff</button>
-      </div>`;
-  }).join("");
-  return `
-    <details class="file-changes-card" open>
-      <summary class="file-changes-head">
-        <span class="fc-icon">✎</span>
-        <span class="fc-title">${count} file${count === 1 ? "" : "s"} changed</span>
-        <span class="fc-action-label">Review changes</span>
-      </summary>
-      <div class="file-changes-list">${filesHtml}</div>
-    </details>`;
 }
 
 function renderProjectHealth(health) {
@@ -1758,6 +1853,11 @@ els.openSettings.addEventListener("click", () => {
   els.settingsModal.classList.remove("hidden");
 });
 
+els.settingsDebugOverlay?.addEventListener("change", (event) => {
+  state.showDebugOverlay = Boolean(event.target.checked);
+  syncDebugOverlay();
+});
+
 els.closeSettings.addEventListener("click", () => {
   els.settingsModal.classList.add("hidden");
 });
@@ -1782,6 +1882,7 @@ meterWrap?.addEventListener("mouseenter", () => {
 meterWrap?.addEventListener("mouseleave", () => {
   els.contextTooltip.classList.add("hidden");
 });
+syncDebugOverlay();
 
 function extractCodeBlocks(value) {
   const blocks = [];

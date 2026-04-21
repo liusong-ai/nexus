@@ -1524,6 +1524,29 @@ function _renderWorktreeCard(data) {
     </details>`
 }
 
+function _renderFileChangeCard(files) {
+  const items = (files || []).slice(0, 8)
+  if (!items.length) return ''
+  const totalAdded = items.reduce((sum, f) => sum + Math.max(0, Number(f.added) || 0), 0)
+  const totalDeleted = items.reduce((sum, f) => sum + Math.max(0, Number(f.deleted) || 0), 0)
+  return `
+    <details class="worktree-card" open>
+      <summary class="worktree-head">
+        <div class="worktree-title">${items.length} file changed${items.length === 1 ? '' : 'd'} <span class="worktree-stat"><span class="worktree-added">+${totalAdded}</span> / <span class="worktree-deleted">-${totalDeleted}</span></span></div>
+        <div class="worktree-summary">Review changes</div>
+      </summary>
+      <div class="worktree-list">
+        ${items.map(f => `
+          <div class="worktree-row">
+            <div class="worktree-path">${X(f.path)}</div>
+            <div class="worktree-badge">${X(f.status || 'modified')}</div>
+            <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
+          </div>
+        `).join('')}
+      </div>
+    </details>`
+}
+
 function _appendUserMsg(text) {
   const box = document.getElementById('chat-messages')
   document.getElementById('chat-placeholder')?.remove()
@@ -1775,6 +1798,7 @@ async function _handleAgentStream(resp, els, mode) {
   const reader = resp.body.getReader()
   const dec = new TextDecoder()
   let buf = '', fullText = ''
+  const fileChanges = []
   _setActivityStrip(mode === 'plan' ? 'Planning' : 'Thinking', 'Preparing the next action')
     els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
 
@@ -1916,6 +1940,20 @@ async function _handleAgentStream(resp, els, mode) {
         els.setThinkingState('Thinking…')
       }
 
+      // ── task_state ─────────────────────────────────────────────────────
+      else if (evt.type === 'task_state') {
+        _setActivityStrip(evt.title || 'Working', evt.detail || '')
+        const label = evt.title || 'Working'
+        const detail = evt.detail ? ` · ${evt.detail}` : ''
+        if (evt.state === 'completed') {
+          els.stopThinking(label)
+        } else if (evt.state === 'cancelled' || evt.state === 'errored') {
+          els.setThinkingState(label + detail)
+        } else {
+          els.setThinkingState(label + detail)
+        }
+      }
+
       // ── tool_call ──────────────────────────────────────────────────────
       else if (evt.type === 'tool_call') {
         const summary = _toolSummary(evt)
@@ -1944,6 +1982,17 @@ async function _handleAgentStream(resp, els, mode) {
           _updateAgentStatus(label)
           _setActivityStrip('Working', label)
         }
+      }
+
+      // ── file_change ─────────────────────────────────────────────────────
+      else if (evt.type === 'file_change') {
+        const diff = String(evt.diff || '')
+        const added = diff.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).length
+        const deleted = diff.split('\n').filter(l => l.startsWith('-') && !l.startsWith('---')).length
+        const idx = fileChanges.findIndex(f => f.path === evt.path)
+        const next = { path: evt.path || '', status: evt.status || 'modified', added, deleted }
+        if (idx >= 0) fileChanges[idx] = next
+        else fileChanges.push(next)
       }
 
       // ── text ───────────────────────────────────────────────────────────
@@ -1981,6 +2030,9 @@ async function _handleAgentStream(resp, els, mode) {
         saveCurrentSession()
       }
     }
+  }
+  if (fileChanges.length) {
+    _getResultDiv().insertAdjacentHTML('beforeend', _renderFileChangeCard(fileChanges))
   }
 }
 

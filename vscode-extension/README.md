@@ -174,6 +174,7 @@ If installed from VSIX:
 - `Allow` resumes the task from the paused tool step; `Deny` rejects the tool call and ends that run safely.
 - `Stop` is task-aware for `Agent` / `Plan`: it now sends a backend cancel signal instead of only stopping the local stream.
 - `Review changes` keeps task-scoped file changes attached to the run.
+- Message-level review is now unified: file changes, patch actions, snippet edits, and workspace summaries converge into the same `Review changes` surface.
 - `Reject` / `Reject all` restore files to the Git state captured at task start.
 - Files created during the task are removed on rollback instead of being restored from `HEAD`.
 
@@ -183,6 +184,8 @@ If installed from VSIX:
 - Model, mode, and send controls live inside the integrated composer toolbar.
 - `Thought process` and task steps are rendered with a denser queue style to better match the Nexus Web UI and coding-agent workflows.
 - Per-answer workspace change cards remain attached to each response instead of being rendered as a permanent sidebar module.
+- Routing/source diagnostics now live behind an optional debug overlay toggle in Settings instead of always occupying the top bar.
+- Backend task-state summaries and source-tagged tool metadata drive the live status copy more directly.
 
 ## Notes
 

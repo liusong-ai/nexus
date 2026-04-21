@@ -97,10 +97,10 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| AG-1 | 引入任务对象模型：pending / inspecting / planning / editing / completed / errored | P1 | 📋 计划中 | 各端可共享统一任务状态 |
+| AG-1 | 引入任务对象模型：pending / inspecting / planning / editing / completed / errored | P1 | ✅ 已完成 | 各端可共享统一任务状态 |
 | AG-2 | 默认使用紧凑活动摘要替代原始工具卡片 | P0 | ✅ 已完成 | 底部 activity strip 实时显示 Thinking/Working 状态，完成后折叠为 disclosure |
 | AG-3 | 详细 trace 收到 disclosure / debug 模式后 | P1 | 📋 计划中 | 高级可观测性保留，但主体验不被污染 |
-| AG-4 | 后端直接输出"当前在做什么"的结构化状态摘要 | P1 | 📋 计划中 | 前端不必再从工具名反推语义状态 |
+| AG-4 | 后端直接输出"当前在做什么"的结构化状态摘要 | P1 | ✅ 已完成 | 前端不必再从工具名反推语义状态 |
 | AG-5 | 任务级 cancel / resume / retry（含服务端取消信号） | P1 | 🔄 进行中 | 长任务可管理、可恢复，停止按钮真正终止工具执行 |
 | AG-6 | 并行工具调用（asyncio.gather） | P0 | ✅ 已完成 | 同轮多工具并发，延迟明显降低 |
 | AG-7 | 上下文自动压缩（80k chars 阈值） | P0 | ✅ 已完成 | 长任务不因 context 溢出截断 |
@@ -123,7 +123,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | VS-3 | 编辑器右键入口：Ask / Explain / Refactor / Fix with Nexus | P0 | ✅ 已完成 | 用户可直接从代码发起工作流 |
 | VS-4 | diagnostics quick fix 集成 | P1 | ✅ 已完成 | 问题面板可直接触发修复 |
 | VS-5 | **diff-first apply 流程**（依赖 write_file 工具） | P0 | ✅ 已完成 | file_change 事件 + diff review 卡片，扩展内 side-by-side diff 查看 |
-| VS-6 | 顶部调试信息改为正式产品视图，可选 debug overlay | P1 | 📋 计划中 | 顶部更轻，但排障能力仍保留 |
+| VS-6 | 顶部调试信息改为正式产品视图，可选 debug overlay | P1 | ✅ 已完成 | 顶部更轻，但排障能力仍保留 |
 | VS-7 | 会话历史：分组、搜索、固定、工作区元数据 | P2 | 📋 计划中 | 历史记录可扩展，不会越用越乱 |
 | VS-8 | 扩展 smoke test 与回归验证 | P1 | 📋 计划中 | 扩展可发布性增强 |
 | VS-9 | **多文件变更集视图**：统一展示本次任务的所有文件改动 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject，不再逐文件手动确认 |
@@ -150,9 +150,9 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| RL-1 | 制定 CLI / Web UI / 扩展 / MCP / API 验收矩阵 | P0 | 🔄 进行中 | 每次发布有统一验证标准 |
-| RL-2 | 路由、索引、diff apply、session restore 回归测试 | P0 | 📋 计划中 | 当前关键故障被稳定防回归 |
-| RL-3 | 结构化 debug 模式，用于项目路由和工具执行排查 | P1 | 📋 计划中 | 排障不再依赖临时 UI 文案 |
+| RL-1 | 制定 CLI / Web UI / 扩展 / MCP / API 验收矩阵 | P0 | ✅ 已完成 | 每次发布有统一验证标准 |
+| RL-2 | 路由、索引、diff apply、session restore 回归测试 | P0 | 🔄 进行中 | 当前关键故障被稳定防回归 |
+| RL-3 | 结构化 debug 模式，用于项目路由和工具执行排查 | P1 | 🔄 进行中 | 排障不再依赖临时 UI 文案 |
 | RL-4 | VSIX 打包、安装、冒烟验证流程 | P1 | 📋 计划中 | 扩展发布流程可重复执行 |
 | RL-5 | issue 标签体系：grounding / routing / UX / editor / release | P2 | 📋 计划中 | 后续工作组织更清晰 |
 
@@ -179,8 +179,8 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | SEC-3 | `fetch_url` 过滤内网地址（127.x / 192.168.x / 10.x / 169.254.x / ::1） | P0 | ✅ 已完成 | SSRF 向量封堵 |
 | SEC-4 | 引入结构化 `write_file(path, content)` 和 `str_replace(path, old, new)` 工具 | P0 | ✅ 已完成 | write_file + str_replace 均已实现，生成 unified diff |
 | SEC-5 | 前端工具审批 UI：run_command / write_file 触发 allow/deny 确认 | P1 | 🔄 进行中 | 危险操作执行前可被用户拦截 |
-| SEC-6 | tool result 来源标记，防止 prompt injection | P1 | 📋 计划中 | 外部内容不能伪装成用户指令 |
-| SEC-7 | 工具执行审计日志：工具名、参数摘要、时间、结果摘要 | P2 | 📋 计划中 | 出问题时有可追溯记录 |
+| SEC-6 | tool result 来源标记，防止 prompt injection | P1 | ✅ 已完成 | 外部内容不能伪装成用户指令 |
+| SEC-7 | 工具执行审计日志：工具名、参数摘要、时间、结果摘要 | P2 | 🔄 进行中 | 出问题时有可追溯记录 |
 
 ---
 
@@ -218,7 +218,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | ED-3 | VS Code 扩展 diff review 卡片：高亮 diff + accept/reject | P0 | ✅ 已完成 | file_change 事件渲染为卡片，支持 side-by-side diff 查看 |
 | ED-4 | 多文件变更集 panel：本次任务所有改动文件的统一视图 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject |
 | ED-5 | 变更集回滚：reject all → git checkout 恢复到任务开始时状态 | P1 | 🔄 进行中 | 任何修改操作都可安全撤销 |
-| ED-6 | Web UI 补齐 file_change 渲染（与扩展对齐） | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
+| ED-6 | Web UI 补齐 file_change 渲染（与扩展对齐） | P2 | ✅ 已完成 | 跨端编辑体验不割裂 |
 
 ---
 
@@ -236,14 +236,14 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 ### 正在进行（本轮）
 
+- **VS-6 / RL-3**：可选 debug overlay + 审计/来源元数据，排障与正式视图分离
 - **VS-1**：Composer 控制项首屏收敛（RAG/Memory/diagnostics 移出主界面）
 - **VS-9 / ED-4**：多文件变更集 panel，统一 accept/reject
 - **SEC-5 / AG-5 / ED-5**：审批 UI、服务端取消信号、基于任务起点的变更回滚已接入，正在补端到端验收与任务对象衔接
 
 ### 下一轮
 
-- AG-1：任务对象模型
-- RL-1：整理验收矩阵并执行三条关键链路验收
+- WB-2 / WB-5：继续收敛 Web UI 首屏与对话优先视图
 
 ---
 

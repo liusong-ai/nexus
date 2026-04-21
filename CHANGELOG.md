@@ -25,6 +25,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - File change events now include `is_new_file` metadata so the extension can distinguish between restoring an existing file and removing a file created during the task
 - `Reject` / `Reject all` in the changes review flow now restore tracked files from the captured task-start Git SHA and delete newly created files instead of attempting a blind checkout
 
+#### Agent Runtime — Structured Task State and Audit Metadata (AG-1 / AG-4 / SEC-6 / SEC-7)
+- Agent and Plan streams now emit structured `task_state` events (`pending`, `inspecting`, `planning`, `editing`, `waiting_approval`, `completed`, `cancelled`, `errored`) so Web UI and the VS Code extension can render the same lifecycle language
+- Tool calls and tool results now include lightweight `audit` payloads and `source_type` metadata; matching `audit_log` SSE events are emitted for structured troubleshooting
+- Tool results injected back into the model are now prefixed with source guardrails such as “verified tool output” or “external content”, reducing the chance that fetched content is misread as new instructions
+
+#### VS Code Extension — Unified Review Changes Surface (VS-6 / VS-9 / ED-4)
+- Completed responses now collapse file changes, patch actions, snippet edits, and workspace change summaries into a single `Review changes` entry point instead of spreading them across separate cards
+- The task-level changeset panel now uses the same `Review changes` language as message-level edit surfaces
+- Top-bar routing details now live behind an optional debug overlay, keeping the primary product surface lighter while preserving project/source troubleshooting
+
+#### Web UI — Review Changes Alignment (ED-6)
+- Agent and Plan runs now render structured `file_change` events as a `Review changes` card in Web UI, bringing the browser surface closer to the extension’s diff-first editing model
+
+#### Reliability — Regression Coverage (RL-2 / BG-5 / PI-5)
+- Added unit coverage for tool-result source tagging and invalid index roots
+- Existing API tests were updated to reflect the explicit-project routing model rather than the removed `default` fallback
+
 ### Planned
 - Integration tests (requires running backend)
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation

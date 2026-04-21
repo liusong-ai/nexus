@@ -422,6 +422,8 @@ nexus/
     ├── mcp.md
     ├── api.md
     ├── agents.md
+    ├── acceptance-matrix.md
+    ├── acceptance-matrix.zh-CN.md
     ├── product-plan.md
     └── product-plan.zh-CN.md
 ```
@@ -454,6 +456,8 @@ ruff check nexus/ tests/
 - [MCP Server](docs/mcp.md)
 - [REST API Reference](docs/api.md)
 - [Agent Integration](docs/agents.md)
+- [Acceptance Matrix](docs/acceptance-matrix.md)
+- [Acceptance Matrix (Chinese)](docs/acceptance-matrix.zh-CN.md)
 - [Productization Plan](docs/product-plan.md)
 - [Productization Plan (Chinese)](docs/product-plan.zh-CN.md)
 - [Architecture](ARCHITECTURE.md)

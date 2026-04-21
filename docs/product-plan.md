@@ -151,10 +151,10 @@ Turn agent mode from “tool traces plus answer” into a trustworthy task workf
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| AG-1 | Introduce task object model: pending, inspecting, planning, editing, completed, errored | P1 | Planned | All surfaces render the same task lifecycle |
+| AG-1 | Introduce task object model: pending, inspecting, planning, editing, completed, errored | P1 | Done | All surfaces render the same task lifecycle |
 | AG-2 | Replace raw event traces with compact action summaries by default | P0 | In progress | Users see concise process information, not debug cards |
 | AG-3 | Keep detailed traces behind disclosure / debug mode | P1 | Planned | Power users retain observability without cluttering primary UX |
-| AG-4 | Add structured “what I’m doing now” summaries from backend events | P1 | Planned | Frontends do not need to infer semantic status from low-level tool names |
+| AG-4 | Add structured “what I’m doing now” summaries from backend events | P1 | Done | Frontends do not need to infer semantic status from low-level tool names |
 | AG-5 | Add cancellation / resume / retry semantics around task lifecycle | P1 | In progress | Long-running tasks become manageable and predictable |
 
 ## WS4. VS Code Extension Productization
@@ -185,7 +185,7 @@ Move the extension from a powerful sidebar prototype to a credible IDE-native co
 | VS-3 | Add editor context menu actions: Ask, Explain, Refactor, Fix with Nexus | P0 | Done | Core workflows can start from code, not only the sidebar |
 | VS-4 | Add diagnostic quick-fix integration | P1 | Done | Errors can be fixed from Problems/Code Action surfaces |
 | VS-5 | Promote diff-first apply workflow; demote snippet-level actions | P0 | In progress | Code application feels closer to Claude/Codex review flows |
-| VS-6 | Replace visible workspace debug line with a product view + optional debug overlay | P1 | Planned | Top bar becomes lighter while preserving troubleshooting access |
+| VS-6 | Replace visible workspace debug line with a product view + optional debug overlay | P1 | Done | Top bar becomes lighter while preserving troubleshooting access |
 | VS-7 | Improve session history: grouping, search, pinning, workspace metadata | P2 | Planned | History scales beyond simple chronological list |
 | VS-8 | Add extension-side validation and smoke tests | P1 | Planned | Release candidates can be checked automatically |
 
@@ -214,7 +214,7 @@ Keep Web UI and VS Code consistent enough that users do not feel like they are l
 | WB-1 | Align thinking states and activity summaries with extension | P0 | In progress | Web UI and extension use the same process language |
 | WB-2 | Separate admin panels from conversation-first views | P1 | Planned | Users chat first, administer second |
 | WB-3 | Improve project/index health surfaces with actionable states | P1 | Planned | Index failures become obvious and recoverable |
-| WB-4 | Bring patch/apply/review affordances closer to extension semantics | P2 | Planned | Cross-surface code editing feels coherent |
+| WB-4 | Bring patch/apply/review affordances closer to extension semantics | P2 | In progress | Cross-surface code editing feels coherent |
 
 ## WS6. Release Quality and Observability
 
@@ -239,9 +239,9 @@ Make the product shippable and maintainable, not just demoable.
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| RL-1 | Create product acceptance matrix for CLI, Web UI, extension, MCP, API | P0 | In progress | Every release candidate runs through the same checklist |
-| RL-2 | Add regression tests for routing, index health, diff apply, session restore | P0 | Planned | Current critical failures become test-covered |
-| RL-3 | Add structured debug logging modes for project routing and tool execution | P1 | Planned | Troubleshooting no longer requires ad hoc UI instrumentation |
+| RL-1 | Create product acceptance matrix for CLI, Web UI, extension, MCP, API | P0 | Done | Every release candidate runs through the same checklist |
+| RL-2 | Add regression tests for routing, index health, diff apply, session restore | P0 | In progress | Current critical failures become test-covered |
+| RL-3 | Add structured debug logging modes for project routing and tool execution | P1 | In progress | Troubleshooting no longer requires ad hoc UI instrumentation |
 | RL-4 | Add packaging checklist for VSIX build, install, and smoke verification | P1 | Planned | Extension release can be repeated with low friction |
 | RL-5 | Add issue labels / docs for “grounding”, “routing”, “UX”, “editor integration”, “release” | P2 | Planned | Ongoing work stays organized |
 
@@ -263,18 +263,21 @@ Make the product shippable and maintainable, not just demoable.
 - Index health is visible through `not indexed / empty / stale / healthy` states.
 - The VS Code composer is materially simpler, with reasoning and permissions moved into settings.
 - The extension now supports editor context-menu actions and diagnostic quick-fix entry points.
+- Task-state events now drive shared lifecycle language across backend, extension, and Web UI.
+- Debug information now lives behind an optional overlay, rather than occupying the primary product surface.
+- Tool results now carry source-type tagging and audit metadata; Web UI now renders file-change reviews in the same `Review changes` vocabulary as the extension.
 
 ### In Progress
 
 - Final-answer grounding still needs stronger separation between verified facts, documented claims, and inference.
-- Diff-first editing is materially improved, but patch, snippet, and worktree review still need one unified review model.
-- Web UI now tracks extension-side process language more closely, but some interaction details still differ.
+- Diff-first editing is materially improved, and review surfaces are converging on a unified `Review changes` model, but final polish remains.
+- Web UI now tracks extension-side process language more closely, but admin/conversation separation still needs more work.
 - Approval UI, server-side cancellation, and task-start rollback are now wired through the stack and need end-to-end validation.
 
 ### Recommended Next Steps
 
 1. Run an end-to-end acceptance pass covering approval prompts, server-side cancellation, and rollback-to-task-start behavior.
-2. Collapse diff / patch / snippet flows into a single `Review changes` model.
+2. Finish the last UX pass on the unified `Review changes` model across Web UI and extension.
 3. Add more regression coverage for wrong-project routing, empty indexes, diagnostic flows, and edit application.
 
 ## P0 Implementation Blueprint

@@ -1458,6 +1458,9 @@ class NexusViewProvider {
             </select>
           </div>
         </div>
+        <div class="row toggles" style="margin-top:6px">
+          <label><input id="settingsDebugOverlay" type="checkbox" /> Show debug overlay</label>
+        </div>
         <div class="context-inline">
           <div id="editorContextSummary" class="context-summary">No active editor.</div>
           <div id="editorContextMeta" class="context-meta"></div>

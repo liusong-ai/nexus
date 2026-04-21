@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
+import json
 import pytest
 from httpx import AsyncClient, ASGITransport
 
@@ -34,8 +35,10 @@ def _make_app(tmp_path):
     mock_backend.embed_in_batches = AsyncMock(return_value=[[0.1, 0.2, 0.3, 0.4]])
     rt._backend = mock_backend
 
+    project_name = "sample"
+
     # Patch project search
-    for ctx_name in ["default"]:
+    for ctx_name in [project_name]:
         ctx = rt.project(ctx_name)
         ctx.search = AsyncMock(return_value=[
             {
@@ -50,14 +53,17 @@ def _make_app(tmp_path):
                 "end_line": 2,
             }
         ])
+    project_dir = tmp_path / "projects" / project_name
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "manifest.json").write_text(json.dumps([{"path": "hello.py"}]), encoding="utf-8")
 
     from nexus.api.server import create_app
-    return create_app(cfg)
+    return create_app(cfg), project_name
 
 
 @pytest.mark.asyncio
 async def test_health(tmp_path):
-    app = _make_app(tmp_path)
+    app, _project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         resp = await ac.get("/v1/health")
     assert resp.status_code == 200
@@ -66,9 +72,9 @@ async def test_health(tmp_path):
 
 @pytest.mark.asyncio
 async def test_search(tmp_path):
-    app = _make_app(tmp_path)
+    app, project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.post("/v1/search", json={"query": "hello function", "top_k": 3})
+        resp = await ac.post("/v1/search", json={"project": project, "query": "hello function", "top_k": 3})
     assert resp.status_code == 200
     data = resp.json()
     assert "results" in data
@@ -78,9 +84,9 @@ async def test_search(tmp_path):
 
 @pytest.mark.asyncio
 async def test_context(tmp_path):
-    app = _make_app(tmp_path)
+    app, project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.post("/v1/context", json={"query": "hello", "format": "markdown"})
+        resp = await ac.post("/v1/context", json={"project": project, "query": "hello", "format": "markdown"})
     assert resp.status_code == 200
     data = resp.json()
     assert "<context>" in data["context"]
@@ -89,46 +95,59 @@ async def test_context(tmp_path):
 
 @pytest.mark.asyncio
 async def test_context_raw(tmp_path):
-    app = _make_app(tmp_path)
+    app, project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.post("/v1/context", json={"query": "hello", "format": "raw"})
+        resp = await ac.post("/v1/context", json={"project": project, "query": "hello", "format": "raw"})
     assert resp.status_code == 200
     assert "def hello" in resp.json()["context"]
 
 
 @pytest.mark.asyncio
 async def test_status(tmp_path):
-    app = _make_app(tmp_path)
+    app, project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.get("/v1/status/default")
+        resp = await ac.get(f"/v1/status/{project}")
     assert resp.status_code == 200
     data = resp.json()
     assert "vector_nodes" in data
-    assert data["project"] == "default"
+    assert data["project"] == project
 
 
 @pytest.mark.asyncio
 async def test_list_projects(tmp_path):
-    app = _make_app(tmp_path)
+    app, project = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         resp = await ac.get("/v1/projects")
     assert resp.status_code == 200
-    assert "default" in resp.json()["projects"]
+    assert project in resp.json()["projects"]
 
 
 @pytest.mark.asyncio
 async def test_chat_completion(tmp_path):
-    app = _make_app(tmp_path)
+    app, _project = _make_app(tmp_path)
     payload = {
         "model": "nexus",
         "messages": [{"role": "user", "content": "Hello!"}],
         "stream": False,
     }
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.post("/v1/chat/completions", json=payload)
+    mock_response = MagicMock()
+    mock_response.json.return_value = {"choices": [{"message": {"content": "Hello from mock!"}}]}
+    mock_response.status_code = 200
+    with patch("nexus.api.server.httpx.AsyncClient.post", new=AsyncMock(return_value=mock_response)):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post("/v1/chat/completions", json=payload)
     assert resp.status_code == 200
     data = resp.json()
     assert data["choices"][0]["message"]["content"] == "Hello from mock!"
+
+
+@pytest.mark.asyncio
+async def test_index_rejects_invalid_root(tmp_path):
+    app, _project = _make_app(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        resp = await ac.post("/v1/index", json={"project": "localrag", "root": str(tmp_path / "missing-root")})
+    assert resp.status_code == 400
+    assert "does not exist" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
