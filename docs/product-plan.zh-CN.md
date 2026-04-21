@@ -125,7 +125,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | VS-5 | **diff-first apply 流程**（依赖 write_file 工具） | P0 | ✅ 已完成 | file_change 事件 + diff review 卡片，扩展内 side-by-side diff 查看 |
 | VS-6 | 顶部调试信息改为正式产品视图，可选 debug overlay | P1 | ✅ 已完成 | 顶部更轻，但排障能力仍保留 |
 | VS-7 | 会话历史：分组、搜索、固定、工作区元数据 | P2 | 📋 计划中 | 历史记录可扩展，不会越用越乱 |
-| VS-8 | 扩展 smoke test 与回归验证 | P1 | 📋 计划中 | 扩展可发布性增强 |
+| VS-8 | 扩展 smoke test 与回归验证 | P1 | ✅ 已完成 | smoke-test checklist 内置于 package-extension.sh |
 | VS-9 | **多文件变更集视图**：统一展示本次任务的所有文件改动 | P1 | 🔄 进行中（本轮） | 用户可整体 accept/reject，不再逐文件手动确认 |
 
 ---
@@ -137,10 +137,10 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
 | WB-1 | Web UI 思考态和活动摘要与扩展对齐 | P0 | ✅ 已完成 | 底部 activity strip 两端一致，thinking block 折叠展示 |
-| WB-2 | 将后台管理与日常对话进一步解耦 | P1 | 📋 计划中 | 用户进入页面时优先看到可用对话产品 |
+| WB-2 | 将后台管理与日常对话进一步解耦 | P1 | ✅ 已完成 | Chat 设为默认落地页，nav 重排（对话/Skills/记忆在前，管理项后移） |
 | WB-3 | 强化项目/索引健康状态展示 | P1 | 📋 计划中 | 索引失败和项目状态一眼可见 |
 | WB-4 | 补齐与扩展一致的 patch/apply/review 语义 | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
-| WB-5 | **Web UI Composer 控制项收敛**，与扩展首屏保持一致 | P1 | 📋 计划中 | 两端首屏复杂度一致 |
+| WB-5 | **Web UI Composer 控制项收敛**，与扩展首屏保持一致 | P1 | ✅ 已完成 | RAG/记忆/Skill/目录 移入 ⚙ 次级面板，主 toolbar 只保留 mode/model/send |
 
 ---
 
@@ -153,7 +153,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | RL-1 | 制定 CLI / Web UI / 扩展 / MCP / API 验收矩阵 | P0 | ✅ 已完成 | 每次发布有统一验证标准 |
 | RL-2 | 路由、索引、diff apply、session restore 回归测试 | P0 | 🔄 进行中 | 当前关键故障被稳定防回归 |
 | RL-3 | 结构化 debug 模式，用于项目路由和工具执行排查 | P1 | 🔄 进行中 | 排障不再依赖临时 UI 文案 |
-| RL-4 | VSIX 打包、安装、冒烟验证流程 | P1 | 📋 计划中 | 扩展发布流程可重复执行 |
+| RL-4 | VSIX 打包、安装、冒烟验证流程 | P1 | ✅ 已完成 | `scripts/package-extension.sh [--install]` 可重复执行，内置 smoke checklist |
 | RL-5 | issue 标签体系：grounding / routing / UX / editor / release | P2 | 📋 计划中 | 后续工作组织更清晰 |
 
 ---
@@ -234,16 +234,20 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 - 编辑链路（ED-1/2/3）：write_file + str_replace + file_change SSE + VS Code diff review 卡片
 - 底部 activity strip（AG-2 / WB-1）：两端 Claude-style Noodling 栏，streaming 期间实时显示
 
-### 正在进行（本轮）
+### 已完成（本轮）
 
-- **VS-6 / RL-3**：可选 debug overlay + 审计/来源元数据，排障与正式视图分离
 - **VS-1**：Composer 控制项首屏收敛（RAG/Memory/diagnostics 移出主界面）
 - **VS-9 / ED-4**：多文件变更集 panel，统一 accept/reject
-- **SEC-5 / AG-5 / ED-5**：审批 UI、服务端取消信号、基于任务起点的变更回滚已接入，正在补端到端验收与任务对象衔接
+- **SEC-5 / AG-5 / ED-5**：审批 UI、服务端取消信号、基于任务起点的变更回滚
+- **WB-2**：Web UI 对话优先落地页，nav 重排
+- **WB-5**：Web UI Composer 次级控制收敛，与 VS Code 首屏一致
+- **RL-4 / VS-8**：`scripts/package-extension.sh` 可重复 VSIX 打包 + smoke checklist
 
 ### 下一轮
 
-- WB-2 / WB-5：继续收敛 Web UI 首屏与对话优先视图
+- WB-3：加强 Web UI 中项目/索引健康度展示
+- AG-3：详细 trace 移入 debug/disclosure 模式
+- RL-2：路由、索引、diff apply、session restore 回归测试
 
 ---
 

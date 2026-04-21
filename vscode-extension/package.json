@@ -17,18 +17,9 @@
   "categories": [
     "Other"
   ],
-  "icon": "media/nexus.svg",
+  "icon": "media/nexus.png",
   "activationEvents": [
-    "onStartupFinished",
-    "onView:nexus.chatView",
-    "onCommand:nexus.focusChat",
-    "onCommand:nexus.sendSelectionToChat",
-    "onCommand:nexus.askSelection",
-    "onCommand:nexus.explainSelection",
-    "onCommand:nexus.refactorSelection",
-    "onCommand:nexus.fixSelection",
-    "onCommand:nexus.fixDiagnostic",
-    "onCommand:nexus.explainDiagnostic"
+    "onStartupFinished"
   ],
   "main": "./extension.js",
   "contributes": {

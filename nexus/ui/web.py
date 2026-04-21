@@ -288,13 +288,14 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     <div class="logo-sub">Local AI Infrastructure</div>
   </div>
   <nav class="nav">
-    <div class="nav-item active" data-sec="launch"   onclick="nav('launch')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg></span> Launch</div>
+    <div class="nav-item active" data-sec="chat"     onclick="nav('chat')">    <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg></span> 对话</div>
+    <div class="nav-item"        data-sec="skills"   onclick="nav('skills')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg></span> Skills</div>
+    <div class="nav-item"        data-sec="memory"   onclick="nav('memory')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 1.5A6.5 6.5 0 1 0 14.5 8 6.507 6.507 0 0 0 8 1.5ZM0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM6.92 6.085c.081-.16.19-.299.34-.398.145-.097.371-.187.74-.187.28 0 .553.087.738.225A.613.613 0 0 1 9 6.25c0 .177-.04.264-.077.318a.956.956 0 0 1-.277.245c-.076.051-.158.1-.258.161l-.007.004a7.728 7.728 0 0 0-.313.195 2.416 2.416 0 0 0-.692.661.75.75 0 0 0 1.248.832.956.956 0 0 1 .276-.245 6.3 6.3 0 0 1 .26-.16l.006-.004c.093-.057.204-.123.313-.195.222-.149.487-.355.692-.662.214-.32.329-.702.329-1.15 0-.76-.36-1.348-.863-1.725A2.76 2.76 0 0 0 8 4c-.631 0-1.155.16-1.572.438-.413.276-.68.638-.849.977a.75.75 0 0 0 1.342.67Z"/></svg></span> 记忆</div>
+    <div class="nav-item"        data-sec="projects" onclick="nav('projects')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.75 0h3.5C6.216 0 7 .784 7 1.75v3.5A1.75 1.75 0 0 1 5.25 7h-3.5A1.75 1.75 0 0 1 0 5.25v-3.5C0 .784.784 0 1.75 0Zm0 9h3.5C6.216 9 7 9.784 7 10.75v3.5A1.75 1.75 0 0 1 5.25 16h-3.5A1.75 1.75 0 0 1 0 14.25v-3.5C0 9.784.784 9 1.75 9Zm7.5-9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 7h-3.5A1.75 1.75 0 0 1 7.5 5.25v-3.5C7.5.784 8.284 0 9.25 0Zm0 9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 16h-3.5A1.75 1.75 0 0 1 7.5 14.25v-3.5c0-.966.784-1.75 1.75-1.75Z"/></svg></span> 项目</div>
+    <div style="height:1px;background:var(--border-s);margin:6px 8px"></div>
+    <div class="nav-item"        data-sec="launch"   onclick="nav('launch')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M9.504.43a1.516 1.516 0 0 1 2.437 1.713L10.415 5.5h2.123c1.57 0 2.454 1.764 1.514 3.033L6.835 15.502a1.516 1.516 0 0 1-2.738-1.22l1.09-3.853H3.01c-1.55 0-2.437-1.737-1.534-2.998L9.504.43Z"/></svg></span> Launch</div>
     <div class="nav-item"        data-sec="backend"  onclick="nav('backend')"> <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 9.99 1.31v.532c0 .487.354.877.803.952.372.061.739.142 1.099.241.494.134.862.55.862 1.073v.532c0 .57-.368.997-.846 1.087a6.5 6.5 0 0 0-2.23 1.137c-.423.322-.523.928-.174 1.327l.376.421a1.148 1.148 0 0 1-.083 1.592l-.376.376a1.148 1.148 0 0 1-1.592-.083l-.421-.376c-.399-.35-1.005-.25-1.327.174a6.5 6.5 0 0 0-1.137 2.23c-.09.478-.518.846-1.087.846h-.532c-.523 0-.939-.368-1.073-.862a8.88 8.88 0 0 1-.241-1.099c-.075-.449-.465-.803-.952-.803H1.31c-.665 0-1.215-.546-1.279-1.29A8.2 8.2 0 0 1 0 8a8.2 8.2 0 0 1 .031-.701C.095 6.556.645 6.01 1.31 6.01h.532c.487 0 .877-.354.952-.803.061-.372.142-.739.241-1.099.134-.494.55-.862 1.073-.862h.532c.57 0 .997.368 1.087.846a6.5 6.5 0 0 0 1.137 2.23c.322.423.928.523 1.327.174l.421-.376a1.148 1.148 0 0 1 1.592.083l.376.376a1.148 1.148 0 0 1-.083 1.592l-.376.421c-.35.399-.25 1.005.174 1.327a6.5 6.5 0 0 0 2.23 1.137c.478.09.846.518.846 1.087v.532c0 .523-.368.939-.862 1.073a8.88 8.88 0 0 1-1.099.241c-.449.075-.803.465-.803.952v.532c0 .665-.546 1.215-1.29 1.279A8.2 8.2 0 0 1 8 16a8.2 8.2 0 0 1-.701-.031C6.556 15.905 6.01 15.355 6.01 14.69v-.532c0-.487-.354-.877-.803-.952a8.88 8.88 0 0 1-1.099-.241c-.494-.134-.862-.55-.862-1.073v-.532c0-.57.368-.997.846-1.087a6.5 6.5 0 0 0 2.23-1.137c.423-.322.523-.928.174-1.327l-.376-.421a1.148 1.148 0 0 1 .083-1.592l.376-.376a1.148 1.148 0 0 1 1.592.083l.421.376c.399.35 1.005.25 1.327-.174a6.5 6.5 0 0 0 1.137-2.23c.09-.478.518-.846 1.087-.846h.532c.523 0 .939.368 1.073.862.099.36.18.727.241 1.099.075.449.465.803.952.803h.532c.665 0 1.215.546 1.279 1.29.02.23.031.463.031.701a8.2 8.2 0 0 1-.031.701c-.064.744-.614 1.29-1.279 1.29h-.532c-.487 0-.877.354-.952.803a8.88 8.88 0 0 1-.241 1.099c-.134.494-.55.862-1.073.862h-.532c-.57 0-.997-.368-1.087-.846a6.5 6.5 0 0 0-1.137-2.23c-.322-.423-.928-.523-1.327-.174l-.421.376a1.148 1.148 0 0 1-1.592-.083l-.376-.376a1.148 1.148 0 0 1 .083-1.592l.376-.421c.35-.399.25-1.005-.174-1.327a6.5 6.5 0 0 0-2.23-1.137C1.368 9.997 1 9.57 1 9v-.532c0-.523.368-.939.862-1.073.36-.099.727-.18 1.099-.241.449-.075.803-.465.803-.952V1.31c0-.665.546-1.215 1.29-1.279C5.8.031 5.9.031 6 .031a8 8 0 0 1 2 0ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg></span> 后端配置</div>
     <div class="nav-item"        data-sec="services" onclick="nav('services')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v2A1.5 1.5 0 0 0 1.5 7h13A1.5 1.5 0 0 0 16 5.5v-2A1.5 1.5 0 0 0 14.5 2ZM1.5 9A1.5 1.5 0 0 0 0 10.5v2A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-2A1.5 1.5 0 0 0 14.5 9ZM3 4.5a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Zm0 6a.5.5 0 1 1 0 1 .5.5 0 0 1 0-1Z"/></svg></span> 服务</div>
-    <div class="nav-item"        data-sec="skills"   onclick="nav('skills')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg></span> Skills</div>
-    <div class="nav-item"        data-sec="projects" onclick="nav('projects')"><span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1.75 0h3.5C6.216 0 7 .784 7 1.75v3.5A1.75 1.75 0 0 1 5.25 7h-3.5A1.75 1.75 0 0 1 0 5.25v-3.5C0 .784.784 0 1.75 0Zm0 9h3.5C6.216 9 7 9.784 7 10.75v3.5A1.75 1.75 0 0 1 5.25 16h-3.5A1.75 1.75 0 0 1 0 14.25v-3.5C0 9.784.784 9 1.75 9Zm7.5-9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 7h-3.5A1.75 1.75 0 0 1 7.5 5.25v-3.5C7.5.784 8.284 0 9.25 0Zm0 9h3.5c.966 0 1.75.784 1.75 1.75v3.5A1.75 1.75 0 0 1 12.75 16h-3.5A1.75 1.75 0 0 1 7.5 14.25v-3.5c0-.966.784-1.75 1.75-1.75Z"/></svg></span> 项目</div>
-    <div class="nav-item"        data-sec="chat"     onclick="nav('chat')">    <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg></span> 对话</div>
-    <div class="nav-item"        data-sec="memory"   onclick="nav('memory')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 1.5A6.5 6.5 0 1 0 14.5 8 6.507 6.507 0 0 0 8 1.5ZM0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm9 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM6.92 6.085c.081-.16.19-.299.34-.398.145-.097.371-.187.74-.187.28 0 .553.087.738.225A.613.613 0 0 1 9 6.25c0 .177-.04.264-.077.318a.956.956 0 0 1-.277.245c-.076.051-.158.1-.258.161l-.007.004a7.728 7.728 0 0 0-.313.195 2.416 2.416 0 0 0-.692.661.75.75 0 0 0 1.248.832.956.956 0 0 1 .276-.245 6.3 6.3 0 0 1 .26-.16l.006-.004c.093-.057.204-.123.313-.195.222-.149.487-.355.692-.662.214-.32.329-.702.329-1.15 0-.76-.36-1.348-.863-1.725A2.76 2.76 0 0 0 8 4c-.631 0-1.155.16-1.572.438-.413.276-.68.638-.849.977a.75.75 0 0 0 1.342.67Z"/></svg></span> 记忆</div>
     <div class="nav-item"        data-sec="status"   onclick="nav('status')">  <span class="nav-icon"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M1 11a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1Zm5-4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1Zm5-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1Z"/></svg></span> 状态</div>
   </nav>
 </aside>
@@ -302,7 +303,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
 <main class="main">
 
 <!-- ── Launch ─────────────────────────────────────────── -->
-<section class="section active" id="sec-launch">
+<section class="section" id="sec-launch">
   <div class="sec-head">
     <div class="sec-title">Launch</div>
     <div class="sec-desc">复制命令，在终端运行即可启动 Agent。</div>
@@ -558,7 +559,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
 </section>
 
 <!-- ── Chat ───────────────────────────────────────────── -->
-<section class="section" id="sec-chat" style="flex-direction:row;padding:0;overflow:hidden">
+<section class="section active" id="sec-chat" style="flex-direction:row;padding:0;overflow:hidden">
   <!-- Sessions sidebar -->
   <div id="chat-sessions-sidebar" style="width:220px;flex-shrink:0;display:flex;flex-direction:column;border-right:1px solid var(--border);background:var(--surface2);overflow:hidden">
     <div style="padding:12px 10px 8px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;border-bottom:1px solid var(--border)">
@@ -607,31 +608,40 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     </div>
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;overflow:hidden;transition:border-color .15s" onfocusin="this.style.borderColor='var(--blue)'" onfocusout="this.style.borderColor='var(--border)'">
       <textarea id="chat-input" placeholder="给模型发送消息..." style="display:block;width:100%;resize:none;height:52px;max-height:200px;font-family:inherit;font-size:14px;background:transparent;border:none;color:var(--text);outline:none;line-height:1.6;overflow-y:auto;padding:14px 16px;box-sizing:border-box" onkeydown="chatKeydown(event)" oninput="this.style.height='52px';this.style.height=Math.min(this.scrollHeight,200)+'px'"></textarea>
-      <div id="chat-toolbar" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--border)">
-        <!-- left: project + dir + toggles -->
-        <select id="chat-project" style="width:120px"></select>
-        <button onclick="toggleDirPicker()" id="chat-dir-btn" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);padding:3px 8px;border-radius:5px;font-size:11px;white-space:nowrap;height:28px;display:flex;align-items:center;gap:4px" title="添加项目目录">
-          <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg> 添加项目目录
-        </button>
-        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-rag" checked style="width:12px;height:12px;accent-color:var(--blue)"> RAG</label>
-        <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-mem" checked style="width:12px;height:12px;accent-color:var(--blue)"> 记忆</label>
-        <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
-        <div id="chat-mode-btns" style="display:flex;gap:2px;background:var(--surface3,#161b22);border:1px solid var(--border);border-radius:6px;padding:2px">
-          <button onclick="setChatMode('chat')" id="mode-chat" class="mode-btn mode-active" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">普通</button>
-          <button onclick="setChatMode('agent')" id="mode-agent" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">🤖 Agent</button>
-          <button onclick="setChatMode('plan')" id="mode-plan" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">📋 Plan</button>
+      <!-- Secondary options panel (hidden by default) -->
+      <div id="chat-opts-panel" style="display:none;padding:7px 12px;border-top:1px solid var(--border-s);background:var(--surface3,#161b22)">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <select id="chat-project" style="width:120px;height:26px;font-size:11px;line-height:26px"></select>
+          <button onclick="toggleDirPicker()" id="chat-dir-btn" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);padding:2px 7px;border-radius:5px;font-size:11px;white-space:nowrap;height:26px;display:flex;align-items:center;gap:3px" title="添加项目目录">
+            <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg> 添加目录
+          </button>
+          <div style="width:1px;height:14px;background:var(--border)"></div>
+          <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-rag" checked style="width:12px;height:12px;accent-color:var(--blue)"> RAG</label>
+          <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);cursor:pointer;white-space:nowrap"><input type="checkbox" id="chat-mem" checked style="width:12px;height:12px;accent-color:var(--blue)"> 记忆</label>
+          <div style="width:1px;height:14px;background:var(--border)"></div>
+          <select id="chat-skill" style="max-width:140px;height:26px;font-size:11px;line-height:26px" title="选择 Skill 后，该 Skill 的 prompt 模板将注入到本次对话">
+            <option value="">— Skill —</option>
+          </select>
+          <div style="flex:1"></div>
+          <button onclick="fetchChatModels()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:3px;border-radius:4px;display:flex;align-items:center" title="刷新模型列表"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg></button>
+          <button onclick="clearChat()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:3px;border-radius:4px;display:flex;align-items:center" title="清空对话"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.576l-.66-6.6a.75.75 0 1 1 1.492-.149Z"/></svg></button>
         </div>
-        <div style="width:1px;height:16px;background:var(--border);margin:0 2px"></div>
-        <select id="chat-skill" style="max-width:140px;font-size:11px" title="选择 Skill 后，该 Skill 的 prompt 模板将注入到本次对话">
-          <option value="">— Skill —</option>
-        </select>
-        <!-- right: model + clear + send -->
+      </div>
+      <div id="chat-toolbar" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--border)">
+        <!-- Mode buttons -->
+        <div id="chat-mode-btns" style="display:flex;gap:2px;background:var(--surface3,#161b22);border:1px solid var(--border);border-radius:6px;padding:2px">
+          <button onclick="setChatMode('chat')" id="mode-chat" class="mode-btn mode-active" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">Chat</button>
+          <button onclick="setChatMode('agent')" id="mode-agent" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">Agent</button>
+          <button onclick="setChatMode('plan')" id="mode-plan" class="mode-btn" style="padding:2px 8px;border-radius:4px;border:none;cursor:pointer;font-size:11px;white-space:nowrap">Plan</button>
+        </div>
+        <!-- right: model + context toggle + send -->
         <div style="flex:1"></div>
         <select id="chat-model" style="max-width:180px">
           <option value="">— 加载模型 —</option>
         </select>
-        <button onclick="fetchChatModels()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:4px;border-radius:4px;display:flex;align-items:center" title="刷新模型"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg></button>
-        <button onclick="clearChat()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:4px;border-radius:4px;display:flex;align-items:center" title="清空对话"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.576l-.66-6.6a.75.75 0 1 1 1.492-.149Z"/></svg></button>
+        <button id="chat-opts-btn" onclick="toggleChatOpts()" title="上下文与工具选项" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;transition:color .15s,border-color .15s,background .15s">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 9.99 1.31v.532c0 .487.354.877.803.952.372.061.739.142 1.099.241.494.134.862.55.862 1.073v.532c0 .57-.368.997-.846 1.087a6.5 6.5 0 0 0-2.23 1.137c-.423.322-.523.928-.174 1.327l.376.421a1.148 1.148 0 0 1-.083 1.592l-.376.376a1.148 1.148 0 0 1-1.592-.083l-.421-.376c-.399-.35-1.005-.25-1.327.174a6.5 6.5 0 0 0-1.137 2.23c-.09.478-.518.846-1.087.846h-.532c-.523 0-.939-.368-1.073-.862a8.88 8.88 0 0 1-.241-1.099c-.075-.449-.465-.803-.952-.803H1.31c-.665 0-1.215-.546-1.279-1.29A8.2 8.2 0 0 1 0 8a8.2 8.2 0 0 1 .031-.701C.095 6.556.645 6.01 1.31 6.01h.532c.487 0 .877-.354.952-.803.061-.372.142-.739.241-1.099.134-.494.55-.862 1.073-.862h.532c.57 0 .997.368 1.087.846a6.5 6.5 0 0 0 1.137 2.23c.322.423.928.523 1.327.174l.421-.376a1.148 1.148 0 0 1 1.592.083l.376.376a1.148 1.148 0 0 1-.083 1.592l-.376.421c-.35.399-.25 1.005.174 1.327a6.5 6.5 0 0 0 2.23 1.137c.478.09.846.518.846 1.087v.532c0 .523-.368.939-.862 1.073a8.88 8.88 0 0 1-1.099.241c-.449.075-.803.465-.803.952v.532c0 .665-.546 1.215-1.29 1.279A8.2 8.2 0 0 1 8 16a8.2 8.2 0 0 1-.701-.031C6.556 15.905 6.01 15.355 6.01 14.69v-.532c0-.487-.354-.877-.803-.952a8.88 8.88 0 0 1-1.099-.241c-.494-.134-.862-.55-.862-1.073v-.532c0-.57.368-.997.846-1.087a6.5 6.5 0 0 0 2.23-1.137c.423-.322.523-.928.174-1.327l-.376-.421a1.148 1.148 0 0 1 .083-1.592l.376-.376a1.148 1.148 0 0 1 1.592.083l.421.376c.399.35 1.005.25 1.327-.174a6.5 6.5 0 0 0 1.137-2.23c.09-.478.518-.846 1.087-.846h.532c.523 0 .939.368 1.073.862.099.36.18.727.241 1.099.075.449.465.803.952.803h.532c.665 0 1.215.546 1.279 1.29.02.23.031.463.031.701a8.2 8.2 0 0 1-.031.701c-.064.744-.614 1.29-1.279 1.29h-.532c-.487 0-.877.354-.952.803a8.88 8.88 0 0 1-.241 1.099c-.134.494-.55.862-1.073.862h-.532c-.57 0-.997-.368-1.087-.846a6.5 6.5 0 0 0-1.137-2.23c-.322-.423-.928-.523-1.327-.174l-.421.376a1.148 1.148 0 0 1-1.592-.083l-.376-.376a1.148 1.148 0 0 1 .083-1.592l.376-.421c.35-.399.25-1.005-.174-1.327a6.5 6.5 0 0 0-2.23-1.137C1.368 9.997 1 9.57 1 9v-.532c0-.523.368-.939.862-1.073.36-.099.727-.18 1.099-.241.449-.075.803-.465.803-.952V1.31c0-.665.546-1.215 1.29-1.279C5.8.031 5.9.031 6 .031a8 8 0 0 1 2 0ZM8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
+        </button>
         <button id="chat-send-btn" onclick="sendChat()" style="width:30px;height:30px;border-radius:7px;background:var(--blue);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:opacity .15s" title="发送 (Enter)">
           <svg viewBox="0 0 16 16" width="13" height="13" fill="white"><path d="M.989 8 .064 2.68a1.342 1.342 0 0 1 1.85-1.462l13.402 5.744a1.13 1.13 0 0 1 0 2.076L1.913 14.782a1.343 1.343 0 0 1-1.85-1.463Z"/></svg>
         </button>
@@ -1433,9 +1443,20 @@ function setChatMode(mode) {
   _chatMode = mode
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('mode-active'))
   document.getElementById('mode-' + mode).classList.add('mode-active')
-  // hide RAG/Memory checkboxes in agent/plan mode (they're bypassed)
-  document.getElementById('chat-rag').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
-  document.getElementById('chat-mem').closest('label').style.opacity = mode === 'chat' ? '1' : '.4'
+  const ragLbl = document.getElementById('chat-rag').closest('label')
+  const memLbl = document.getElementById('chat-mem').closest('label')
+  if (ragLbl) ragLbl.style.opacity = mode === 'chat' ? '1' : '.4'
+  if (memLbl) memLbl.style.opacity = mode === 'chat' ? '1' : '.4'
+}
+
+function toggleChatOpts() {
+  const panel = document.getElementById('chat-opts-panel')
+  const btn   = document.getElementById('chat-opts-btn')
+  const open  = panel.style.display === 'none'
+  panel.style.display = open ? 'block' : 'none'
+  btn.style.color        = open ? 'var(--blue)' : 'var(--fg-muted)'
+  btn.style.borderColor  = open ? 'var(--blue)' : 'var(--border)'
+  btn.style.background   = open ? 'rgba(88,166,255,.1)' : 'none'
 }
 
 async function fetchChatModels() {
@@ -2096,6 +2117,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await fetchChatModels()
   await loadProjects()
   _loadSessionsFromStorage()
+  renderWebSessionList()
+  loadChatSkills()
   setInterval(pollSvcs, 5000)
 })
 </script>
