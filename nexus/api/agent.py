@@ -223,6 +223,41 @@ TOOL_DEFS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "write_file",
+            "description": "Write content to a file, creating it if it doesn't exist. Returns a unified diff of the change.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path (absolute or relative to workspace root)"},
+                    "content": {"type": "string", "description": "Full new content of the file"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "str_replace",
+            "description": (
+                "Replace an exact string in a file with new text. "
+                "old_str must match exactly (including whitespace). "
+                "Returns a unified diff of the change."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path (absolute or relative to workspace root)"},
+                    "old_str": {"type": "string", "description": "Exact string to find and replace"},
+                    "new_str": {"type": "string", "description": "Replacement string"},
+                },
+                "required": ["path", "old_str", "new_str"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "sql_query",
             "description": "Execute a SQL query against a database.",
             "parameters": {
@@ -385,6 +420,25 @@ def _repository_system_context(raw_result: str) -> str:
         "Use this as the source of truth for repository structure unless you run more tools to verify additional paths."
     )
 
+def _check_ssrf(url: str) -> str | None:
+    """Return an error string if the URL targets a private/loopback address, else None."""
+    import ipaddress
+    from urllib.parse import urlparse
+    try:
+        host = urlparse(url).hostname or ""
+        try:
+            addr = ipaddress.ip_address(host)
+            if addr.is_private or addr.is_loopback or addr.is_link_local:
+                return f"Blocked: URL '{url}' targets a private/internal address ({host})."
+        except ValueError:
+            lowered = host.lower()
+            if lowered in ("localhost", "local", "internal") or lowered.endswith((".local", ".internal")):
+                return f"Blocked: URL '{url}' targets a private hostname ({host})."
+    except Exception:
+        pass
+    return None
+
+
 async def execute_tool(
     name: str,
     args: dict,
@@ -392,11 +446,23 @@ async def execute_tool(
     workspace_root: str = "",
     project: str = "",
 ) -> str:
+    _sandbox = Path(workspace_root).resolve() if workspace_root else None
+
     def resolve_path(raw: str) -> Path:
         p = Path(raw).expanduser()
         if not p.is_absolute() and workspace_root:
             p = Path(workspace_root) / p
-        return p.resolve()
+        resolved = p.resolve()
+        # Path sandbox: reject traversal outside workspace_root
+        if _sandbox is not None:
+            try:
+                resolved.relative_to(_sandbox)
+            except ValueError:
+                raise PermissionError(
+                    f"Path '{resolved}' is outside the workspace sandbox '{_sandbox}'. "
+                    "Use an absolute path within the workspace or ask the user to confirm."
+                )
+        return resolved
 
     try:
         rt = get_runtime(cfg)
@@ -455,11 +521,20 @@ async def execute_tool(
             return "\n".join(lines) or "(empty)"
 
         elif name == "run_command":
-            from nexus.mcp.tools.terminal import _is_safe
+            from nexus.mcp.tools.terminal import _classify
             import subprocess
             command = args["command"]
-            if not cfg.tools.terminal_allow_all and not _is_safe(command):
-                return f"Command not permitted in safe mode. Enable tools.terminal_allow_all in config."
+            tier = _classify(command)
+            allow_all = getattr(cfg.tools, "terminal_allow_all", False)
+            allow_build = getattr(cfg.tools, "terminal_allow_build", False)
+            if tier == "exec" and not allow_all:
+                first = command.split()[0] if command.strip() else command
+                return (f"Command '{first}' requires explicit permission (tools.terminal_allow_all). "
+                        "Ask the user to enable it in nexus.yaml.")
+            if tier == "build" and not (allow_build or allow_all):
+                first = command.split()[0] if command.strip() else command
+                return (f"Command '{first}' is a build tool and needs tools.terminal_allow_build. "
+                        "Ask the user to enable it in nexus.yaml.")
             timeout = min(args.get("timeout", 30), 60)
             cwd = args.get("cwd") or workspace_root or None
             r = subprocess.run(command, shell=True, capture_output=True, text=True,
@@ -504,8 +579,12 @@ async def execute_tool(
 
         elif name == "fetch_url":
             from nexus.mcp.tools.web import _strip_html
+            url = args["url"]
+            ssrf_err = _check_ssrf(url)
+            if ssrf_err:
+                return ssrf_err
             async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-                resp = await client.get(args["url"], headers={"User-Agent": "Mozilla/5.0"})
+                resp = await client.get(url, headers={"User-Agent": "Mozilla/5.0"})
                 resp.raise_for_status()
                 text = _strip_html(resp.text) if "html" in resp.headers.get("content-type", "") else resp.text
             return text[:MAX_TOOL_OUTPUT] + ("\n... (truncated)" if len(text) > MAX_TOOL_OUTPUT else "")
@@ -523,6 +602,67 @@ async def execute_tool(
             if not entries:
                 return "No relevant memories found."
             return "\n\n".join(f"[{e.type}] {e.content}" for e in entries)
+
+        elif name == "write_file":
+            import difflib
+            p = resolve_path(args["path"])
+            new_content = args["content"]
+            old_content = ""
+            if p.exists():
+                try:
+                    old_content = p.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(new_content, encoding="utf-8")
+            diff = "".join(difflib.unified_diff(
+                old_content.splitlines(keepends=True),
+                new_content.splitlines(keepends=True),
+                fromfile=f"a/{p.name}",
+                tofile=f"b/{p.name}",
+                lineterm="",
+            ))
+            return json.dumps({
+                "status": "written",
+                "path": str(p),
+                "lines_before": old_content.count("\n"),
+                "lines_after": new_content.count("\n"),
+                "diff": diff[:3000] + ("\n... (truncated)" if len(diff) > 3000 else ""),
+            })
+
+        elif name == "str_replace":
+            import difflib
+            p = resolve_path(args["path"])
+            if not p.exists():
+                return f"File not found: {args['path']}"
+            old_content = p.read_text(encoding="utf-8", errors="replace")
+            old_str = args["old_str"]
+            new_str = args["new_str"]
+            if old_str not in old_content:
+                # Give context to help the model fix its call
+                lines = old_content.splitlines()
+                return (
+                    f"old_str not found in {p.name}. "
+                    f"File has {len(lines)} lines. "
+                    "Make sure old_str matches exactly, including whitespace and indentation."
+                )
+            count = old_content.count(old_str)
+            if count > 1:
+                return f"old_str appears {count} times in {p.name}. Provide more context to make it unique."
+            new_content = old_content.replace(old_str, new_str, 1)
+            p.write_text(new_content, encoding="utf-8")
+            diff = "".join(difflib.unified_diff(
+                old_content.splitlines(keepends=True),
+                new_content.splitlines(keepends=True),
+                fromfile=f"a/{p.name}",
+                tofile=f"b/{p.name}",
+                lineterm="",
+            ))
+            return json.dumps({
+                "status": "replaced",
+                "path": str(p),
+                "diff": diff[:3000] + ("\n... (truncated)" if len(diff) > 3000 else ""),
+            })
 
         elif name == "sql_query":
             from nexus.mcp.tools.sql import _execute_query
@@ -617,6 +757,10 @@ def _tool_summary(name: str, args: dict[str, Any]) -> str:
         return "写入记忆"
     if name == "recall":
         return f"检索记忆：{args.get('query', '')}"
+    if name == "write_file":
+        return f"写入文件：{args.get('path', '')}"
+    if name == "str_replace":
+        return f"编辑文件：{args.get('path', '')}"
     if name == "sql_query":
         return "执行 SQL 查询"
     return name
@@ -636,6 +780,14 @@ def _latest_user_text(messages: list[dict[str, Any]]) -> str:
                     parts.append(item["text"])
             return "\n".join(parts)
     return ""
+
+
+def _detect_language(text: str) -> str:
+    """Heuristic: return 'zh' if the text is predominantly Chinese, else 'en'."""
+    if not text:
+        return "en"
+    cjk_count = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+    return "zh" if cjk_count / max(len(text), 1) > 0.1 else "en"
 
 
 def _is_repo_level_query(text: str) -> bool:
@@ -677,31 +829,58 @@ async def agent_stream(
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
 
-    system_msg = (
-        "You are a powerful AI assistant with access to tools. "
-        "Use tools to gather information before answering. "
-        "Think step by step. When you have enough information, give a final answer."
-    )
-    if workspace_root:
-        workspace_name = Path(workspace_root).name or project or "workspace"
-        system_msg += (
-            f"\n\nThe current workspace root is: {workspace_root}"
-            f"\nThe authoritative workspace folder name is: {workspace_name}."
-            "\nUse this as the base for relative file paths."
-            "\nDo not rename the current project unless repository files clearly identify a different project name."
+    user_text = _latest_user_text(messages)
+    lang = _detect_language(user_text)
+    repo_level_query = _is_repo_level_query(user_text)
+
+    if lang == "zh":
+        system_msg = (
+            "你是一个强大的 AI 助手，可以调用工具完成任务。"
+            "在回答之前先用工具收集信息，逐步思考，确认信息充分后再给出最终答案。"
         )
-    if project:
-        system_msg += f"\nThe current project namespace for indexed search is: {project}."
-    repo_level_query = _is_repo_level_query(_latest_user_text(messages))
-    if repo_level_query:
-        system_msg += (
-            "\n\nThis request is about the repository as a whole."
-            "\nBefore answering, inspect the workspace root and verify repository identity from files."
-            "\nAt minimum, check the top-level directory layout and relevant repository docs such as README.md and CHANGELOG.md if they exist."
-            "\nIf the workspace folder name and a product name mentioned in docs differ, report both explicitly instead of overwriting one with the other."
-            "\nDo not rely on the currently open editor or previous assumptions alone for repository-level answers."
-            "\nDo not output a repository tree unless it is derived from verified tool output."
+        if workspace_root:
+            workspace_name = Path(workspace_root).name or project or "workspace"
+            system_msg += (
+                f"\n\n当前工作区根目录：{workspace_root}"
+                f"\n工作区文件夹名称（权威名称）：{workspace_name}。"
+                "\n相对路径以此为基准。"
+                "\n除非仓库文件明确标识了不同的项目名称，否则不要修改当前项目名称。"
+            )
+        if project:
+            system_msg += f"\n当前项目的索引命名空间：{project}。"
+        if repo_level_query:
+            system_msg += (
+                "\n\n本次请求涉及整个仓库。"
+                "\n回答前请先检查工作区根目录，从文件中验证仓库身份。"
+                "\n至少检查顶层目录结构，以及 README.md、CHANGELOG.md 等关键文档。"
+                "\n如果工作区文件夹名称与文档中的产品名称不同，必须同时报告，不得互相覆盖。"
+                "\n不要基于假设输出目录树，目录树必须来自已验证的工具输出。"
+            )
+    else:
+        system_msg = (
+            "You are a powerful AI assistant with access to tools. "
+            "Use tools to gather information before answering. "
+            "Think step by step. When you have enough information, give a final answer."
         )
+        if workspace_root:
+            workspace_name = Path(workspace_root).name or project or "workspace"
+            system_msg += (
+                f"\n\nThe current workspace root is: {workspace_root}"
+                f"\nThe authoritative workspace folder name is: {workspace_name}."
+                "\nUse this as the base for relative file paths."
+                "\nDo not rename the current project unless repository files clearly identify a different project name."
+            )
+        if project:
+            system_msg += f"\nThe current project namespace for indexed search is: {project}."
+        if repo_level_query:
+            system_msg += (
+                "\n\nThis request is about the repository as a whole."
+                "\nBefore answering, inspect the workspace root and verify repository identity from files."
+                "\nAt minimum, check the top-level directory layout and relevant repository docs such as README.md and CHANGELOG.md if they exist."
+                "\nIf the workspace folder name and a product name mentioned in docs differ, report both explicitly instead of overwriting one with the other."
+                "\nDo not rely on the currently open editor or previous assumptions alone for repository-level answers."
+                "\nDo not output a repository tree unless it is derived from verified tool output."
+            )
     if system_extra:
         system_msg += "\n\n" + system_extra
 
@@ -753,36 +932,82 @@ async def agent_stream(
             "messages": working_messages,
             "tools": TOOL_DEFS,
             "tool_choice": "auto",
-            "stream": False,
+            "stream": True,
         }
+
+        # Streaming LLM call — accumulate content/tool_calls while emitting tokens live
+        accumulated_text = ""
+        accumulated_thinking = ""
+        accumulated_tool_calls: dict[int, dict] = {}  # index → partial tool call
+        finish = "stop"
+        message: dict[str, Any] = {"role": "assistant"}
 
         try:
             async with httpx.AsyncClient(timeout=cfg.backend.request_timeout) as client:
-                resp = await client.post(oai_url, json=payload, headers=headers)
-                resp.raise_for_status()
-                data = resp.json()
+                async with client.stream("POST", oai_url, json=payload, headers=headers) as resp:
+                    resp.raise_for_status()
+                    async for raw_line in resp.aiter_lines():
+                        if not raw_line.startswith("data: "):
+                            continue
+                        chunk_str = raw_line[6:].strip()
+                        if chunk_str == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(chunk_str)
+                        except json.JSONDecodeError:
+                            continue
+                        choice = (chunk.get("choices") or [{}])[0]
+                        delta = choice.get("delta", {})
+                        finish_reason = choice.get("finish_reason")
+                        if finish_reason:
+                            finish = finish_reason
+
+                        # Reasoning / thinking content
+                        thinking_delta = delta.get("reasoning_content") or ""
+                        if thinking_delta:
+                            accumulated_thinking += thinking_delta
+                            yield _sse("thinking", {"content": thinking_delta})
+
+                        # Text content
+                        text_delta = delta.get("content") or ""
+                        if text_delta:
+                            accumulated_text += text_delta
+                            yield _sse("text", {"content": text_delta})
+
+                        # Tool calls (streamed as incremental chunks)
+                        for tc_delta in delta.get("tool_calls") or []:
+                            idx = tc_delta.get("index", 0)
+                            if idx not in accumulated_tool_calls:
+                                accumulated_tool_calls[idx] = {
+                                    "id": tc_delta.get("id", ""),
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                }
+                            tc = accumulated_tool_calls[idx]
+                            if tc_delta.get("id"):
+                                tc["id"] = tc_delta["id"]
+                            fn_delta = tc_delta.get("function", {})
+                            if fn_delta.get("name"):
+                                tc["function"]["name"] += fn_delta["name"]
+                            if fn_delta.get("arguments"):
+                                tc["function"]["arguments"] += fn_delta["arguments"]
         except Exception as e:
             yield _sse("error", {"message": str(e)})
             return
 
-        choice = (data.get("choices") or [{}])[0]
-        message = choice.get("message", {})
-        finish = choice.get("finish_reason", "stop")
+        # Build the complete assistant message for history
+        if accumulated_text:
+            message["content"] = accumulated_text
+        if accumulated_thinking:
+            message["reasoning_content"] = accumulated_thinking
+        if accumulated_tool_calls:
+            message["tool_calls"] = [accumulated_tool_calls[i] for i in sorted(accumulated_tool_calls)]
 
-        # Append assistant message to working history
         working_messages.append(message)
-
-        # Surface reasoning/thinking content if the model produced it
-        if message.get("reasoning_content"):
-            yield _sse("thinking", {"content": message["reasoning_content"]})
-
-        # Stream any text content
-        if message.get("content"):
-            yield _sse("text", {"content": message["content"]})
 
         # Handle tool calls
         tool_calls = message.get("tool_calls") or []
-        if not tool_calls or finish == "stop":
+        if not tool_calls or finish in ("stop", "end_turn", "length"):
             break
 
         # Parse all tool calls first, emit tool_call events, then execute in parallel
@@ -832,6 +1057,18 @@ async def agent_stream(
                     "duration_ms": duration_ms,
                 },
             )
+            # Emit structured file_change event for write tools
+            if tool_name in ("write_file", "str_replace"):
+                try:
+                    fc = json.loads(result)
+                    if isinstance(fc, dict) and "diff" in fc:
+                        yield _sse("file_change", {
+                            "path": fc.get("path", tool_args.get("path", "")),
+                            "diff": fc.get("diff", ""),
+                            "status": fc.get("status", "changed"),
+                        })
+                except (json.JSONDecodeError, TypeError):
+                    pass
             working_messages.append({
                 "role": "tool",
                 "tool_call_id": tc_id,

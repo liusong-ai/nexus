@@ -180,6 +180,9 @@ class NexusViewProvider {
           case "openWorkspaceFile":
             await this.openWorkspaceFile(message);
             break;
+          case "showDiff":
+            await this.showFileDiff(message.path, message.diff);
+            break;
           case "insertContext":
             await this.insertContextIntoComposer(message.part);
             break;
@@ -926,6 +929,19 @@ class NexusViewProvider {
     const targetUri = vscode.Uri.joinPath(workspaceFolder.uri, targetPath);
     const document = await vscode.workspace.openTextDocument(targetUri);
     await vscode.window.showTextDocument(document, { preview: false });
+  }
+
+  async showFileDiff(filePath, diffText) {
+    if (!filePath || !diffText) return;
+    // Write the diff to a temp virtual document and open it side-by-side
+    const { TextEncoder } = require("util");
+    const bytes = new TextEncoder().encode(diffText);
+    // Use an untitled document so no file is created on disk
+    const doc = await vscode.workspace.openTextDocument({
+      language: "diff",
+      content: diffText,
+    });
+    await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.Beside });
   }
 
   async applyUnifiedDiff(patchText) {

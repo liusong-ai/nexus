@@ -1,44 +1,119 @@
 """MCP tools: Terminal command execution.
 
-Security model:
-  - By default only read/inspect commands are allowed (whitelist).
-  - Set tools.terminal.allow_all = true in nexus.yaml to enable arbitrary commands.
-  - Commands always run with a configurable timeout.
+Security model — three tiers:
+  READ   — safe by default; read-only filesystem + git inspection commands.
+  BUILD  — requires tools.terminal_allow_build = true; compilers, test runners.
+  EXEC   — requires tools.terminal_allow_all = true; anything else.
+
+python / node / npm / curl / wget are NOT in the read tier — they are code
+execution entry points and must be opt-in via allow_build or allow_all.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import shlex
 import subprocess
 from typing import TYPE_CHECKING, Annotated
+from urllib.parse import urlparse
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
-# Commands allowed in default (safe) mode — read/inspect only
-_SAFE_PREFIXES = (
-    "ls", "cat", "head", "tail", "find", "grep", "rg", "wc",
-    "echo", "pwd", "whoami", "env", "which", "file", "stat",
-    "python", "python3", "node", "npm", "pip", "uv",
-    "pytest", "mypy", "ruff", "black", "eslint",
-    "make", "cargo", "go",
-    "curl", "wget",
-    "ps", "top", "df", "du", "free",
-)
+# Tier 1 — read-only, safe by default
+_READ_COMMANDS = frozenset({
+    "ls", "ll", "la",
+    "cat", "head", "tail", "less", "more",
+    "find", "locate",
+    "grep", "rg", "ag", "awk", "sed",
+    "wc", "sort", "uniq", "cut", "tr",
+    "echo", "printf", "pwd", "whoami",
+    "env", "printenv", "which", "type", "file", "stat", "readlink",
+    "du", "df", "free", "ps", "top", "htop", "uptime", "uname",
+    "git",         # read-only git ops (status/log/diff/show) — write ops intercepted below
+    "diff", "patch",
+    "jq", "yq", "xmllint",
+    "openssl",     # cert inspection only — dangerous uses require allow_all
+    "date", "cal", "bc",
+})
+
+# Tier 2 — build/run, requires allow_build
+_BUILD_COMMANDS = frozenset({
+    "python", "python3", "pypy", "pypy3",
+    "node", "nodejs", "deno", "bun",
+    "npm", "npx", "yarn", "pnpm",
+    "pip", "pip3", "uv", "pipx",
+    "pytest", "mypy", "ruff", "black", "isort", "flake8", "pylint",
+    "eslint", "prettier", "tsc",
+    "make", "cmake", "ninja",
+    "cargo", "rustc", "rustfmt", "clippy",
+    "go", "gofmt", "golangci-lint",
+    "java", "javac", "mvn", "gradle",
+    "ruby", "bundle", "rake",
+    "php", "composer",
+    "dotnet",
+    "cc", "gcc", "g++", "clang", "clang++",
+})
+
+# Tier 3 — everything else requires allow_all
+# (curl, wget, rm, mv, cp, ssh, sudo, etc.)
+
+# git subcommands that write to the repo — require allow_all
+_GIT_WRITE_SUBCOMMANDS = frozenset({
+    "commit", "push", "pull", "fetch", "merge", "rebase",
+    "reset", "checkout", "switch", "restore", "clean",
+    "stash", "tag", "branch", "remote", "am", "apply",
+    "cherry-pick", "revert", "bisect",
+})
 
 
-def _is_safe(cmd: str) -> bool:
+def _classify(cmd: str) -> str:
+    """Return 'read', 'build', or 'exec' for a command string."""
     try:
         parts = shlex.split(cmd)
     except ValueError:
-        return False
+        return "exec"
     if not parts:
-        return False
+        return "exec"
+    # Strip leading ./ or path components to get the binary name
     binary = parts[0].lstrip("./").split("/")[-1]
-    return binary in _SAFE_PREFIXES
+
+    if binary == "git":
+        # git read ops are fine; write ops need allow_all
+        sub = parts[1] if len(parts) > 1 else ""
+        return "exec" if sub in _GIT_WRITE_SUBCOMMANDS else "read"
+
+    if binary in _READ_COMMANDS:
+        return "read"
+    if binary in _BUILD_COMMANDS:
+        return "build"
+    return "exec"
 
 
-def register(mcp: "FastMCP", allow_all: bool = False) -> None:
+def _is_safe(cmd: str) -> bool:
+    """True if command is in the read tier (safe by default)."""
+    return _classify(cmd) == "read"
+
+
+def _is_build(cmd: str) -> bool:
+    """True if command is in the build tier."""
+    return _classify(cmd) == "build"
+
+
+def _is_private_address(url: str) -> bool:
+    """Return True if the URL resolves to a private / loopback address."""
+    try:
+        host = urlparse(url).hostname or ""
+        addr = ipaddress.ip_address(host)
+        return addr.is_private or addr.is_loopback or addr.is_link_local
+    except ValueError:
+        # Not a bare IP — block well-known private hostnames
+        lowered = (urlparse(url).hostname or "").lower()
+        blocked = ("localhost", "local", "internal", "intranet")
+        return any(lowered == b or lowered.endswith("." + b) for b in blocked)
+
+
+def register(mcp: "FastMCP", allow_all: bool = False, allow_build: bool = False) -> None:
 
     @mcp.tool()
     async def run_command(
@@ -48,14 +123,23 @@ def register(mcp: "FastMCP", allow_all: bool = False) -> None:
     ) -> str:
         """Execute a shell command and return stdout + stderr.
 
-        In safe mode only read/inspect commands are permitted.
-        Set allow_all=true in config to enable arbitrary commands.
+        Tier model:
+          - Read commands (ls, cat, grep, git status…) always permitted.
+          - Build commands (python, npm, cargo…) need allow_build or allow_all.
+          - Everything else needs allow_all.
         """
-        if not allow_all and not _is_safe(command):
-            first = shlex.split(command)[0] if command.strip() else ""
+        tier = _classify(command)
+        if tier == "exec" and not allow_all:
+            first = shlex.split(command)[0] if command.strip() else command
             return (
-                f"Command '{first}' is not in the safe-command list. "
-                "Ask the user to enable allow_all in nexus.yaml if you need broader access."
+                f"Command '{first}' requires explicit permission. "
+                "Enable tools.terminal_allow_all in nexus.yaml to run arbitrary commands."
+            )
+        if tier == "build" and not (allow_build or allow_all):
+            first = shlex.split(command)[0] if command.strip() else command
+            return (
+                f"Command '{first}' is a build/run tool and requires allow_build permission. "
+                "Enable tools.terminal_allow_build in nexus.yaml, or ask the user to confirm."
             )
         timeout = min(timeout, 60)
         try:

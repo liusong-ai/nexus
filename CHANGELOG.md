@@ -17,6 +17,50 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.3] — 2026-04-21
+
+### Added
+
+#### Security — Tiered Command Whitelist (SEC-1)
+- `nexus/mcp/tools/terminal.py` rewritten with a 3-tier permission model:
+  - **Read tier** (default): `ls`, `cat`, `grep`, `git` (read-only subcommands), `find`, `stat`, `diff`, `jq`, etc.
+  - **Build tier** (requires `tools.terminal_allow_build`): `python`, `node`, `npm`, `cargo`, `make`, `pytest`, etc.
+  - **Exec tier** (requires `tools.terminal_allow_all`): everything else (`curl`, `wget`, `rm`, `ssh`, etc.)
+- `_classify(cmd)` returns `'read'`, `'build'`, or `'exec'`; git write subcommands (`commit`, `push`, `reset`…) are classified as exec regardless
+- The agent's `run_command` now uses `_classify` directly; clear error messages tell users which config flag to enable
+
+#### Security — Path Sandbox (SEC-2)
+- `resolve_path` in `execute_tool` now enforces workspace sandbox: any path that resolves outside `workspace_root` raises `PermissionError` before the tool runs
+- Prevents path-traversal attacks (`../../etc/passwd`) at the system layer, independent of model behaviour
+
+#### Security — SSRF Filter (SEC-3)
+- `_check_ssrf(url)` blocks requests to private/loopback addresses (`127.x`, `192.168.x`, `10.x`, `169.254.x`, `::1`) and private hostnames (`localhost`, `*.local`, `*.internal`)
+- Applied to `fetch_url` before the HTTP request is made
+
+#### Agent — Streaming LLM Calls (AG-10)
+- Agent loop now uses `stream: True` for all LLM requests; tokens stream to the client immediately instead of waiting for the full response
+- Text tokens are emitted as `text` SSE events in real time; thinking/reasoning tokens as `thinking` events; tool call arguments accumulate across chunks and are dispatched when the stream finishes
+
+#### Agent — Language-Aware System Prompt (AG-11)
+- `_detect_language(text)` heuristic: if > 10 % of characters are CJK, the system prompt switches to Chinese
+- Chinese users get a fully Chinese system prompt (workspace root, preflight instructions, guardrails) — improves instruction-following on Qwen and other Chinese-tuned models
+
+#### Agent / Edit Tools — `write_file` + `str_replace` (ED-1)
+- `write_file(path, content)`: writes the full file, creates parent directories if needed, returns a unified diff of the change as a structured JSON result
+- `str_replace(path, old_str, new_str)`: replaces an exact occurrence (errors if not found or not unique), returns unified diff
+- Both tools emit a `file_change` SSE event `{path, diff, status}` so frontends can render a structured review card
+
+#### VS Code Extension — Diff Review Card (ED-3)
+- `file_change` SSE events are captured in `assistant.fileChanges` and rendered as a collapsible **"N files changed"** card instead of legacy snippet code actions
+- Each row shows filename, full path, `+N / -N` stat, and a **diff** button that opens the diff side-by-side in VS Code using `showTextDocument` with `language: 'diff'`
+- `data-message-index` attribute added to assistant message wrappers so click handlers can resolve the correct `fileChanges` array
+
+### Changed
+
+- Product plan fully rewritten: WS7 (security) and WS8 (edit chain) added; all tasks tagged with emoji status; milestone table updated; execution order reflects M2 (security) → M3 (agent + edit) priority
+
+---
+
 ## [0.5.2] — 2026-04-21
 
 ### Added

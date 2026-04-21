@@ -395,7 +395,7 @@ function renderMessages() {
       if (message.role === "user") {
         return `<div class="msg user">${renderMarkdown(message.content)}</div>`;
       }
-      return `<div class="msg assistant">${renderAssistant(message, index)}</div>`;
+      return `<div class="msg assistant" data-message-index="${index}">${renderAssistant(message, index)}</div>`;
     })
     .join("");
 
@@ -437,13 +437,15 @@ function renderAssistant(message, messageIndex) {
   const answer = message.content
     ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}</div>`
     : "";
-  const codeActions = renderCodeActions(message.content || "", messageIndex);
-  const worktreeCard = renderMessageWorktree(message.worktreeSnapshot);
+  // Prefer structured file_change events over legacy snippet code actions
+  const fileChangesCard = renderFileChanges(message.fileChanges);
+  const codeActions = fileChangesCard ? "" : renderCodeActions(message.content || "", messageIndex);
+  const worktreeCard = fileChangesCard ? "" : renderMessageWorktree(message.worktreeSnapshot);
   const retryBtn =
     message.canRetry && !state.streaming
       ? `<div class="retry-row"><button class="inline-action retry-btn" data-action="retry">Retry</button></div>`
       : "";
-  return `${meta}${timeline}${thinking}${answer}${codeActions}${retryBtn}${worktreeCard}`;
+  return `${meta}${timeline}${thinking}${answer}${fileChangesCard}${codeActions}${retryBtn}${worktreeCard}`;
 }
 
 function renderThinkingStatus(message, events, complete) {
@@ -1276,12 +1278,21 @@ window.addEventListener("message", (event) => {
 function handleAgentEvent(event) {
   const assistant = ensureAssistantMessage();
   assistant.events = assistant.events || [];
+  assistant.fileChanges = assistant.fileChanges || [];
 
   if (event.type === "thinking") {
     state.thinkingBuffer += event.content || "";
     assistant.thinking = state.thinkingBuffer;
   } else if (event.type === "text") {
     assistant.content = (assistant.content || "") + (event.content || "");
+  } else if (event.type === "file_change") {
+    // Accumulate file changes for diff review card
+    const existing = assistant.fileChanges.findIndex((fc) => fc.path === event.path);
+    if (existing >= 0) {
+      assistant.fileChanges[existing] = event; // last write wins
+    } else {
+      assistant.fileChanges.push(event);
+    }
   } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
     assistant.events.push(event);
   } else if (event.type === "error") {
@@ -1294,6 +1305,37 @@ function handleAgentEvent(event) {
 
   renderMessages();
   updateModeHint();
+}
+
+function renderFileChanges(fileChanges) {
+  if (!fileChanges || !fileChanges.length) return "";
+  const count = fileChanges.length;
+  const filesHtml = fileChanges.map((fc) => {
+    const addedLines = (fc.diff || "").split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).length;
+    const removedLines = (fc.diff || "").split("\n").filter((l) => l.startsWith("-") && !l.startsWith("---")).length;
+    const fname = (fc.path || "").split("/").pop() || fc.path;
+    return `
+      <div class="file-change-row">
+        <button class="file-change-open" data-open-path="${escapeHtml(fc.path || "")}" title="Open file">
+          <span class="file-change-name">${escapeHtml(fname)}</span>
+          <span class="file-change-path">${escapeHtml(fc.path || "")}</span>
+        </button>
+        <div class="file-change-stats">
+          ${addedLines ? `<span class="fc-added">+${addedLines}</span>` : ""}
+          ${removedLines ? `<span class="fc-removed">-${removedLines}</span>` : ""}
+        </div>
+        <button class="file-change-diff-btn" data-diff-path="${escapeHtml(fc.path || "")}" title="Show diff">diff</button>
+      </div>`;
+  }).join("");
+  return `
+    <details class="file-changes-card" open>
+      <summary class="file-changes-head">
+        <span class="fc-icon">✎</span>
+        <span class="fc-title">${count} file${count === 1 ? "" : "s"} changed</span>
+        <span class="fc-action-label">Review changes</span>
+      </summary>
+      <div class="file-changes-list">${filesHtml}</div>
+    </details>`;
 }
 
 function renderProjectHealth(health) {
@@ -1469,12 +1511,25 @@ els.patchPreviewFiles.addEventListener("click", (event) => {
 });
 
 els.messages.addEventListener("click", (event) => {
-  const target = event.target.closest("[data-open-path]");
-  if (!target) return;
-  vscode.postMessage({
-    type: "openWorkspaceFile",
-    path: target.dataset.openPath,
-  });
+  // Open file button (worktree rows and file-change rows)
+  const openTarget = event.target.closest("[data-open-path]");
+  if (openTarget) {
+    vscode.postMessage({ type: "openWorkspaceFile", path: openTarget.dataset.openPath });
+    return;
+  }
+  // Show diff button on file-change card
+  const diffTarget = event.target.closest("[data-diff-path]");
+  if (diffTarget) {
+    // Find the file_change data in the message
+    const path = diffTarget.dataset.diffPath;
+    const msgEl = diffTarget.closest("[data-message-index]");
+    const msgIdx = msgEl ? parseInt(msgEl.dataset.messageIndex, 10) : -1;
+    const msg = msgIdx >= 0 ? state.messages[msgIdx] : null;
+    const fc = msg?.fileChanges?.find((c) => c.path === path);
+    if (fc?.diff) {
+      vscode.postMessage({ type: "showDiff", path: fc.path, diff: fc.diff });
+    }
+  }
 });
 
 els.closePatchPreview.addEventListener("click", () => {
