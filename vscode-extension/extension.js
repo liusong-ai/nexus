@@ -17,9 +17,92 @@ function activate(context) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("nexus.sendSelectionToChat", async () => {
-      await vscode.commands.executeCommand("workbench.view.extension.nexus");
-      provider.pushSelectionToComposer();
+      await provider.sendSelectionPrompt("Please help with this selection from");
     })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.askSelection", async () => {
+      await provider.sendSelectionPrompt("Please help with this selection from");
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.explainSelection", async () => {
+      await provider.sendSelectionPrompt("Explain this code selection from");
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.refactorSelection", async () => {
+      await provider.sendSelectionPrompt("Refactor this selection from");
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.fixSelection", async () => {
+      await provider.sendSelectionPrompt("Fix issues in this selection from");
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.fixDiagnostic", async (payload) => {
+      await provider.sendDiagnosticPrompt("Fix this diagnostic in", payload);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("nexus.explainDiagnostic", async (payload) => {
+      await provider.sendDiagnosticPrompt("Explain this diagnostic in", payload);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      [{ scheme: "file" }, { scheme: "untitled" }],
+      {
+        provideCodeActions(document, _range, actionContext) {
+          const diagnostics = (actionContext.diagnostics || []).filter(Boolean);
+          if (!diagnostics.length) return [];
+          return diagnostics.flatMap((diagnostic) => {
+            const payload = {
+              uri: document.uri.toString(),
+              start: {
+                line: diagnostic.range.start.line,
+                character: diagnostic.range.start.character,
+              },
+              end: {
+                line: diagnostic.range.end.line,
+                character: diagnostic.range.end.character,
+              },
+              message: diagnostic.message,
+              severity: severityLabel(diagnostic.severity),
+            };
+
+            const fixAction = new vscode.CodeAction("Fix with Nexus", vscode.CodeActionKind.QuickFix);
+            fixAction.command = {
+              command: "nexus.fixDiagnostic",
+              title: "Fix with Nexus",
+              arguments: [payload],
+            };
+            fixAction.diagnostics = [diagnostic];
+
+            const explainAction = new vscode.CodeAction("Explain with Nexus", vscode.CodeActionKind.QuickFix);
+            explainAction.command = {
+              command: "nexus.explainDiagnostic",
+              title: "Explain with Nexus",
+              arguments: [payload],
+            };
+            explainAction.diagnostics = [diagnostic];
+
+            return [fixAction, explainAction];
+          });
+        },
+      },
+      {
+        providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+      }
+    )
   );
 
   context.subscriptions.push(
@@ -137,9 +220,10 @@ class NexusViewProvider {
     if (!this.view) return;
     const config = vscode.workspace.getConfiguration("nexus");
     const { project, workspacePath, source } = this.getCurrentWorkspace();
+    const baseUrl = config.get("apiBaseUrl", "http://127.0.0.1:8000");
     this.postMessage({
       type: "state",
-      baseUrl: config.get("apiBaseUrl", "http://127.0.0.1:8000"),
+      baseUrl,
       mode: config.get("defaultMode", "agent"),
       project,
       workspacePath,
@@ -148,7 +232,8 @@ class NexusViewProvider {
     this.postMessage({ type: "sessions", sessions: this._loadSessions(workspacePath) });
     await this.postEditorContext();
     await this.postWorktree(undefined);
-    await this.handleRefreshModels(config.get("apiBaseUrl", "http://127.0.0.1:8000"));
+    await this.handleRefreshModels(baseUrl);
+    await this.handleProjectHealth(baseUrl, project, workspacePath);
   }
 
   async postEditorContext() {
@@ -302,16 +387,53 @@ class NexusViewProvider {
   }
 
   async pushSelectionToComposer() {
+    return this.sendSelectionPrompt("Please help with this selection from");
+  }
+
+  async sendSelectionPrompt(prefix) {
+    await vscode.commands.executeCommand("workbench.view.extension.nexus");
     await this.postEditorContext();
     const context = this.getEditorContext();
     if (context.selectionText) {
       this.postMessage({
         type: "composerInsert",
-        content: `Please help with this selection from ${context.relativePath || context.fileName}:\n\n${context.selectionText}`,
+        content: `${prefix} ${context.relativePath || context.fileName}:\n\n${context.selectionText}`,
       });
     } else {
       vscode.window.showInformationMessage("Nexus: no selected text in the active editor.");
     }
+  }
+
+  async sendDiagnosticPrompt(prefix, payload) {
+    const uri = payload?.uri ? vscode.Uri.parse(payload.uri) : vscode.window.activeTextEditor?.document?.uri;
+    if (!uri) {
+      vscode.window.showInformationMessage("Nexus: no active diagnostic context.");
+      return;
+    }
+
+    const document = await vscode.workspace.openTextDocument(uri);
+    const editor = await vscode.window.showTextDocument(document, { preview: false, preserveFocus: false });
+    const start = payload?.start
+      ? new vscode.Position(Number(payload.start.line || 0), Number(payload.start.character || 0))
+      : new vscode.Position(0, 0);
+    const end = payload?.end
+      ? new vscode.Position(Number(payload.end.line || 0), Number(payload.end.character || 0))
+      : start;
+    const range = new vscode.Range(start, end);
+    editor.selection = new vscode.Selection(start, end);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+
+    await vscode.commands.executeCommand("workbench.view.extension.nexus");
+    await this.postEditorContext();
+
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const relativePath = workspaceFolder ? require("path").relative(workspaceFolder.uri.fsPath, document.uri.fsPath) : document.uri.fsPath;
+    const snippet = document.getText(range).slice(0, 3000);
+    const message = `${prefix} ${relativePath} (${payload?.severity || "issue"} ${start.line + 1}:${start.character + 1}): ${payload?.message || "Diagnostic"}\n\n${snippet ? `Code:\n\n${snippet}` : ""}`;
+    this.postMessage({
+      type: "composerInsert",
+      content: message.trim(),
+    });
   }
 
   async handleAttachFile(imageOnly) {
@@ -427,6 +549,44 @@ class NexusViewProvider {
     this.postMessage({ type: "models", models });
   }
 
+  async handleProjectHealth(baseUrl, project, workspacePath = "") {
+    const resolvedProject = (project || "").trim();
+    if (!resolvedProject) {
+      this.postMessage({ type: "projectHealth", health: null });
+      return;
+    }
+    try {
+      const response = await fetch(
+        `${stripTrailingSlash(baseUrl)}/v1/projects/health?project=${encodeURIComponent(resolvedProject)}`
+      );
+      if (!response.ok) {
+        throw new Error(`Project health request failed: ${response.status}`);
+      }
+      const health = await response.json();
+      this.postMessage({
+        type: "projectHealth",
+        health: {
+          ...health,
+          workspacePath: workspacePath || health.workspace_root || "",
+        },
+      });
+    } catch (error) {
+      this.postMessage({
+        type: "projectHealth",
+        health: {
+          project: resolvedProject,
+          workspacePath,
+          indexed: false,
+          empty: true,
+          stale: false,
+          indexed_files: 0,
+          vector_nodes: 0,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  }
+
   async handleIndexWorkspace(message) {
     const { project: currentProject, workspacePath: currentWorkspacePath } = this.getCurrentWorkspace();
     const root = currentWorkspacePath || message.workspacePath;
@@ -445,6 +605,7 @@ class NexusViewProvider {
     }
     const data = await response.json();
     this.postMessage({ type: "indexed", data });
+    await this.handleProjectHealth(message.baseUrl, project, root);
   }
 
   // ── Session management ──────────────────────────────────────────────────────
@@ -1010,7 +1171,7 @@ class NexusViewProvider {
       </div>
       <div class="topbar-debug">
         <div id="workspaceRoot" class="topbar-root">No workspace root</div>
-        <div id="workspaceSource" class="topbar-root-source">source: none</div>
+        <div id="workspaceSource" class="topbar-root-source">No source</div>
       </div>
     </div>
 
@@ -1048,7 +1209,7 @@ class NexusViewProvider {
       </select>
 
       <div class="composer-toolbar">
-        <!-- Left: context add + permissions -->
+        <!-- Left: context add -->
         <div class="tbar-side tbar-left">
           <div class="pill-drop" id="addDrop">
             <button id="addContextBtn" class="tbar-icon-btn" type="button" title="Add context">
@@ -1082,24 +1243,9 @@ class NexusViewProvider {
               </button>
             </div>
           </div>
-          <div class="pill-drop" id="permDrop">
-            <button class="tbar-pill" id="permTrigger" type="button">
-              <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="opacity:.72;flex-shrink:0">
-                <path d="M8 0 1.5 2.5v4.8c0 3.6 2.7 7 6.5 7.7 3.8-.7 6.5-4.1 6.5-7.7V2.5L8 0Zm0 1.6 5 2v3.7c0 2.8-2 5.4-5 6.1-3-0.7-5-3.3-5-6.1v-3.7l5-2Z"/>
-              </svg>
-              <span id="permLabel">Default</span>
-              <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
-            </button>
-            <div class="pill-menu hidden" id="permMenu">
-              <div class="pill-menu-title">Tool permissions</div>
-              <button class="pill-menu-item" data-perm="readonly">Read only</button>
-              <button class="pill-menu-item" data-perm="default">Default</button>
-              <button class="pill-menu-item" data-perm="full">Full access</button>
-            </div>
-          </div>
         </div>
 
-        <!-- Right: meter + model + reasoning + send -->
+        <!-- Right: meter + model + send -->
         <div class="tbar-side tbar-right">
           <div class="meter-wrap">
             <button id="contextMeter" class="context-meter" type="button" aria-label="Context usage">
@@ -1118,18 +1264,6 @@ class NexusViewProvider {
             </button>
             <div class="pill-menu pill-menu-right hidden" id="modelMenu">
               <div class="pill-menu-title">Model</div>
-            </div>
-          </div>
-          <div class="pill-drop" id="presetDrop">
-            <button class="tbar-pill" id="presetTrigger" type="button">
-              <span id="presetPillLabel">Default</span>
-              <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
-            </button>
-            <div class="pill-menu pill-menu-right hidden" id="presetMenu">
-              <div class="pill-menu-title">Reasoning</div>
-              <button class="pill-menu-item" data-preset="fast">Fast</button>
-              <button class="pill-menu-item" data-preset="default">Default</button>
-              <button class="pill-menu-item" data-preset="thinking">Thinking</button>
             </div>
           </div>
           <button id="send" class="send-btn" type="button" aria-label="Send" title="Send">
@@ -1157,7 +1291,7 @@ class NexusViewProvider {
           </div>
         </div>
         <div id="contextChips" class="context-chips" style="display:none"></div>
-        <div id="modeHint" class="mode-hint" style="display:none"></div>
+        <div id="modeHint" class="mode-hint"></div>
       </div>
     </div>
   </div>
@@ -1188,6 +1322,24 @@ class NexusViewProvider {
           <div class="grow">
             <label>Workspace</label>
             <div id="workspaceInfo" class="readonly-field">Current workspace</div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="grow">
+            <label>Tool permissions</label>
+            <select id="settingsPermissions">
+              <option value="readonly">Read only</option>
+              <option value="default" selected>Default</option>
+              <option value="full">Full access</option>
+            </select>
+          </div>
+          <div class="grow">
+            <label>Reasoning</label>
+            <select id="settingsPreset">
+              <option value="fast">Fast</option>
+              <option value="default" selected>Default</option>
+              <option value="thinking">Thinking</option>
+            </select>
           </div>
         </div>
         <div class="row toggles">

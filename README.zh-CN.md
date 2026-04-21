@@ -44,7 +44,7 @@ Nexus 是一个完全本地化、后端无关的 AI 基础设施层。它提供�
 | **Skills 系统** | 文件驱动的技能库（工程、架构、产品、QA），支持自定义 |
 | **持久记忆** | 语义记忆召回，自动注入每次对话 |
 | **终端对话** | Rich 交互式 REPL（默认直接 `nexus`），支持 chat/agent/plan 三种模式 |
-| **VS Code 扩展** | IDE 内置 Nexus 侧边栏，支持 Chat / Agent / Plan、会话历史、Markdown 渲染、工具调用卡片、文件/图片附件、工作区感知上下文注入 |
+| **VS Code 扩展** | IDE 内置 Nexus 侧边栏，支持 Chat / Agent / Plan、会话历史、Markdown 渲染、工具调用卡片、文件/图片附件、工作区感知上下文注入、编辑器右键代码动作（Ask / Explain / Refactor / Fix）、诊断快速修复集成、索引健康状态展示 |
 | **多后端** | LM Studio · mlx-lm · Ollama，配置一行切换 |
 | **多项目** | 每个项目独立索引命名空间 |
 | **增量索引** | SHA-256 hash manifest，只重新索引有变更的文件 |

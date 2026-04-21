@@ -17,6 +17,41 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.1] — 2026-04-20
+
+### Added
+
+#### VS Code Extension — Editor Code Actions
+- Right-click context menu on selections: **Ask About Selection**, **Explain Selection**, **Refactor Selection**, **Fix Selection** — each opens the sidebar and pre-fills a prompt with the selected code
+- `vscode.languages.registerCodeActionsProvider` for diagnostics: errors and warnings in the Problems panel now offer **Fix with Nexus** and **Explain with Nexus** quick-fix actions
+- `sendSelectionPrompt(prefix)` and `sendDiagnosticPrompt(prefix, diagnostic)` helpers route context-enriched prompts directly into the active session
+- Six new commands registered in `package.json`: `nexus.askSelection`, `nexus.explainSelection`, `nexus.refactorSelection`, `nexus.fixSelection`, `nexus.fixDiagnostic`, `nexus.explainDiagnostic`
+- Editor context menu (`editor/context`) entries for the four selection commands; `editor/title/context` entry for Ask
+
+#### VS Code Extension — Smart Workspace Detection
+- `getCurrentWorkspace()`: resolves the correct workspace folder by preferring the folder containing the currently active editor file, falling back to the first workspace folder — eliminates wrong-project answers when multiple folders are open
+- `vscode.workspace.onDidChangeWorkspaceFolders` listener keeps workspace resolution current when folders are added or removed
+
+#### Agent Backend — Structured Repository Inspection
+- `_repository_snapshot(root, max_depth)`: returns a structured fact payload — `workspace_root`, `project_name`, `top_level_entries`, `verified_tree`, `git` (branch, uncommitted changes), and `doc_summary` (README title, latest CHANGELOG version)
+- `_build_verified_tree` / `_render_verified_tree`: filesystem-verified directory tree at configurable depth, capped at 18 entries per level with a truncation note, rendered as ASCII tree
+- `_extract_doc_summary`: reads README/CHANGELOG title and latest version without assuming file content is accurate
+- `_repository_guardrails(snapshot)`: formats verified facts as a structured system block injected before agent synthesis, with explicit rules forbidding freeform directory fabrication
+- Repository-level questions (structure, architecture, file overview) now trigger preflight inspection and ground the answer in verified facts only
+
+#### Agent Backend — Index Health API
+- `GET /v1/projects/health?project=<name>` — returns `indexed`, `indexed_files`, `vector_nodes`, `manifest_age_seconds`, `stale`, `empty`, `last_indexed_at`, `workspace_root`
+- Stale detection: manifest age > 24 h or source file count changed since last build
+- Empty detection: `indexed_files == 0` or `vector_nodes == 0`
+- VS Code extension polls this endpoint on panel load and displays `未索引 / 空索引 / 需刷新 / 健康` state in the workspace indicator
+
+### Fixed
+
+#### Agent Backend
+- `inspect_repository` tool now uses `_repository_snapshot` rather than a freeform subprocess listing — directory trees in answers come only from verified filesystem reads
+
+---
+
 ## [0.5.0] — 2026-04-20
 
 ### Added

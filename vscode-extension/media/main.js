@@ -17,6 +17,7 @@ const state = {
   workspacePath: "",
   sessions: [],
   currentSessionId: null,
+  projectHealth: null,
 };
 
 const els = {
@@ -48,6 +49,8 @@ const els = {
   permTrigger: document.getElementById("permTrigger"),
   permLabel: document.getElementById("permLabel"),
   permMenu: document.getElementById("permMenu"),
+  settingsPreset: document.getElementById("settingsPreset"),
+  settingsPermissions: document.getElementById("settingsPermissions"),
   addContextBtn: document.getElementById("addContextBtn"),
   addMenu: document.getElementById("addMenu"),
   useRag: document.getElementById("useRag"),
@@ -84,6 +87,40 @@ const MODE_HINTS = {
   plan: "Break tasks into steps first, then execute progressively.",
 };
 
+function syncAdvancedControls() {
+  if (els.settingsPreset) els.settingsPreset.value = state.modePreset || "default";
+  if (els.settingsPermissions) els.settingsPermissions.value = state.permissions || "default";
+}
+
+function getLastAssistantMessage() {
+  return [...state.messages].reverse().find((message) => message.role === "assistant") || null;
+}
+
+function updateModeHint() {
+  if (!els.modeHint) return;
+  const baseHint = MODE_HINTS[state.mode] || MODE_HINTS.chat;
+  const assistant = getLastAssistantMessage();
+  if (!state.streaming || !assistant) {
+    els.modeHint.textContent = baseHint;
+    return;
+  }
+
+  if (state.mode === "agent" || state.mode === "plan") {
+    const descriptor = describeAssistantState(assistant.events || [], false);
+    const subtitle = descriptor?.subtitle ? normalizeContentSpacing(descriptor.subtitle) : "";
+    const title = descriptor?.title || "Working";
+    els.modeHint.textContent = subtitle ? `${title} · ${subtitle}` : `${title}…`;
+    return;
+  }
+
+  if (state.thinkingBuffer?.trim()) {
+    els.modeHint.textContent = "Thinking…";
+    return;
+  }
+
+  els.modeHint.textContent = "Working…";
+}
+
 // --- Pill dropdown logic ---
 
 const MODE_ICONS = {
@@ -105,6 +142,7 @@ function togglePillMenu(menu) {
 }
 
 function updatePillActive(menu, activeValue, attr) {
+  if (!menu) return;
   menu.querySelectorAll(".pill-menu-item").forEach((item) => {
     const match = item.dataset[attr] === activeValue;
     item.classList.toggle("active", match);
@@ -154,6 +192,13 @@ function initPillDropdowns() {
     updatePillActive(els.presetMenu, val, "preset");
     els.presetMenu.classList.add("hidden");
   });
+  els.settingsPreset?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    state.modePreset = val;
+    els.modePreset.value = val;
+    updatePillActive(els.presetMenu, val, "preset");
+    syncAdvancedControls();
+  });
 
   // Permissions
   els.permTrigger?.addEventListener("click", () => togglePillMenu(els.permMenu));
@@ -166,6 +211,12 @@ function initPillDropdowns() {
     els.permLabel.textContent = labels[val] || val;
     updatePillActive(els.permMenu, val, "perm");
     els.permMenu.classList.add("hidden");
+  });
+  els.settingsPermissions?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    state.permissions = val;
+    updatePillActive(els.permMenu, val, "perm");
+    syncAdvancedControls();
   });
 
   // Close on outside click
@@ -199,6 +250,7 @@ function initPillDropdowns() {
   // Init active states
   updatePillActive(els.presetMenu, "default", "preset");
   updatePillActive(els.permMenu, "default", "perm");
+  syncAdvancedControls();
 }
 
 // --- Incremental DOM helpers ---
@@ -243,6 +295,7 @@ function patchLastAssistantThinking(content) {
   const bodyEl = lastEl.querySelector(".thinking-body");
   if (!bodyEl) return false;
   bodyEl.textContent = normalizeContentSpacing(content);
+  updateModeHint();
   return true;
 }
 
@@ -726,11 +779,15 @@ function renderWorktree(worktree) {
 function renderMessageWorktree(worktree) {
   if (!worktree || !worktree.files?.length) return "";
   const files = worktree.files.slice(0, 6);
+  const changedCount = Number(worktree.files?.length || files.length || 0);
+  const totalAdded = (worktree.files || []).reduce((sum, file) => sum + Math.max(0, Number(file.added) || 0), 0);
+  const totalDeleted = (worktree.files || []).reduce((sum, file) => sum + Math.max(0, Number(file.deleted) || 0), 0);
   return `
-    <div class="message-worktree">
-      <div class="message-worktree-head">
-        <div class="message-worktree-title">${escapeHtml(worktree.summary || "Workspace changes")}</div>
-      </div>
+    <details class="message-worktree">
+      <summary class="message-worktree-head">
+        <div class="message-worktree-title">${changedCount} file changed${changedCount === 1 ? "" : "d"} <span class="message-worktree-stats"><span class="added">${formatChangeValue(totalAdded, "+")}</span> <span class="deleted">${formatChangeValue(totalDeleted, "-")}</span></span></div>
+        <div class="message-worktree-link">Review changes</div>
+      </summary>
       <div class="worktree-list compact">
         ${files
           .map(
@@ -743,8 +800,9 @@ function renderMessageWorktree(worktree) {
         `
           )
           .join("")}
+        ${changedCount > files.length ? `<div class="worktree-more">+${changedCount - files.length} more files</div>` : ""}
       </div>
-    </div>
+    </details>
   `;
 }
 
@@ -755,17 +813,16 @@ function renderCodeActions(content, messageIndex) {
   const patches = blocks.filter((block) => block.isPatch);
   const snippets = blocks.filter((block) => !block.isPatch);
   if (patches.length) {
+    const patchCount = patches.length;
     return `
-      <div class="answer-actions patch-actions">
-        ${patches
-          .map(
-            (block, index) => `
-              <button class="inline-action subtle" data-action="preview-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Review patch</button>
-              <button class="inline-action" data-action="apply-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(block)}">Apply patch</button>
-            `
-          )
-          .join("")}
-      </div>
+      <details class="code-actions compact code-actions-disclosure">
+        <summary class="code-actions-summary">Review changes</summary>
+        <div class="answer-actions patch-actions compact">
+          <span class="answer-actions-label">${patchCount === 1 ? "Patch ready" : `${patchCount} patches ready`}</span>
+          <button class="inline-action subtle" data-action="preview-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(patches[0])}">Review patch</button>
+          <button class="inline-action primary" data-action="apply-unified-diff" data-message="${messageIndex}" data-block="${blocks.indexOf(patches[0])}">Apply patch</button>
+        </div>
+      </details>
     `;
   }
   if (!hasEditor) return "";
@@ -773,19 +830,23 @@ function renderCodeActions(content, messageIndex) {
     const block = snippets[0];
     const blockIndex = blocks.indexOf(block);
     return `
-      <div class="answer-actions snippet-actions">
-        <span class="answer-actions-label">Use in editor</span>
-        <button class="inline-action subtle" data-action="replace-selection" data-message="${messageIndex}" data-block="${blockIndex}">Replace selection</button>
-        <button class="inline-action subtle" data-action="insert-cursor" data-message="${messageIndex}" data-block="${blockIndex}">Insert at cursor</button>
-      </div>
+      <details class="code-actions compact code-actions-disclosure">
+        <summary class="code-actions-summary">Review changes</summary>
+        <div class="answer-actions snippet-actions">
+          <span class="answer-actions-label">1 edit ready</span>
+          <button class="inline-action subtle" data-action="replace-selection" data-message="${messageIndex}" data-block="${blockIndex}">Replace selection</button>
+          <button class="inline-action subtle" data-action="insert-cursor" data-message="${messageIndex}" data-block="${blockIndex}">Insert at cursor</button>
+        </div>
+      </details>
     `;
   }
   const compact = snippets.length > 1;
   return `
     <div class="code-actions${compact ? " compact" : ""}">
       <details class="code-actions-disclosure">
-        <summary class="code-actions-summary">${snippets.length === 1 ? "Snippet available" : `${snippets.length} snippets available`}</summary>
+        <summary class="code-actions-summary">Review changes</summary>
         <div class="code-actions-list">
+      <div class="answer-actions compact"><span class="answer-actions-label">${snippets.length} edits ready</span></div>
       ${snippets
         .map(
           (block, index) => `
@@ -880,7 +941,6 @@ function renderPatchPreview(preview) {
 function setMode(mode) {
   state.mode = mode;
   els.modeSelect.value = mode;
-  els.modeHint.textContent = MODE_HINTS[mode] || MODE_HINTS.chat;
   const disabled = mode !== "chat";
   els.useRag.disabled = disabled;
   els.useMemory.disabled = disabled;
@@ -892,11 +952,13 @@ function setMode(mode) {
   if (iconEl) iconEl.outerHTML = MODE_ICONS[mode] || MODE_ICONS.agent;
   renderContextBadge(state.editorContext);
   renderContextChips();
+  updateModeHint();
 }
 
 function appendUserMessage(content) {
   state.messages.push({ role: "user", content });
   renderMessages();
+  updateModeHint();
 }
 
 function ensureAssistantMessage(requestId = state.activeRequestId) {
@@ -1025,17 +1087,22 @@ window.addEventListener("message", (event) => {
       if (els.workspaceSource) {
         const sourceLabel =
           message.workspaceSource === "active-editor"
-            ? "source: active editor"
+            ? "Active editor"
             : message.workspaceSource === "first-workspace-folder"
-              ? "source: first workspace folder"
-              : "source: none";
+              ? "Workspace folder"
+              : "Workspace";
         els.workspaceSource.textContent = sourceLabel;
       }
       setMode(message.mode || "chat");
+      syncAdvancedControls();
       if (message.workspacePath) {
         els.indexWorkspace.dataset.workspacePath = message.workspacePath;
         state.workspacePath = message.workspacePath;
       }
+      break;
+    case "projectHealth":
+      state.projectHealth = message.health || null;
+      renderProjectHealth(state.projectHealth);
       break;
     case "models": {
       const models = message.models || [];
@@ -1087,6 +1154,7 @@ window.addEventListener("message", (event) => {
       } else {
         scrollIfNeeded();
       }
+      updateModeHint();
       break;
     }
     case "chunk": {
@@ -1099,6 +1167,7 @@ window.addEventListener("message", (event) => {
       } else {
         scrollIfNeeded();
       }
+      updateModeHint();
       break;
     }
     case "agentEvent":
@@ -1115,6 +1184,7 @@ window.addEventListener("message", (event) => {
       }
       updateSendButton();
       renderMessages();
+      updateModeHint();
       // Auto-save session after each completed exchange
       if (state.messages.length >= 2) {
         if (!state.currentSessionId) state.currentSessionId = String(Date.now());
@@ -1159,6 +1229,7 @@ window.addEventListener("message", (event) => {
         title: "Request failed",
         detail: message.message,
       });
+      updateModeHint();
       break;
     }
     case "toast":
@@ -1181,6 +1252,7 @@ window.addEventListener("message", (event) => {
         updateSendButton();
         renderMessages();
         renderSessionsList();
+        updateModeHint();
       }
       closeSessions();
       break;
@@ -1194,6 +1266,7 @@ window.addEventListener("message", (event) => {
       renderMessages();
       renderSessionsList();
       closeSessions();
+      updateModeHint();
       break;
     default:
       break;
@@ -1220,6 +1293,36 @@ function handleAgentEvent(event) {
   }
 
   renderMessages();
+  updateModeHint();
+}
+
+function renderProjectHealth(health) {
+  const projectName = els.workspaceName?.dataset?.project || "No workspace";
+  if (els.workspaceInfo) {
+    if (!health) {
+      els.workspaceInfo.textContent = projectName;
+    } else if (health.error) {
+      els.workspaceInfo.textContent = `${projectName} • index status unavailable`;
+    } else if (!health.indexed) {
+      els.workspaceInfo.textContent = `${projectName} • not indexed`;
+    } else if (health.empty) {
+      els.workspaceInfo.textContent = `${projectName} • empty index`;
+    } else if (health.stale) {
+      els.workspaceInfo.textContent = `${projectName} • stale index • ${health.indexed_files || 0} files`;
+    } else {
+      els.workspaceInfo.textContent = `${projectName} • indexed • ${health.indexed_files || 0} files • ${health.vector_nodes || 0} nodes`;
+    }
+  }
+  if (els.workspaceSource) {
+    const base = els.workspaceSource.textContent || "";
+    if (!health || health.error) return;
+    let suffix = "";
+    if (!health.indexed) suffix = " • not indexed";
+    else if (health.empty) suffix = " • empty index";
+    else if (health.stale) suffix = " • stale";
+    else suffix = " • indexed";
+    els.workspaceSource.textContent = base.replace(/\s•\s(?:not indexed|empty index|stale index|indexed)$/,"") + suffix;
+  }
 }
 
 function formatDuration(value) {
@@ -1396,6 +1499,7 @@ els.applyPatchPreview.addEventListener("click", () => {
 });
 
 els.openSettings.addEventListener("click", () => {
+  syncAdvancedControls();
   els.settingsModal.classList.remove("hidden");
 });
 

@@ -19,9 +19,16 @@
   ],
   "icon": "media/nexus.svg",
   "activationEvents": [
+    "onStartupFinished",
     "onView:nexus.chatView",
     "onCommand:nexus.focusChat",
-    "onCommand:nexus.sendSelectionToChat"
+    "onCommand:nexus.sendSelectionToChat",
+    "onCommand:nexus.askSelection",
+    "onCommand:nexus.explainSelection",
+    "onCommand:nexus.refactorSelection",
+    "onCommand:nexus.fixSelection",
+    "onCommand:nexus.fixDiagnostic",
+    "onCommand:nexus.explainDiagnostic"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -33,8 +40,63 @@
       {
         "command": "nexus.sendSelectionToChat",
         "title": "Nexus: Send Selection To Chat"
+      },
+      {
+        "command": "nexus.askSelection",
+        "title": "Nexus: Ask About Selection"
+      },
+      {
+        "command": "nexus.explainSelection",
+        "title": "Nexus: Explain Selection"
+      },
+      {
+        "command": "nexus.refactorSelection",
+        "title": "Nexus: Refactor Selection"
+      },
+      {
+        "command": "nexus.fixSelection",
+        "title": "Nexus: Fix Selection"
+      },
+      {
+        "command": "nexus.fixDiagnostic",
+        "title": "Nexus: Fix Diagnostic"
+      },
+      {
+        "command": "nexus.explainDiagnostic",
+        "title": "Nexus: Explain Diagnostic"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "nexus.askSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@nexus1"
+        },
+        {
+          "command": "nexus.explainSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@nexus2"
+        },
+        {
+          "command": "nexus.refactorSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@nexus3"
+        },
+        {
+          "command": "nexus.fixSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@nexus4"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "nexus.askSelection",
+          "when": "editorHasSelection",
+          "group": "navigation@nexus1"
+        }
+      ]
+    },
     "configuration": {
       "title": "Nexus",
       "properties": {

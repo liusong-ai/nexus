@@ -26,8 +26,11 @@ Run:
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 from pathlib import Path
+from datetime import datetime
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -119,10 +122,51 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     def _project_dir(project: str) -> Path:
         return cfg.storage_path(project)
 
+    def _project_meta_path(project: str) -> Path:
+        return _project_dir(project) / "project.json"
+
+    def _load_project_meta(project: str) -> dict:
+        meta_path = _project_meta_path(project)
+        if not meta_path.exists():
+            return {}
+        try:
+            return json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _save_project_meta(project: str, root: Path) -> None:
+        path = _project_dir(project)
+        path.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "project": project,
+            "root": str(root),
+            "last_indexed_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        }
+        _project_meta_path(project).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _latest_workspace_mtime(root: Path) -> float | None:
+        if not root.exists() or not root.is_dir():
+            return None
+        skip_dirs = set(cfg.index.skip_dirs)
+        latest = 0.0
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in skip_dirs]
+            for filename in filenames:
+                if filename.startswith("."):
+                    continue
+                try:
+                    ts = (Path(dirpath) / filename).stat().st_mtime
+                except OSError:
+                    continue
+                if ts > latest:
+                    latest = ts
+        return latest or None
+
     def _project_stats(project: str) -> dict:
         from nexus.core.storage.factory import create_store
         from nexus.rag.bm25 import BM25Index
         path = _project_dir(project)
+        meta = _load_project_meta(project)
         if not path.exists():
             return {
                 "project": project,
@@ -130,29 +174,49 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
                 "bm25_nodes": 0,
                 "indexed_files": 0,
                 "last_updated": None,
+                "last_indexed_at": meta.get("last_indexed_at"),
+                "workspace_root": meta.get("root", ""),
+                "manifest_age_seconds": None,
+                "indexed": False,
+                "empty": True,
+                "stale": False,
                 "backend": cfg.backend.type,
                 "storage": cfg.storage.type,
             }
-        import datetime
         manifest_path = path / "manifest.json"
         indexed_files = 0
         last_updated = None
+        manifest_age_seconds = None
         if manifest_path.exists():
             try:
-                import json as _json
-                indexed_files = len(_json.loads(manifest_path.read_text(encoding="utf-8")))
+                indexed_files = len(json.loads(manifest_path.read_text(encoding="utf-8")))
             except Exception:
                 indexed_files = 0
             ts = manifest_path.stat().st_mtime
-            last_updated = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+            last_updated = datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+            manifest_age_seconds = max(0, int(datetime.now().timestamp() - ts))
         store = create_store(cfg, project)
         bm25 = BM25Index(path)
+        vector_nodes = store.count()
+        workspace_root = meta.get("root", "")
+        indexed = manifest_path.exists() or vector_nodes > 0 or len(bm25) > 0
+        empty = indexed_files == 0 and vector_nodes == 0 and len(bm25) == 0
+        stale = False
+        if manifest_path.exists() and workspace_root:
+            latest_workspace_mtime = _latest_workspace_mtime(Path(workspace_root).expanduser())
+            stale = bool(latest_workspace_mtime and latest_workspace_mtime > manifest_path.stat().st_mtime)
         return {
             "project": project,
-            "vector_nodes": store.count(),
+            "vector_nodes": vector_nodes,
             "bm25_nodes": len(bm25),
             "indexed_files": indexed_files,
             "last_updated": last_updated,
+            "last_indexed_at": meta.get("last_indexed_at"),
+            "workspace_root": workspace_root,
+            "manifest_age_seconds": manifest_age_seconds,
+            "indexed": indexed,
+            "empty": empty,
+            "stale": stale,
             "backend": cfg.backend.type,
             "storage": cfg.storage.type,
         }
@@ -195,6 +259,13 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
 
     @app.get("/v1/status/{project}", dependencies=[auth])
     async def index_status(project: str):
+        project_name = _resolve_project(project)
+        if not project_name:
+            raise HTTPException(status_code=400, detail="project is required")
+        return _project_stats(project_name)
+
+    @app.get("/v1/projects/health", dependencies=[auth])
+    async def project_health(project: str = ""):
         project_name = _resolve_project(project)
         if not project_name:
             raise HTTPException(status_code=400, detail="project is required")
@@ -244,6 +315,7 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="project is required")
         ctx = rt.project(project)
         stats = await ctx.indexer.build(root_path, rebuild=req.rebuild)
+        _save_project_meta(project, root_path)
         return {
             "project": project,
             "root": str(root_path),

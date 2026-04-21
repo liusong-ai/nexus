@@ -93,11 +93,11 @@ Make repository-level answers trustworthy by construction, not only by prompt wo
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| BG-1 | Add structured `inspect_repository` output with root, project name, top-level tree, key docs, git metadata | P0 | Planned | Agent consumes verified repo snapshot rather than freeform file guesses |
-| BG-2 | Force preflight for repo-level prompts in `agent` and `plan` | P0 | In progress | Project overview questions always inspect root + docs before synthesis |
-| BG-3 | Add final-answer grounding rules in backend synthesis step | P0 | Planned | Directory trees only come from inspected tree payloads |
+| BG-1 | Add structured `inspect_repository` output with root, project name, top-level tree, key docs, git metadata | P0 | Done | Agent consumes verified repo snapshot rather than freeform file guesses |
+| BG-2 | Force preflight for repo-level prompts in `agent` and `plan` | P0 | Done | Project overview questions always inspect root + docs before synthesis |
+| BG-3 | Add final-answer grounding rules in backend synthesis step | P0 | In progress | Directory trees only come from inspected tree payloads |
 | BG-4 | Tag answer sections as `verified`, `documented`, `inferred` when confidence differs | P1 | Planned | Mixed-confidence answers become explicit and reviewable |
-| BG-5 | Add regression cases for wrong-project and fabricated-tree failures | P0 | Planned | Test suite reproduces and guards current failure modes |
+| BG-5 | Add regression cases for wrong-project and fabricated-tree failures | P0 | In progress | Test suite reproduces and guards current failure modes |
 
 ## WS2. Project and Index Routing Reliability
 
@@ -122,9 +122,9 @@ Ensure search, context, and tool execution always bind to the active project wit
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| PI-1 | Consolidate project resolution into shared helper logic across surfaces | P0 | Planned | CLI/Web/UI/extension derive the same project identity from the same rules |
-| PI-2 | Detect stale or empty indexes and surface actionable warnings | P0 | Planned | Users see “index missing / stale / empty” instead of wrong answers |
-| PI-3 | Add index health endpoint with file count, node count, manifest age, last rebuild | P1 | Planned | Frontends can render project health state |
+| PI-1 | Consolidate project resolution into shared helper logic across surfaces | P0 | In progress | CLI/Web/UI/extension derive the same project identity from the same rules |
+| PI-2 | Detect stale or empty indexes and surface actionable warnings | P0 | Done | Users see “index missing / stale / empty” instead of wrong answers |
+| PI-3 | Add index health endpoint with file count, node count, manifest age, last rebuild | P1 | Done | Frontends can render project health state |
 | PI-4 | Add automatic re-index recommendations after repo changes | P1 | Planned | Agent can recommend or trigger safe re-index flow |
 | PI-5 | Add tests for multi-workspace, nested git repo, and invalid-root cases | P0 | Planned | Routing failures are caught before release |
 
@@ -180,11 +180,11 @@ Move the extension from a powerful sidebar prototype to a credible IDE-native co
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| VS-1 | Reduce composer controls to mode, model, send/stop, lightweight context indicator | P0 | Planned | Primary composer reads as a product, not a control panel |
-| VS-2 | Move advanced reasoning / permissions into settings or secondary menus | P0 | Planned | Default surface feels simpler without losing power |
-| VS-3 | Add editor context menu actions: Ask, Explain, Refactor, Fix with Nexus | P0 | Planned | Core workflows can start from code, not only the sidebar |
-| VS-4 | Add diagnostic quick-fix integration | P1 | Planned | Errors can be fixed from Problems/Code Action surfaces |
-| VS-5 | Promote diff-first apply workflow; demote snippet-level actions | P0 | Planned | Code application feels closer to Claude/Codex review flows |
+| VS-1 | Reduce composer controls to mode, model, send/stop, lightweight context indicator | P0 | In progress | Primary composer reads as a product, not a control panel |
+| VS-2 | Move advanced reasoning / permissions into settings or secondary menus | P0 | Done | Default surface feels simpler without losing power |
+| VS-3 | Add editor context menu actions: Ask, Explain, Refactor, Fix with Nexus | P0 | Done | Core workflows can start from code, not only the sidebar |
+| VS-4 | Add diagnostic quick-fix integration | P1 | Done | Errors can be fixed from Problems/Code Action surfaces |
+| VS-5 | Promote diff-first apply workflow; demote snippet-level actions | P0 | In progress | Code application feels closer to Claude/Codex review flows |
 | VS-6 | Replace visible workspace debug line with a product view + optional debug overlay | P1 | Planned | Top bar becomes lighter while preserving troubleshooting access |
 | VS-7 | Improve session history: grouping, search, pinning, workspace metadata | P2 | Planned | History scales beyond simple chronological list |
 | VS-8 | Add extension-side validation and smoke tests | P1 | Planned | Release candidates can be checked automatically |
@@ -239,7 +239,7 @@ Make the product shippable and maintainable, not just demoable.
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| RL-1 | Create product acceptance matrix for CLI, Web UI, extension, MCP, API | P0 | Planned | Every release candidate runs through the same checklist |
+| RL-1 | Create product acceptance matrix for CLI, Web UI, extension, MCP, API | P0 | In progress | Every release candidate runs through the same checklist |
 | RL-2 | Add regression tests for routing, index health, diff apply, session restore | P0 | Planned | Current critical failures become test-covered |
 | RL-3 | Add structured debug logging modes for project routing and tool execution | P1 | Planned | Troubleshooting no longer requires ad hoc UI instrumentation |
 | RL-4 | Add packaging checklist for VSIX build, install, and smoke verification | P1 | Planned | Extension release can be repeated with low friction |
@@ -253,6 +253,28 @@ Make the product shippable and maintainable, not just demoable.
 | M2. Product-Grade Agent UX | WS3 + WS4 P0 tasks | Cleaner thinking model, simpler composer, stronger diff-first editing |
 | M3. Cross-Surface Consistency | WS5 P0/P1 tasks | Web UI and extension share process language and project semantics |
 | M4. Release Readiness | WS6 + remaining P1 tasks | Stable acceptance checklist, smoke tests, repeatable release process |
+
+## Current P0 Snapshot
+
+### Completed
+
+- Backend repository inspection now uses structured repository snapshots with forced preflight for repo-level prompts.
+- Extension and backend now bind `project + workspace_root` explicitly, without unsafe `default` fallback routing.
+- Index health is visible through `not indexed / empty / stale / healthy` states.
+- The VS Code composer is materially simpler, with reasoning and permissions moved into settings.
+- The extension now supports editor context-menu actions and diagnostic quick-fix entry points.
+
+### In Progress
+
+- Final-answer grounding still needs stronger separation between verified facts, documented claims, and inference.
+- Diff-first editing is materially improved, but patch, snippet, and worktree review still need one unified review model.
+- Web UI now tracks extension-side process language more closely, but some interaction details still differ.
+
+### Recommended Next Steps
+
+1. Collapse diff / patch / snippet flows into a single `Review changes` model.
+2. Run an end-to-end acceptance pass covering project binding, index health, context-menu entry points, quick fixes, and patch review.
+3. Add more regression coverage for wrong-project routing, empty indexes, diagnostic flows, and edit application.
 
 ## P0 Implementation Blueprint
 

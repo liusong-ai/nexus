@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -237,6 +239,150 @@ TOOL_DEFS: list[dict] = [
 
 # ── Tool executor ─────────────────────────────────────────────────────────────
 
+def _visible_entries(path: Path) -> list[Path]:
+    try:
+        entries = sorted(path.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
+    except OSError:
+        return []
+    return [entry for entry in entries if not entry.name.startswith(".") or entry.name in {".git", ".gitignore"}]
+
+
+def _build_verified_tree(path: Path, max_depth: int, max_entries: int = 18) -> list[dict[str, Any]]:
+    if max_depth < 0 or not path.exists() or not path.is_dir():
+        return []
+    nodes: list[dict[str, Any]] = []
+    entries = _visible_entries(path)
+    for entry in entries[:max_entries]:
+        node: dict[str, Any] = {
+            "path": entry.name,
+            "type": "dir" if entry.is_dir() else "file",
+        }
+        if entry.is_dir() and max_depth > 0:
+            node["children"] = _build_verified_tree(entry, max_depth - 1, max_entries=max_entries)
+        nodes.append(node)
+    if len(entries) > max_entries:
+        nodes.append({"path": f"... ({len(entries) - max_entries} more entries)", "type": "truncated"})
+    return nodes
+
+
+def _render_verified_tree(root_name: str, tree: list[dict[str, Any]]) -> list[str]:
+    lines = [f"{root_name}/"]
+
+    def walk(nodes: list[dict[str, Any]], prefix: str = "") -> None:
+        for index, node in enumerate(nodes):
+            last = index == len(nodes) - 1
+            connector = "└── " if last else "├── "
+            suffix = "/" if node.get("type") == "dir" else ""
+            lines.append(f"{prefix}{connector}{node.get('path', '')}{suffix}")
+            children = node.get("children") or []
+            if children:
+                child_prefix = prefix + ("    " if last else "│   ")
+                walk(children, child_prefix)
+
+    walk(tree)
+    return lines
+
+
+def _extract_doc_summary(path: Path) -> dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    summary: dict[str, str] = {}
+    if path.name.lower().startswith("readme"):
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                summary["title"] = stripped.lstrip("#").strip()
+                break
+    if path.name.lower() == "changelog.md":
+        match = re.search(r"^##\s*\[?([^\]\n]+)\]?", text, re.MULTILINE)
+        if match:
+            summary["latest_version"] = match.group(1).strip()
+    return summary
+
+
+def _git_repo_info(root: Path) -> dict[str, Any]:
+    info: dict[str, Any] = {"is_repo": False, "branch": "", "has_uncommitted_changes": False}
+    try:
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if branch.returncode == 0:
+            info["is_repo"] = True
+            info["branch"] = branch.stdout.strip()
+            status = subprocess.run(
+                ["git", "status", "--short"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if status.returncode == 0:
+                info["has_uncommitted_changes"] = bool(status.stdout.strip())
+    except Exception:
+        return info
+    return info
+
+
+def _repository_snapshot(root: Path, max_depth: int = 2) -> dict[str, Any]:
+    top_entries = _visible_entries(root)
+    readme_entry = next((entry for entry in top_entries if entry.name.lower() in {"readme.md", "readme"}), None)
+    changelog_entry = next((entry for entry in top_entries if entry.name.lower() == "changelog.md"), None)
+    readme_summary = _extract_doc_summary(readme_entry) if readme_entry else {}
+    changelog_summary = _extract_doc_summary(changelog_entry) if changelog_entry else {}
+    return {
+        "workspace_root": str(root),
+        "project_name": root.name,
+        "readme_exists": bool(readme_entry),
+        "changelog_exists": bool(changelog_entry),
+        "top_level_entries": [entry.name for entry in top_entries],
+        "verified_tree": _build_verified_tree(root, max(0, max_depth - 1)),
+        "git": _git_repo_info(root),
+        "doc_summary": {
+            "readme_title": readme_summary.get("title", ""),
+            "changelog_latest_version": changelog_summary.get("latest_version", ""),
+        },
+    }
+
+
+def _repository_guardrails(snapshot: dict[str, Any]) -> str:
+    tree_lines = _render_verified_tree(snapshot.get("project_name", "workspace"), snapshot.get("verified_tree", []))
+    return (
+        "Verified repository facts (source of truth):\n"
+        f"- workspace_root: {snapshot.get('workspace_root', '')}\n"
+        f"- project_name: {snapshot.get('project_name', '')}\n"
+        f"- readme_title: {snapshot.get('doc_summary', {}).get('readme_title', '')}\n"
+        f"- changelog_latest_version: {snapshot.get('doc_summary', {}).get('changelog_latest_version', '')}\n"
+        "\nVerified directory tree:\n"
+        + "\n".join(tree_lines)
+        + "\n\nRules:\n"
+        + "- Only describe filesystem structure that appears in the verified tree or later verified tool output.\n"
+        + "- Treat README/CHANGELOG as documentation, not proof that a file or directory exists.\n"
+        + "- If the workspace folder name and documented product name differ, report both explicitly.\n"
+        + "- Any statement beyond the verified tree must be labeled as inference or verified with another tool first."
+    )
+
+
+def _repository_system_context(raw_result: str) -> str:
+    try:
+        snapshot = json.loads(raw_result)
+    except json.JSONDecodeError:
+        snapshot = None
+    if isinstance(snapshot, dict):
+        return _repository_guardrails(snapshot)
+    return (
+        "Verified repository inspection result:\n"
+        f"{raw_result}\n\n"
+        "Use this as the source of truth for repository structure unless you run more tools to verify additional paths."
+    )
+
 async def execute_tool(
     name: str,
     args: dict,
@@ -258,45 +404,8 @@ async def execute_tool(
             if not root.exists() or not root.is_dir():
                 return f"Repository root not found: {root}"
             max_depth = max(1, min(int(args.get("max_depth", 2)), 3))
-
-            def walk_tree(base: Path, depth: int, prefix: str = "") -> list[str]:
-                if depth < 0:
-                    return []
-                try:
-                    entries = sorted(base.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
-                except OSError:
-                    return []
-                lines: list[str] = []
-                visible = [e for e in entries if not e.name.startswith(".") or e.name in {".git", ".gitignore"}]
-                for idx, entry in enumerate(visible[:18]):
-                    connector = "└── " if idx == len(visible[:18]) - 1 else "├── "
-                    suffix = "/" if entry.is_dir() else ""
-                    lines.append(f"{prefix}{connector}{entry.name}{suffix}")
-                    if entry.is_dir() and depth > 0:
-                        child_prefix = prefix + ("    " if idx == len(visible[:18]) - 1 else "│   ")
-                        lines.extend(walk_tree(entry, depth - 1, child_prefix))
-                if len(visible) > 18:
-                    lines.append(f"{prefix}└── … ({len(visible) - 18} more entries)")
-                return lines
-
-            top_entries = []
-            try:
-                top_entries = sorted(root.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower()))
-            except OSError:
-                top_entries = []
-            readme = next((e.name for e in top_entries if e.name.lower() in {"readme.md", "readme"}), "")
-            changelog = next((e.name for e in top_entries if e.name.lower() == "changelog.md"), "")
-            tree_lines = [f"{root.name}/"] + walk_tree(root, max_depth - 1)
-            summary = [
-                f"Workspace root: {root}",
-                f"Workspace folder name: {root.name}",
-                f"README present: {'yes' if readme else 'no'}{f' ({readme})' if readme else ''}",
-                f"CHANGELOG present: {'yes' if changelog else 'no'}{f' ({changelog})' if changelog else ''}",
-                "Verified directory tree:",
-                *tree_lines,
-                "Only treat the tree above as verified filesystem structure. Any deeper structure not shown here must be confirmed before claiming it exists.",
-            ]
-            return "\n".join(summary)
+            snapshot = _repository_snapshot(root, max_depth=max_depth)
+            return json.dumps(snapshot, ensure_ascii=False, indent=2)
 
         elif name == "search_code":
             resolved_project = (args.get("project") or project or (Path(workspace_root).name if workspace_root else "")).strip()
@@ -581,11 +690,7 @@ async def agent_stream(
         )
         working_messages.append({
             "role": "system",
-            "content": (
-                "Verified repository inspection result:\n"
-                f"{preflight_result}\n\n"
-                "Use this as the source of truth for repository structure unless you run more tools to verify additional paths."
-            ),
+            "content": _repository_system_context(preflight_result),
         })
 
     for iteration in range(MAX_ITERATIONS):
@@ -770,14 +875,22 @@ async def plan_stream(
 
     # Final summary: synthesize all step results into one clean answer
     context_text = "\n\n".join(accumulated_context)
+    summary_system = (
+        "You have just completed a multi-step task. "
+        "Based on the results below, write a concise and clear final answer for the user. "
+        "Be direct. No need to repeat the steps — just give the conclusion."
+    )
+    if _is_repo_level_query(user_query):
+        summary_system += (
+            " For repository-level answers, only describe filesystem structure that was verified during the task. "
+            "Treat README and CHANGELOG as documentation, not proof that deeper files exist. "
+            "If the workspace folder name differs from a documented product name, report both explicitly."
+        )
+
     summary_messages = [
         {
             "role": "system",
-            "content": (
-                "You have just completed a multi-step task. "
-                "Based on the results below, write a concise and clear final answer for the user. "
-                "Be direct. No need to repeat the steps — just give the conclusion."
-            ),
+            "content": summary_system,
         },
         {"role": "user", "content": user_query},
         {

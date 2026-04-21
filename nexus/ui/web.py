@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import socket
@@ -199,10 +200,11 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .wsess-del{flex-shrink:0;opacity:0;background:none;border:none;padding:3px;cursor:pointer;color:var(--fg-muted);border-radius:4px;display:flex;align-items:center;transition:opacity .1s}
 .wsess-item:hover .wsess-del{opacity:.4}
 .wsess-del:hover{opacity:1!important;background:rgba(248,81,73,.18);color:#f85149}
-.worktree-card{margin-top:12px;border:1px solid rgba(88,166,255,.22);border-radius:12px;background:linear-gradient(180deg,rgba(25,31,42,.98),rgba(18,22,30,.98));box-shadow:0 10px 26px rgba(0,0,0,.22);overflow:hidden}
-.worktree-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.05);background:linear-gradient(90deg,rgba(88,166,255,.12),rgba(163,113,247,.06))}
-.worktree-title{font-size:12px;font-weight:700;color:#f0f6fc}
-.worktree-summary{font-size:11px;color:#9fb3c8}
+.worktree-card{margin-top:12px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(20,24,31,.96);box-shadow:0 8px 20px rgba(0,0,0,.18);overflow:hidden}
+.worktree-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;background:rgba(255,255,255,.01);cursor:pointer;list-style:none;user-select:none}
+.worktree-head::-webkit-details-marker{display:none}
+.worktree-title{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#f0f6fc}
+.worktree-summary{font-size:11px;color:#9fb3c8;opacity:.84}
 .worktree-list{display:flex;flex-direction:column}
 .worktree-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:6px 12px;border-top:1px solid rgba(255,255,255,.04);font-size:12px;transition:background .15s ease}
 .worktree-row:first-child{border-top:none}
@@ -212,6 +214,7 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .worktree-badge{font-size:11px;color:#58a6ff;font-weight:700}
 .worktree-added{color:#3fb950;font-weight:700}
 .worktree-deleted{color:#f85149;font-weight:700}
+.worktree-more{padding:8px 12px 10px;font-size:11px;color:#9fb3c8}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ── Badges ── */
@@ -958,6 +961,7 @@ async function loadStatus() {
     document.getElementById('stat-grid').innerHTML = [
       ['向量节点', d.vector_nodes??'—'],['BM25 节点', d.bm25_nodes??'—'],
       ['已索引文件', d.indexed_files??'—'],['后端', d.backend??'—'],
+      ['索引状态', d.indexed ? (d.empty ? '空索引' : (d.stale ? '需刷新' : '健康')) : '未索引'],['工作区', d.workspace_root||'—'],
     ].map(([l,v]) => `<div class="stat-card"><div class="stat-lbl">${l}</div><div class="stat-val">${v}</div></div>`).join('')
     const svcs = d.services || {}
     document.getElementById('svc-tbl').innerHTML =
@@ -1230,13 +1234,20 @@ async function loadProjects() {
     const d = await r.json()
     if (!d.projects?.length) { list.innerHTML = '<div style="color:var(--fg-muted);font-size:13px">暂无项目</div>'; return }
   const rows = await Promise.all(d.projects.map(async p => {
-    let stats = {vector_nodes:0, indexed_files:0}
+    let stats = {vector_nodes:0, indexed_files:0, indexed:false, empty:true, stale:false}
     try { const s = await fetch(`/v1/status/${p}`); stats = await s.json() } catch {}
+    const healthBadge = !stats.indexed
+      ? '<span class="badge badge-gray">未索引</span>'
+      : stats.empty
+        ? '<span class="badge" style="background:rgba(240,136,62,.14);color:var(--orange)">空索引</span>'
+        : stats.stale
+          ? '<span class="badge" style="background:rgba(240,136,62,.14);color:var(--orange)">需刷新</span>'
+          : '<span class="badge badge-green">健康</span>'
     const canDelete = true
     return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--surface2);border-radius:6px;margin-bottom:6px">
       <div>
-        <div style="font-size:13px;font-weight:500;color:var(--text)">${p}</div>
-        <div style="font-size:11px;color:var(--fg-muted);margin-top:2px">${stats.indexed_files||0} 文件 · ${stats.vector_nodes||0} 向量节点${stats.last_updated ? ' · 更新于 '+stats.last_updated : ''}</div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--text)">${p}${healthBadge}</div>
+        <div style="font-size:11px;color:var(--fg-muted);margin-top:2px">${stats.indexed_files||0} 文件 · ${stats.vector_nodes||0} 向量节点${stats.last_updated ? ' · 更新于 '+stats.last_updated : ''}${stats.workspace_root ? ' · '+stats.workspace_root : ''}</div>
       </div>
       <div style="display:flex;gap:6px">
         <button class="btn btn-secondary btn-sm" onclick="reindexProject('${p}')">重新索引</button>
@@ -1475,12 +1486,15 @@ async function _loadWorktreeSummary() {
 function _renderWorktreeCard(data) {
   const files = (data.files || []).slice(0, 8)
   if (!files.length) return ''
+  const changedCount = Number((data.files || []).length || files.length || 0)
+  const totalAdded = (data.files || []).reduce((sum, f) => sum + Math.max(0, Number(f.added) || 0), 0)
+  const totalDeleted = (data.files || []).reduce((sum, f) => sum + Math.max(0, Number(f.deleted) || 0), 0)
   return `
-    <div class="worktree-card">
-      <div class="worktree-head">
-        <div class="worktree-title">${X(data.summary || 'Modified files')}</div>
-        <div class="worktree-summary">${X(data.repo || '')}</div>
-      </div>
+    <details class="worktree-card">
+      <summary class="worktree-head">
+        <div class="worktree-title">${changedCount} file changed${changedCount === 1 ? '' : 'd'} <span class="worktree-stat"><span class="worktree-added">+${totalAdded}</span> / <span class="worktree-deleted">-${totalDeleted}</span></span></div>
+        <div class="worktree-summary">Review changes</div>
+      </summary>
       <div class="worktree-list">
         ${files.map(f => `
           <div class="worktree-row">
@@ -1489,8 +1503,9 @@ function _renderWorktreeCard(data) {
             <div class="worktree-stat"><span class="worktree-added">${f.added ?? '-'}</span> / <span class="worktree-deleted">${f.deleted ?? '-'}</span></div>
           </div>
         `).join('')}
+        ${changedCount > files.length ? `<div class="worktree-more">+${changedCount - files.length} more files</div>` : ''}
       </div>
-    </div>`
+    </details>`
 }
 
 function _appendUserMsg(text) {
@@ -1662,7 +1677,7 @@ async function sendChat() {
     const reader = resp.body.getReader()
     const dec = new TextDecoder()
     let buf = '', full = ''
-    els.setThinkingState('Thinking')
+    els.setThinkingState('Working…')
     while (true) {
       const {done, value} = await reader.read()
       if (done) break
@@ -1677,7 +1692,7 @@ async function sendChat() {
           const delta = JSON.parse(raw).choices?.[0]?.delta || {}
           if (delta.reasoning_content) {
             thinking += delta.reasoning_content
-            els.setThinkingState('Thinking')
+            els.setThinkingState('Thinking…')
             if (els.thinkBody) {
               els.thinkBody.style.display = 'block'
               els.thinkBody.textContent = thinking
@@ -1693,7 +1708,7 @@ async function sendChat() {
       }
     }
     if (!full) full = '（无回复）'
-    if (thinking) els.stopThinking('Thought process')
+    if (thinking) els.stopThinking('Completed')
     els.content.innerHTML = _renderContent(full)
     const worktree = await _loadWorktreeSummary()
     if (worktree) els.content.insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
@@ -1714,7 +1729,7 @@ async function _handleAgentStream(resp, els, mode) {
   const reader = resp.body.getReader()
   const dec = new TextDecoder()
   let buf = '', fullText = ''
-  els.setThinkingState(mode === 'plan' ? 'Planning' : 'Thinking')
+    els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
 
   // ── Plan mode helpers ─────────────────────────────────────────────────────
 
@@ -1824,7 +1839,7 @@ async function _handleAgentStream(resp, els, mode) {
         if (dot) dot.className = 'step-dot dot-running'
         const meta = document.getElementById('step-meta-' + evt.index)
         if (meta) meta.textContent = 'Running…'
-        els.setThinkingState(`Working on step ${evt.index + 1}`)
+        els.setThinkingState(`Working · step ${evt.index + 1}`)
       }
 
       // ── step_done ──────────────────────────────────────────────────────
@@ -1853,7 +1868,7 @@ async function _handleAgentStream(resp, els, mode) {
           }
         } else {
           // Agent mode: single status line
-          _updateAgentStatus(_toolSummary(evt))
+          _updateAgentStatus('Working · ' + _toolSummary(evt))
           _appendThinkingStep(_toolSummary(evt))
         }
       }
@@ -2147,15 +2162,62 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     async def get_status(project: str = ""):
         if not project:
             return JSONResponse({"error": "project required"}, status_code=400)
-        r = subprocess.run(
-            [sys.executable, "-m", "nexus.cli", "status", "-p", project],
-            capture_output=True, text=True, timeout=10,
-        )
-        out = _ANSI.sub("", r.stdout)
+        from nexus.core.storage.factory import create_store
+        from nexus.rag.bm25 import BM25Index
 
-        def _ex(pat: str, default: str = "—") -> str:
-            m = re.search(pat, out)
-            return m.group(1).strip() if m else default
+        path = cfg.storage_path(project)
+        manifest_path = path / "manifest.json"
+        meta_path = path / "project.json"
+        indexed_files = 0
+        last_updated = None
+        last_indexed_at = None
+        workspace_root = ""
+        manifest_age_seconds = None
+        if meta_path.exists():
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                last_indexed_at = meta.get("last_indexed_at")
+                workspace_root = meta.get("root", "")
+            except Exception:
+                pass
+        if manifest_path.exists():
+            try:
+                indexed_files = len(json.loads(manifest_path.read_text(encoding="utf-8")))
+            except Exception:
+                indexed_files = 0
+            ts = manifest_path.stat().st_mtime
+            last_updated = time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
+            manifest_age_seconds = max(0, int(time.time() - ts))
+
+        vector_nodes = 0
+        bm25_nodes = 0
+        if path.exists():
+            try:
+                vector_nodes = create_store(cfg, project).count()
+            except Exception:
+                vector_nodes = 0
+            try:
+                bm25_nodes = len(BM25Index(path))
+            except Exception:
+                bm25_nodes = 0
+
+        indexed = manifest_path.exists() or vector_nodes > 0 or bm25_nodes > 0
+        empty = indexed_files == 0 and vector_nodes == 0 and bm25_nodes == 0
+        stale = False
+        if manifest_path.exists() and workspace_root:
+            latest = 0.0
+            skip_dirs = set(cfg.index.skip_dirs)
+            for dirpath, dirnames, filenames in os.walk(Path(workspace_root).expanduser()):
+                dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in skip_dirs]
+                for filename in filenames:
+                    if filename.startswith("."):
+                        continue
+                    try:
+                        ts = (Path(dirpath) / filename).stat().st_mtime
+                    except OSError:
+                        continue
+                    latest = max(latest, ts)
+            stale = bool(latest and latest > manifest_path.stat().st_mtime)
 
         svcs: dict[str, str] = {}
         for name, proc in _procs.items():
@@ -2164,11 +2226,19 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
             svcs.setdefault(name, "未启动")
 
         return {
-            "vector_nodes":  _ex(r"Vector nodes\s+(\S+)"),
-            "bm25_nodes":    _ex(r"BM25 nodes\s+(\S+)"),
-            "indexed_files": _ex(r"Indexed files\s+(\S+)"),
-            "backend":       cfg.backend.type,
-            "services":      svcs,
+            "project": project,
+            "vector_nodes": vector_nodes,
+            "bm25_nodes": bm25_nodes,
+            "indexed_files": indexed_files,
+            "last_updated": last_updated,
+            "last_indexed_at": last_indexed_at,
+            "workspace_root": workspace_root,
+            "manifest_age_seconds": manifest_age_seconds,
+            "indexed": indexed,
+            "empty": empty,
+            "stale": stale,
+            "backend": cfg.backend.type,
+            "services": svcs,
         }
 
     @router.get("/api/worktree")
