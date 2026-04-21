@@ -221,7 +221,15 @@ TOOL_DEFS: list[dict] = [
 
 # ── Tool executor ─────────────────────────────────────────────────────────────
 
-async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
+async def execute_tool(name: str, args: dict, cfg: NexusConfig, workspace_root: str = "") -> str:
+    from pathlib import Path
+
+    def resolve_path(raw: str) -> Path:
+        p = Path(raw).expanduser()
+        if not p.is_absolute() and workspace_root:
+            p = Path(workspace_root) / p
+        return p.resolve()
+
     try:
         rt = get_runtime(cfg)
 
@@ -238,8 +246,7 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
             return "\n\n".join(parts)
 
         elif name == "read_file":
-            from pathlib import Path
-            p = Path(args["path"]).expanduser()
+            p = resolve_path(args["path"])
             if not p.exists():
                 return f"File not found: {args['path']}"
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -251,11 +258,9 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
             return result[:MAX_TOOL_OUTPUT] + ("\n... (truncated)" if len(result) > MAX_TOOL_OUTPUT else "")
 
         elif name == "list_directory":
-            from nexus.mcp.tools.terminal import _get_sqlite  # noqa: avoid re-impl
-            from pathlib import Path
-            path = args.get("path", ".")
+            path = args.get("path", workspace_root or ".")
             show_hidden = args.get("show_hidden", False)
-            p = Path(path).expanduser().resolve()
+            p = resolve_path(path)
             if not p.is_dir():
                 return f"Not a directory: {path}"
             entries = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))
@@ -278,8 +283,9 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
             if not cfg.tools.terminal_allow_all and not _is_safe(command):
                 return f"Command not permitted in safe mode. Enable tools.terminal_allow_all in config."
             timeout = min(args.get("timeout", 30), 60)
+            cwd = args.get("cwd") or workspace_root or None
             r = subprocess.run(command, shell=True, capture_output=True, text=True,
-                               timeout=timeout, cwd=args.get("cwd") or None)
+                               timeout=timeout, cwd=cwd)
             out = (r.stdout + ("\n--- stderr ---\n" + r.stderr if r.stderr else "")).strip()
             if not out:
                 out = f"(exited {r.returncode})"
@@ -289,7 +295,7 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
 
         elif name == "git_status":
             from nexus.mcp.tools.git import _run
-            return _run(["git", "status", "--short", "--branch"], cwd=args.get("path") or None)
+            return _run(["git", "status", "--short", "--branch"], cwd=args.get("path") or workspace_root or None)
 
         elif name == "git_log":
             from nexus.mcp.tools.git import _run
@@ -297,7 +303,7 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
             cmd = ["git", "log", f"-{n}", "--oneline", "--decorate"]
             if args.get("branch"):
                 cmd.append(args["branch"])
-            return _run(cmd, cwd=args.get("path") or None)
+            return _run(cmd, cwd=args.get("path") or workspace_root or None)
 
         elif name == "git_diff":
             from nexus.mcp.tools.git import _run
@@ -306,7 +312,7 @@ async def execute_tool(name: str, args: dict, cfg: NexusConfig) -> str:
                 cmd.append(args["ref"])
             if args.get("file_path"):
                 cmd += ["--", args["file_path"]]
-            result = _run(cmd, cwd=args.get("path") or None)
+            result = _run(cmd, cwd=args.get("path") or workspace_root or None)
             return result[:MAX_TOOL_OUTPUT] + ("\n... (truncated)" if len(result) > MAX_TOOL_OUTPUT else "")
 
         elif name == "web_search":
@@ -394,6 +400,7 @@ async def agent_stream(
     model: str,
     cfg: NexusConfig,
     system_extra: str = "",
+    workspace_root: str = "",
 ) -> AsyncIterator[str]:
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
@@ -403,6 +410,8 @@ async def agent_stream(
         "Use tools to gather information before answering. "
         "Think step by step. When you have enough information, give a final answer."
     )
+    if workspace_root:
+        system_msg += f"\n\nThe current workspace root is: {workspace_root}\nUse this as the base for relative file paths."
     if system_extra:
         system_msg += "\n\n" + system_extra
 
@@ -432,6 +441,10 @@ async def agent_stream(
 
         # Append assistant message to working history
         working_messages.append(message)
+
+        # Surface reasoning/thinking content if the model produced it
+        if message.get("reasoning_content"):
+            yield _sse("thinking", {"content": message["reasoning_content"]})
 
         # Stream any text content
         if message.get("content"):
@@ -463,7 +476,7 @@ async def agent_stream(
                 },
             )
 
-            result = await execute_tool(tool_name, tool_args, cfg)
+            result = await execute_tool(tool_name, tool_args, cfg, workspace_root=workspace_root)
             duration_ms = int((time.time() - started_at) * 1000)
 
             yield _sse(
@@ -492,6 +505,7 @@ async def plan_stream(
     messages: list[dict],
     model: str,
     cfg: NexusConfig,
+    workspace_root: str = "",
 ) -> AsyncIterator[str]:
     oai_url = cfg.backend.base_url.rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.backend.api_key}"}
@@ -549,7 +563,7 @@ async def plan_stream(
         step_messages = list(messages)
         step_result_parts: list[str] = []
 
-        async for event in agent_stream(step_messages, model, cfg, system_extra=system_extra):
+        async for event in agent_stream(step_messages, model, cfg, system_extra=system_extra, workspace_root=workspace_root):
             # Re-emit all events with step index
             try:
                 evt = json.loads(event[len("data: "):].strip())

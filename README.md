@@ -44,7 +44,7 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 | **Skills System** | File-based skill library (engineering, architect, product, QA) with custom skill support |
 | **Persistent Memory** | Semantic memory recall injected into every conversation |
 | **Terminal Chat** | Rich-based interactive REPL (`nexus` by default) with chat/agent/plan modes |
-| **VS Code Extension** | In-editor Nexus sidebar with Chat / Agent / Plan, IDE context, patch preview, and apply-back actions |
+| **VS Code Extension** | In-editor Nexus sidebar with Chat / Agent / Plan, session history, Markdown + syntax rendering, tool call cards, file/image attachment, workspace-aware context injection |
 | **Multi-Backend** | LM Studio · mlx-lm · Ollama — switch with one config line |
 | **Multi-Project** | Per-project isolated index namespaces |
 | **Incremental Indexing** | SHA-256 hash manifest, only re-embeds changed files |

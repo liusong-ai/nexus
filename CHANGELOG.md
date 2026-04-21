@@ -17,6 +17,66 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.5.0] — 2026-04-20
+
+### Added
+
+#### VS Code Extension — Session History
+- Persistent conversation history stored in `context.globalState`, keyed per workspace path (up to 50 sessions)
+- History panel: full-screen overlay triggered by the new clock icon button in the topbar; lists sessions with auto-generated titles, relative timestamps, and mode labels
+- New conversation button (pencil icon) in topbar and inside the history panel
+- Sessions auto-titled from the first user message (48 chars); auto-saved after each completed AI response
+- Switching sessions restores full message history and mode; deleting removes from storage and updates the list
+
+#### VS Code Extension — Markdown & Syntax Highlighting
+- Full Markdown rendering: headings (h1–h3), horizontal rules, blockquotes, ordered/unordered lists, bold/italic/inline-code, links, fenced code blocks
+- Custom character-by-character syntax highlighter for JS/TS/JSX/TSX/Python/Go/Rust/Shell — no external dependencies, CSP-safe
+- Code blocks have a language label and a copy button (via an in-memory registry, avoids large data attributes)
+- Streaming cursor (`▋`) animates while the assistant is responding, removed on completion
+
+#### VS Code Extension — Tool Call Cards
+- Agent and Plan mode responses now render tool calls as expandable cards showing: status dot, tool icon (per tool type), tool name, execution duration, and collapsible output
+- Running tools shown with a pulsing "working" card; completed pairs (call + result) shown as done cards
+
+#### VS Code Extension — File Attachment
+- `+` menu: **Current file**, **Selection**, **Diagnostics** (context chips) plus **Attach text file…** and **Attach image…** (vision)
+- Text files inserted as fenced code blocks in the composer; images encoded as base64 and sent as vision content parts
+- Context chips in the mode row show active context; clicking a chip toggles it on/off (strikethrough when disabled)
+
+#### Web UI — Session History
+- Persistent sessions stored in `localStorage` (`nexus_sessions`, up to 50 entries) with title, messages, timestamp, and mode
+- Sessions sidebar (220 px) docked to the left of the chat area; shows session list with relative timestamps
+- "New" button creates a new session (auto-saves the current one first); clicking a session restores full history
+- Auto-save triggered after each completed Chat, Agent, Plan, and Skill response
+- `clearChat()` is now an alias for `newSession()` — clearing also saves before resetting
+
+### Changed
+
+#### VS Code Extension
+- **Workspace routing**: `workspace_root` (the VS Code workspace folder path) is now passed in every agent/plan API request; all file reads, directory listings, and git commands default to this path as `cwd`, so agents operate on the correct project
+- **Editor context filter**: `buildMessagesWithContext` now injects `## Workspace\nRoot: <path>` as the first system context block; active-editor file/snippet/diagnostics are only injected when the file belongs to the current workspace — files from other projects are silently skipped
+- Default mode changed from `chat` to `agent` (fixed in both `extension.js` fallback and `package.json` schema default)
+- Context meter (token usage ring) moved to front of the right toolbar; hover tooltip now binds to the outer wrapper div to avoid flickering
+- Composer outer padding reduced for a more compact layout
+- REASONING preset now sends `{ temperature: 0.6, max_tokens: 16384 }` instead of the previously no-op `thinking: true`
+
+#### Agent Backend (`nexus/api/agent.py`, `nexus/api/server.py`)
+- `execute_tool` accepts `workspace_root`; relative paths in `read_file` and `list_directory` are resolved against it; `run_command`, `git_status`, `git_log`, `git_diff` default `cwd` to `workspace_root`
+- Agent system prompt includes the workspace root when provided
+- `plan_stream` accepts and threads `workspace_root` through to each step's `agent_stream` call
+- `/v1/nexus/agent` and `/v1/nexus/plan` endpoints extract `workspace_root` from the request body
+
+### Fixed
+
+#### Agent Backend
+- Fixed bad import: `list_directory` tool was incorrectly importing `_get_sqlite` from `nexus.mcp.tools.terminal`; the function lives in `nexus.mcp.tools.sql` and `list_directory` does not need it — import removed
+
+#### VS Code Extension
+- Stale "Working for Ns" loop: when the extension reconnects (sends `state` message), any assistant message with `startedAt` but no `finishedAt` is now marked finished with `canRetry = true`, clearing the stuck interval
+- Context chip click no longer accidentally dismisses the chip — the dismiss check now targets only `[data-del]` buttons
+
+---
+
 ## [0.4.0] — 2026-04-19
 
 ### Changed

@@ -3,7 +3,7 @@
   "displayName": "Nexus",
   "description": "Use Nexus chat, agent, and plan workflows directly inside VS Code.",
   "license": "MIT",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "local",
   "private": true,
   "repository": {
@@ -50,7 +50,7 @@
             "agent",
             "plan"
           ],
-          "default": "chat",
+          "default": "agent",
           "description": "Default mode when the Nexus view opens."
         }
       }

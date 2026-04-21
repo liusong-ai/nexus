@@ -366,9 +366,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         body = await request.json()
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
+        workspace_root = body.get("workspace_root", "")
 
         async def _gen():
-            async for chunk in agent_stream(messages, model, cfg):
+            async for chunk in agent_stream(messages, model, cfg, workspace_root=workspace_root):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")
@@ -380,9 +381,10 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         body = await request.json()
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
+        workspace_root = body.get("workspace_root", "")
 
         async def _gen():
-            async for chunk in plan_stream(messages, model, cfg):
+            async for chunk in plan_stream(messages, model, cfg, workspace_root=workspace_root):
                 yield chunk
 
         return StreamingResponse(_gen(), media_type="text/event-stream")

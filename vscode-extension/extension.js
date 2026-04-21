@@ -37,6 +37,7 @@ class NexusViewProvider {
   constructor(context) {
     this.context = context;
     this.view = undefined;
+    this.currentAbort = null;
   }
 
   resolveWebviewView(view) {
@@ -82,6 +83,27 @@ class NexusViewProvider {
           case "insertContext":
             await this.insertContextIntoComposer(message.part);
             break;
+          case "attachFile":
+            await this.handleAttachFile(message.imageOnly === true);
+            break;
+          case "cancel":
+            if (this.currentAbort) {
+              this.currentAbort.abort();
+              this.currentAbort = null;
+            }
+            break;
+          case "saveSession":
+            await this.handleSaveSession(message);
+            break;
+          case "newSession":
+            await this.handleNewSession(message);
+            break;
+          case "loadSession":
+            await this.handleLoadSession(message);
+            break;
+          case "deleteSession":
+            await this.handleDeleteSession(message);
+            break;
           default:
             break;
         }
@@ -103,10 +125,11 @@ class NexusViewProvider {
     this.postMessage({
       type: "state",
       baseUrl: config.get("apiBaseUrl", "http://127.0.0.1:8000"),
-      mode: config.get("defaultMode", "chat"),
+      mode: config.get("defaultMode", "agent"),
       project,
       workspacePath,
     });
+    this.postMessage({ type: "sessions", sessions: this._loadSessions(workspacePath) });
     await this.postEditorContext();
     await this.postWorktree(config.get("apiBaseUrl", "http://127.0.0.1:8000"));
     await this.handleRefreshModels(config.get("apiBaseUrl", "http://127.0.0.1:8000"));
@@ -124,9 +147,7 @@ class NexusViewProvider {
     if (!this.view) return;
     try {
       const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
-      if (!response.ok) {
-        throw new Error(`Worktree request failed: ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`Worktree request failed: ${response.status}`);
       const data = await response.json();
       this.postMessage({ type: "worktree", data, requestId });
     } catch (error) {
@@ -135,6 +156,39 @@ class NexusViewProvider {
         data: { summary: "", files: [], error: error instanceof Error ? error.message : String(error) },
         requestId,
       });
+    }
+  }
+
+  // Returns the set of changed file paths from the worktree API (for before/after diff)
+  async getWorktreePaths(baseUrl) {
+    try {
+      const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
+      if (!response.ok) return new Set();
+      const data = await response.json();
+      return new Set((data.files || []).map((f) => f.path || "").filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  }
+
+  // Only posts a worktree card if files were added or modified during the request
+  async postWorktreeIfChanged(baseUrl, requestId, pathsBefore) {
+    if (!this.view) return;
+    try {
+      const response = await fetch(`${stripTrailingSlash(baseUrl)}/ui/api/worktree`);
+      if (!response.ok) return;
+      const data = await response.json();
+      const files = data.files || [];
+      // Keep only files that are new or weren't in the before snapshot
+      const newFiles = files.filter((f) => f.path && !pathsBefore.has(f.path));
+      if (!newFiles.length) return; // nothing changed during this session
+      this.postMessage({
+        type: "worktree",
+        data: { ...data, files: newFiles, summary: `${newFiles.length} file${newFiles.length === 1 ? "" : "s"} changed` },
+        requestId,
+      });
+    } catch {
+      // silently ignore — worktree card is optional
     }
   }
 
@@ -148,6 +202,38 @@ class NexusViewProvider {
       });
     } else {
       vscode.window.showInformationMessage("Nexus: no selected text in the active editor.");
+    }
+  }
+
+  async handleAttachFile(imageOnly) {
+    const fs = require("fs");
+    const path = require("path");
+    const filters = imageOnly
+      ? { Images: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }
+      : { "Text files": ["txt", "md", "json", "yaml", "yml", "toml", "csv", "xml", "html", "css", "js", "ts", "py", "go", "rs", "java", "c", "cpp", "h"], Images: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] };
+    const uris = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      openLabel: imageOnly ? "Attach Image" : "Attach File",
+      filters,
+    });
+    if (!uris || !uris.length) return;
+    const filePath = uris[0].fsPath;
+    const name = path.basename(filePath);
+    const ext = path.extname(name).toLowerCase().slice(1);
+    const imageExts = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+    if (imageExts.includes(ext)) {
+      const buf = fs.readFileSync(filePath);
+      const mimeType = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+      const dataUrl = `data:${mimeType};base64,${buf.toString("base64")}`;
+      this.postMessage({ type: "attachedImage", name, dataUrl, mimeType });
+    } else {
+      // Text file — insert content as fenced code block in composer
+      const text = fs.readFileSync(filePath, "utf8");
+      const lang = ext || "text";
+      this.postMessage({
+        type: "composerInsert",
+        content: `\`\`\`${lang}\n// ${name}\n${text}\n\`\`\``,
+      });
     }
   }
 
@@ -252,6 +338,72 @@ class NexusViewProvider {
     this.postMessage({ type: "indexed", data });
   }
 
+  // ── Session management ──────────────────────────────────────────────────────
+
+  _sessionKey(workspacePath) {
+    return `nexus.sessions.${workspacePath || "global"}`;
+  }
+
+  _loadSessions(workspacePath) {
+    return this.context.globalState.get(this._sessionKey(workspacePath), []);
+  }
+
+  async _saveSessions(workspacePath, sessions) {
+    await this.context.globalState.update(this._sessionKey(workspacePath), sessions);
+  }
+
+  _makeSessionTitle(messages) {
+    const first = messages.find((m) => m.role === "user");
+    if (!first) return "New conversation";
+    const raw = typeof first.content === "string"
+      ? first.content
+      : (first.content?.find?.((c) => c.type === "text")?.text || "New conversation");
+    return raw.slice(0, 48).trim() + (raw.length > 48 ? "…" : "");
+  }
+
+  async handleSaveSession(message) {
+    const { messages, mode, workspacePath, sessionId } = message;
+    if (!messages || messages.length < 2) return;
+    const sessions = this._loadSessions(workspacePath);
+    const title = this._makeSessionTitle(messages);
+    const now = Date.now();
+    const idx = sessions.findIndex((s) => s.id === sessionId);
+    if (idx >= 0) {
+      sessions[idx] = { ...sessions[idx], title, messages, updatedAt: now, mode };
+    } else {
+      sessions.unshift({ id: sessionId || String(now), title, messages, createdAt: now, updatedAt: now, mode, workspacePath });
+    }
+    if (sessions.length > 50) sessions.splice(50);
+    await this._saveSessions(workspacePath, sessions);
+    this.postMessage({ type: "sessions", sessions });
+  }
+
+  async handleNewSession(message) {
+    const { workspacePath } = message;
+    const sessions = this._loadSessions(workspacePath);
+    this.postMessage({ type: "newSessionReady", sessions });
+  }
+
+  async handleLoadSession(message) {
+    const { id, workspacePath } = message;
+    const sessions = this._loadSessions(workspacePath);
+    const session = sessions.find((s) => s.id === id);
+    if (session) {
+      this.postMessage({ type: "sessionLoaded", session });
+    }
+  }
+
+  async handleDeleteSession(message) {
+    const { id, workspacePath } = message;
+    const sessions = this._loadSessions(workspacePath);
+    const idx = sessions.findIndex((s) => s.id === id);
+    if (idx >= 0) sessions.splice(idx, 1);
+    await this._saveSessions(workspacePath, sessions);
+    this.postMessage({ type: "sessions", sessions });
+  }
+
+  // ────────────────────────────────────────────────────────────────────────────
+
   async handleSend(message) {
     const baseUrl = stripTrailingSlash(message.baseUrl);
     const mode = message.mode || "chat";
@@ -267,7 +419,23 @@ class NexusViewProvider {
       includeDiagnostics: message.includeDiagnostics !== false,
       includeSelection: message.includeSelection !== false,
       includeFileSnippet: message.includeFileSnippet !== false,
+      workspacePath: message.workspacePath || "",
     });
+
+    const modePreset = message.modePreset || "default";
+    const permissions = message.permissions || "default";
+    const presetOverrides =
+      modePreset === "fast"
+        ? { max_tokens: 1024, temperature: 0.3 }
+        : modePreset === "thinking"
+          ? { temperature: 0.6, max_tokens: 16384 }
+          : {};
+    const permOverrides =
+      permissions === "full"
+        ? { terminal_allow_all: true }
+        : permissions === "readonly"
+          ? { tools_readonly: true }
+          : {};
 
     const payload =
       mode === "chat"
@@ -278,28 +446,56 @@ class NexusViewProvider {
             use_rag: message.useRag !== false,
             use_memory: message.useMemory !== false,
             stream: true,
+            ...presetOverrides,
+            ...permOverrides,
           }
         : {
             messages,
             model: message.model || undefined,
+            workspace_root: message.workspacePath || undefined,
+            ...presetOverrides,
+            ...permOverrides,
           };
 
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    const abort = new AbortController();
+    this.currentAbort = abort;
+
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: abort.signal,
+      });
+    } catch (error) {
+      this.currentAbort = null;
+      if (error instanceof Error && error.name === "AbortError") {
+        this.postMessage({ type: "done" });
+        return;
+      }
+      throw error;
+    }
 
     if (!response.ok || !response.body) {
+      this.currentAbort = null;
       throw new Error(`Chat request failed: ${response.status}`);
     }
 
+    // Snapshot git paths before the request so we can diff afterwards
+    const pathsBefore = mode !== "chat" ? await this.getWorktreePaths(baseUrl) : null;
+
     if (mode === "chat") {
-      await this.streamChatCompletion(response);
+      await this.streamChatCompletion(response, abort.signal);
     } else {
-      await this.streamAgentEvents(response);
+      await this.streamAgentEvents(response, abort.signal);
     }
-    await this.postWorktree(baseUrl, message.requestId);
+    this.currentAbort = null;
+
+    // Only attach a worktree card when the agent actually changed files
+    if (pathsBefore !== null) {
+      await this.postWorktreeIfChanged(baseUrl, message.requestId, pathsBefore);
+    }
   }
 
   async applyToEditor(message) {
@@ -487,96 +683,125 @@ class NexusViewProvider {
   }
 
   buildMessagesWithContext(messages, editorContext, options) {
-    if (!options.includeEditorContext || !editorContext?.hasEditor) {
-      return messages;
+    const workspacePath = options.workspacePath || "";
+    const contextParts = [];
+
+    if (workspacePath) {
+      contextParts.push(`## Workspace`);
+      contextParts.push(`Root: ${workspacePath}`);
+      contextParts.push(`When using file tools, use paths relative to this root or absolute paths under this root.`);
     }
 
-    const contextParts = [
-      `## Active editor`,
-      `File: ${editorContext.relativePath || editorContext.fileName}`,
-      `Language: ${editorContext.languageId || "unknown"}`,
-    ];
+    if (options.includeEditorContext && editorContext?.hasEditor) {
+      const filePath = editorContext.fileName || "";
+      // Only inject file context if the file belongs to the current workspace
+      const fileInWorkspace = !workspacePath || filePath.startsWith(workspacePath);
 
-    if (options.includeSelection && editorContext.selectionText) {
-      contextParts.push(`Selection: ${editorContext.selectionRange || "selected text"}`);
-      contextParts.push("```");
-      contextParts.push(editorContext.selectionText.slice(0, 4000));
-      contextParts.push("```");
-    } else if (options.includeFileSnippet && editorContext.fileSnippet) {
-      contextParts.push("Visible file context:");
-      contextParts.push("```");
-      contextParts.push(editorContext.fileSnippet.slice(0, 4000));
-      contextParts.push("```");
-    }
+      if (fileInWorkspace) {
+        contextParts.push(`\n## Active editor`);
+        contextParts.push(`File: ${editorContext.relativePath || filePath}`);
+        contextParts.push(`Language: ${editorContext.languageId || "unknown"}`);
 
-    if (options.includeDiagnostics && editorContext.diagnostics?.length) {
-      contextParts.push("Diagnostics:");
-      for (const item of editorContext.diagnostics) {
-        contextParts.push(`- [${item.severity}] ${item.range} ${item.message}`);
+        if (options.includeSelection && editorContext.selectionText) {
+          contextParts.push(`Selection: ${editorContext.selectionRange || "selected text"}`);
+          contextParts.push("```");
+          contextParts.push(editorContext.selectionText.slice(0, 4000));
+          contextParts.push("```");
+        } else if (options.includeFileSnippet && editorContext.fileSnippet) {
+          contextParts.push("Visible file context:");
+          contextParts.push("```");
+          contextParts.push(editorContext.fileSnippet.slice(0, 4000));
+          contextParts.push("```");
+        }
+
+        if (options.includeDiagnostics && editorContext.diagnostics?.length) {
+          contextParts.push("Diagnostics:");
+          for (const item of editorContext.diagnostics) {
+            contextParts.push(`- [${item.severity}] ${item.range} ${item.message}`);
+          }
+        }
       }
+    }
+
+    if (!contextParts.length) {
+      return messages;
     }
 
     const systemMessage = {
       role: "system",
       content:
-        "You are running inside VS Code. Prefer answers that are grounded in the active editor context when relevant.\n\n" +
+        "You are running inside VS Code. Operate on the workspace root when using file and git tools.\n\n" +
         contextParts.join("\n"),
     };
 
     return [systemMessage, ...messages];
   }
 
-  async streamChatCompletion(response) {
+  async streamChatCompletion(response, signal) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw || raw === "[DONE]") continue;
-        try {
-          const parsed = JSON.parse(raw);
-          const delta = parsed.choices?.[0]?.delta || {};
-          if (delta.reasoning_content) {
-            this.postMessage({ type: "thinking", content: delta.reasoning_content });
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (signal?.aborted) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const raw = line.slice(6).trim();
+          if (!raw || raw === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(raw);
+            const delta = parsed.choices?.[0]?.delta || {};
+            if (delta.reasoning_content) {
+              this.postMessage({ type: "thinking", content: delta.reasoning_content });
+            }
+            if (delta.content) {
+              this.postMessage({ type: "chunk", content: delta.content });
+            }
+          } catch (_) {
+            // ignore malformed SSE lines
           }
-          if (delta.content) {
-            this.postMessage({ type: "chunk", content: delta.content });
-          }
-        } catch (_) {
-          // ignore malformed SSE lines
         }
       }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) throw error;
+    } finally {
+      reader.cancel().catch(() => {});
     }
     this.postMessage({ type: "done" });
   }
 
-  async streamAgentEvents(response) {
+  async streamAgentEvents(response, signal) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw) continue;
-        try {
-          this.postMessage({ type: "agentEvent", event: JSON.parse(raw) });
-        } catch (_) {
-          // ignore malformed SSE lines
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (signal?.aborted) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const raw = line.slice(6).trim();
+          if (!raw) continue;
+          try {
+            this.postMessage({ type: "agentEvent", event: JSON.parse(raw) });
+          } catch (_) {
+            // ignore malformed SSE lines
+          }
         }
       }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) throw error;
+    } finally {
+      reader.cancel().catch(() => {});
     }
     this.postMessage({ type: "done" });
   }
@@ -610,6 +835,12 @@ class NexusViewProvider {
         <div class="topbar-title">Nexus</div>
         <div class="topbar-meta">
           <div id="workspaceName" class="topbar-subtitle">Current workspace</div>
+        <button id="newChatBtn" class="icon-btn" aria-label="New conversation" title="New conversation">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>
+        </button>
+        <button id="historyBtn" class="icon-btn" aria-label="Conversation history" title="History">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M1.643 3.143 1.587 3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1V5.829c-.12-.065-.228-.156-.317-.278L1.643 3.143ZM2 4v8h12V4H2Zm6 3.25a.75.75 0 0 1 .75.75v1.19l.72.72a.75.75 0 1 1-1.06 1.06l-.97-.97a.749.749 0 0 1-.22-.53V8a.75.75 0 0 1 .75-.75Zm1-3.25H8V2h1v2Z"/></svg>
+        </button>
         <button id="openSettings" class="icon-btn" aria-label="Open settings" title="Settings">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
             <path d="M6.5 1.5h3M2 4.5h7M11 4.5h3M1.5 8h5M9.5 8h5M4.5 11.5h10M1.5 11.5h1"/>
@@ -623,41 +854,151 @@ class NexusViewProvider {
       </div>
     </div>
 
+    <!-- Sessions history panel (overlay) -->
+    <div id="sessionsPanel" class="sessions-panel hidden">
+      <div class="sessions-panel-head">
+        <span class="sessions-panel-title">History</span>
+        <button id="closeSessions" class="icon-btn" title="Close">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>
+        </button>
+      </div>
+      <button id="newChatPanelBtn" class="sessions-new-btn">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg>
+        New conversation
+      </button>
+      <div id="sessionsList" class="sessions-list"></div>
+    </div>
+
     <div id="messages" class="messages"></div>
 
     <div class="composer">
-      <textarea id="prompt" rows="4" placeholder="Ask Nexus about this workspace..."></textarea>
+      <textarea id="prompt" rows="2" placeholder="Ask Nexus about this workspace..."></textarea>
+
+      <!-- Hidden native selects — state holders only, not visible -->
+      <select id="modeSelect" style="display:none">
+        <option value="chat">Chat</option>
+        <option value="agent" selected>Agent</option>
+        <option value="plan">Plan</option>
+      </select>
+      <select id="model" style="display:none"><option value="">Default</option></select>
+      <select id="modePreset" style="display:none">
+        <option value="default" selected>Default</option>
+        <option value="fast">Fast</option>
+        <option value="thinking">Thinking</option>
+      </select>
+
       <div class="composer-toolbar">
-        <select id="modeSelect" class="toolbar-select mode-select" title="Mode">
-          <option value="chat">Chat</option>
-          <option value="agent">Agent</option>
-          <option value="plan">Plan</option>
-        </select>
-        <div class="model-cluster">
+        <!-- Left: context add + permissions -->
+        <div class="tbar-side tbar-left">
+          <div class="pill-drop" id="addDrop">
+            <button id="addContextBtn" class="tbar-icon-btn" type="button" title="Add context">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor">
+                <path d="M8 1.5a.75.75 0 0 1 .75.75v5h5a.75.75 0 0 1 0 1.5h-5v5a.75.75 0 0 1-1.5 0v-5h-5a.75.75 0 0 1 0-1.5h5v-5A.75.75 0 0 1 8 1.5Z"/>
+              </svg>
+            </button>
+            <div class="pill-menu hidden" id="addMenu">
+              <div class="pill-menu-title">Add context</div>
+              <button class="pill-menu-item" data-add="file">
+                <svg class="pill-menu-item-icon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M4 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm5 1v3.5h3.5L9 3Z"/></svg>
+                Current file
+              </button>
+              <button class="pill-menu-item" data-add="selection">
+                <svg class="pill-menu-item-icon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M2 4h12v1.5H2zm0 4h8v1.5H2zm0 4h6v1.5H2z"/></svg>
+                Selection
+              </button>
+              <button class="pill-menu-item" data-add="diagnostics">
+                <svg class="pill-menu-item-icon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8.22 1.1a.75.75 0 0 0-1.44 0L.35 13.4A.75.75 0 0 0 1 14.5h14a.75.75 0 0 0 .65-1.1L8.22 1.1ZM8 12a.75.75 0 1 1 0 1.5A.75.75 0 0 1 8 12Zm0-6v4H7V6h1Z"/></svg>
+                Diagnostics
+              </button>
+              <div class="pill-menu-divider"></div>
+              <button class="pill-menu-item" data-add="attachText">
+                <svg class="pill-menu-item-icon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M3 2a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6.5L9.5 2H3Zm6 .5 3.5 3.5H9V2.5ZM4 7h8v1H4zm0 3h8v1H4z"/></svg>
+                Attach text file…
+              </button>
+              <button class="pill-menu-item" data-add="attachImage">
+                <svg class="pill-menu-item-icon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M1 3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3Zm2 .5v6.8l3-3 2.5 2.5 1.5-1.5 3 3V3.5H3ZM11 6a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z"/></svg>
+                Attach image…
+                <span style="font-size:9px;opacity:.5;margin-left:4px">vision</span>
+              </button>
+            </div>
+          </div>
+          <div class="pill-drop" id="permDrop">
+            <button class="tbar-pill" id="permTrigger" type="button">
+              <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" style="opacity:.72;flex-shrink:0">
+                <path d="M8 0 1.5 2.5v4.8c0 3.6 2.7 7 6.5 7.7 3.8-.7 6.5-4.1 6.5-7.7V2.5L8 0Zm0 1.6 5 2v3.7c0 2.8-2 5.4-5 6.1-3-0.7-5-3.3-5-6.1v-3.7l5-2Z"/>
+              </svg>
+              <span id="permLabel">Default</span>
+              <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
+            </button>
+            <div class="pill-menu hidden" id="permMenu">
+              <div class="pill-menu-title">Tool permissions</div>
+              <button class="pill-menu-item" data-perm="readonly">Read only</button>
+              <button class="pill-menu-item" data-perm="default">Default</button>
+              <button class="pill-menu-item" data-perm="full">Full access</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: meter + model + reasoning + send -->
+        <div class="tbar-side tbar-right">
           <div class="meter-wrap">
             <button id="contextMeter" class="context-meter" type="button" aria-label="Context usage">
               <div id="contextMeterInner" class="context-meter-inner"></div>
             </button>
             <div id="contextTooltip" class="context-tooltip hidden">
               <div class="context-tooltip-title">Context window</div>
-              <div id="contextTooltipMeta" class="context-tooltip-meta">0 / 258k tokens used</div>
-              <div class="context-tooltip-note">Nexus automatically compacts this context.</div>
+              <div id="contextTooltipMeta" class="context-tooltip-meta">0 / 32k tokens used</div>
+              <div class="context-tooltip-note">Nexus automatically compacts context.</div>
             </div>
           </div>
-          <select id="model" class="model-select"><option value="">Default</option></select>
+          <div class="pill-drop" id="modelDrop">
+            <button class="tbar-pill" id="modelTrigger" type="button">
+              <span id="modelPillLabel">Default</span>
+              <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
+            </button>
+            <div class="pill-menu pill-menu-right hidden" id="modelMenu">
+              <div class="pill-menu-title">Model</div>
+            </div>
+          </div>
+          <div class="pill-drop" id="presetDrop">
+            <button class="tbar-pill" id="presetTrigger" type="button">
+              <span id="presetPillLabel">Default</span>
+              <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
+            </button>
+            <div class="pill-menu pill-menu-right hidden" id="presetMenu">
+              <div class="pill-menu-title">Reasoning</div>
+              <button class="pill-menu-item" data-preset="fast">Fast</button>
+              <button class="pill-menu-item" data-preset="default">Default</button>
+              <button class="pill-menu-item" data-preset="thinking">Thinking</button>
+            </div>
+          </div>
+          <button id="send" class="send-btn" type="button" aria-label="Send" title="Send">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor">
+              <path d="M14.7 1.3a.75.75 0 0 0-.8-.16l-11 4.5a.75.75 0 0 0 .06 1.41l4.22 1.27 1.27 4.22a.75.75 0 0 0 1.4.05l4.7-10.5a.75.75 0 0 0-.15-.79ZM8.5 11.05 7.63 8.2a.75.75 0 0 0-.5-.5L4.28 6.83l8.1-3.32-3.88 7.54Z"/>
+            </svg>
+          </button>
         </div>
-        <select id="modePreset" class="toolbar-select preset-select" title="Mode detail">
-          <option value="default">Default</option>
-          <option value="fast">Fast</option>
-          <option value="thinking">Thinking</option>
-        </select>
-        <button id="send" class="send-btn icon-send" type="button" aria-label="Send" title="Send">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
-            <path d="M14.7 1.3a.75.75 0 0 0-.8-.16l-11 4.5a.75.75 0 0 0 .06 1.41l4.22 1.27 1.27 4.22a.75.75 0 0 0 1.4.05l4.7-10.5a.75.75 0 0 0-.15-.79ZM8.5 11.05 7.63 8.2a.75.75 0 0 0-.5-.5L4.28 6.83l8.1-3.32-3.88 7.54Z"/>
-          </svg>
-        </button>
       </div>
-      <div id="modeHint" class="mode-hint">Direct answers with optional RAG and memory.</div>
+
+      <!-- Mode row (below toolbar) -->
+      <div class="mode-row">
+        <div class="pill-drop" id="modeDrop">
+          <button class="tbar-pill mode-pill" id="modeTrigger" type="button">
+            <svg id="modeIcon" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.8;flex-shrink:0">
+              <path d="M2 2h5v5H2zm7 0h5v5h-5zm0 7h5v5h-5zm-7 0h5v5H2z"/>
+            </svg>
+            <span id="modePillLabel">Agent</span>
+            <svg viewBox="0 0 10 6" width="8" height="5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5;flex-shrink:0"><path d="M1 1l4 4 4-4"/></svg>
+          </button>
+          <div class="pill-menu hidden" id="modeMenu">
+            <button class="pill-menu-item" data-mode="chat">Chat</button>
+            <button class="pill-menu-item active" data-mode="agent">Agent</button>
+            <button class="pill-menu-item" data-mode="plan">Plan</button>
+          </div>
+        </div>
+        <div id="contextChips" class="context-chips" style="display:none"></div>
+        <div id="modeHint" class="mode-hint" style="display:none"></div>
+      </div>
     </div>
   </div>
   <div id="patchPreviewModal" class="modal-shell hidden">

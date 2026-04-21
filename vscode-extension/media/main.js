@@ -1,8 +1,9 @@
 const vscode = acquireVsCodeApi();
 
 const state = {
-  mode: "chat",
+  mode: "agent",
   modePreset: "default",
+  permissions: "default",
   messages: [],
   assistantBuffer: "",
   thinkingBuffer: "",
@@ -11,6 +12,11 @@ const state = {
   activeRequestId: null,
   pendingWorktreeRequestId: null,
   patchPreview: null,
+  streaming: false,
+  attachedImages: [], // [{ name, dataUrl, mimeType }]
+  workspacePath: "",
+  sessions: [],
+  currentSessionId: null,
 };
 
 const els = {
@@ -22,9 +28,26 @@ const els = {
   contextMeterInner: document.getElementById("contextMeterInner"),
   contextTooltip: document.getElementById("contextTooltip"),
   contextTooltipMeta: document.getElementById("contextTooltipMeta"),
+  contextChips: document.getElementById("contextChips"),
+  // Hidden native selects (state holders)
   modeSelect: document.getElementById("modeSelect"),
   modePreset: document.getElementById("modePreset"),
   modeHint: document.getElementById("modeHint"),
+  // Pill dropdown triggers + labels
+  modeTrigger: document.getElementById("modeTrigger"),
+  modePillLabel: document.getElementById("modePillLabel"),
+  modeMenu: document.getElementById("modeMenu"),
+  modelTrigger: document.getElementById("modelTrigger"),
+  modelPillLabel: document.getElementById("modelPillLabel"),
+  modelMenu: document.getElementById("modelMenu"),
+  presetTrigger: document.getElementById("presetTrigger"),
+  presetPillLabel: document.getElementById("presetPillLabel"),
+  presetMenu: document.getElementById("presetMenu"),
+  permTrigger: document.getElementById("permTrigger"),
+  permLabel: document.getElementById("permLabel"),
+  permMenu: document.getElementById("permMenu"),
+  addContextBtn: document.getElementById("addContextBtn"),
+  addMenu: document.getElementById("addMenu"),
   useRag: document.getElementById("useRag"),
   useMemory: document.getElementById("useMemory"),
   includeEditorContext: document.getElementById("includeEditorContext"),
@@ -59,48 +82,405 @@ const MODE_HINTS = {
   plan: "Break tasks into steps first, then execute progressively.",
 };
 
+// --- Pill dropdown logic ---
+
+const MODE_ICONS = {
+  chat: `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.8;flex-shrink:0"><path d="M2 2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h1v2l3-2h7a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1H2Z"/></svg>`,
+  agent: `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.8;flex-shrink:0"><path d="M2 2h5v5H2zm7 0h5v5h-5zm0 7h5v5h-5zm-7 0h5v5H2z"/></svg>`,
+  plan: `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" style="opacity:.8;flex-shrink:0"><path d="M2 3h12v1.5H2zm0 4h12v1.5H2zm0 4h8v1.5H2z"/></svg>`,
+};
+
+function closePillMenus(except) {
+  [els.modeMenu, els.modelMenu, els.presetMenu, els.permMenu, els.addMenu].forEach((menu) => {
+    if (menu && menu !== except) menu.classList.add("hidden");
+  });
+}
+
+function togglePillMenu(menu) {
+  const wasHidden = menu.classList.contains("hidden");
+  closePillMenus();
+  if (wasHidden) menu.classList.remove("hidden");
+}
+
+function updatePillActive(menu, activeValue, attr) {
+  menu.querySelectorAll(".pill-menu-item").forEach((item) => {
+    const match = item.dataset[attr] === activeValue;
+    item.classList.toggle("active", match);
+    // remove existing check, re-add if active
+    item.querySelectorAll(".pill-check").forEach((el) => el.remove());
+    if (match) {
+      const chk = document.createElement("span");
+      chk.className = "pill-check";
+      chk.textContent = "✓";
+      item.appendChild(chk);
+    }
+  });
+}
+
+function initPillDropdowns() {
+  // Mode
+  els.modeTrigger?.addEventListener("click", () => togglePillMenu(els.modeMenu));
+  els.modeMenu?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-mode]");
+    if (!item) return;
+    setMode(item.dataset.mode);
+    els.modeMenu.classList.add("hidden");
+  });
+
+  // Model
+  els.modelTrigger?.addEventListener("click", () => togglePillMenu(els.modelMenu));
+  els.modelMenu?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-model]");
+    if (!item) return;
+    const val = item.dataset.model;
+    els.model.value = val;
+    els.modelPillLabel.textContent = val || "Default";
+    updatePillActive(els.modelMenu, val, "model");
+    els.modelMenu.classList.add("hidden");
+  });
+
+  // Preset/reasoning
+  els.presetTrigger?.addEventListener("click", () => togglePillMenu(els.presetMenu));
+  els.presetMenu?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-preset]");
+    if (!item) return;
+    const val = item.dataset.preset;
+    state.modePreset = val;
+    els.modePreset.value = val;
+    const labels = { default: "Default", fast: "Fast", thinking: "Thinking" };
+    els.presetPillLabel.textContent = labels[val] || val;
+    updatePillActive(els.presetMenu, val, "preset");
+    els.presetMenu.classList.add("hidden");
+  });
+
+  // Permissions
+  els.permTrigger?.addEventListener("click", () => togglePillMenu(els.permMenu));
+  els.permMenu?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-perm]");
+    if (!item) return;
+    const val = item.dataset.perm;
+    state.permissions = val;
+    const labels = { default: "Default", full: "Full access", readonly: "Read only" };
+    els.permLabel.textContent = labels[val] || val;
+    updatePillActive(els.permMenu, val, "perm");
+    els.permMenu.classList.add("hidden");
+  });
+
+  // Close on outside click
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".pill-drop")) closePillMenus();
+  });
+
+  // Add context / attach — dropdown menu
+  els.addContextBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (els.addMenu) togglePillMenu(els.addMenu);
+  });
+  els.addMenu?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-add]");
+    if (!item) return;
+    const action = item.dataset.add;
+    els.addMenu.classList.add("hidden");
+    if (action === "file") {
+      vscode.postMessage({ type: "insertContext", part: "file" });
+    } else if (action === "selection") {
+      vscode.postMessage({ type: "insertContext", part: "selection" });
+    } else if (action === "diagnostics") {
+      vscode.postMessage({ type: "insertContext", part: "diagnostics" });
+    } else if (action === "attachText") {
+      vscode.postMessage({ type: "attachFile", imageOnly: false });
+    } else if (action === "attachImage") {
+      vscode.postMessage({ type: "attachFile", imageOnly: true });
+    }
+  });
+
+  // Init active states
+  updatePillActive(els.presetMenu, "default", "preset");
+  updatePillActive(els.permMenu, "default", "perm");
+}
+
+// --- Incremental DOM helpers ---
+
+function scrollIfNeeded() {
+  const { scrollTop, scrollHeight, clientHeight } = els.messages;
+  if (scrollHeight - scrollTop - clientHeight < 80) {
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+}
+
+function patchLastAssistantAnswer(html) {
+  const msgEls = els.messages.querySelectorAll(".msg.assistant");
+  const lastEl = msgEls[msgEls.length - 1];
+  if (!lastEl) return false;
+  const dotsEl = lastEl.querySelector(".loading-dots");
+  if (dotsEl) dotsEl.remove();
+  let answerEl = lastEl.querySelector(".answer");
+  if (!answerEl) {
+    answerEl = document.createElement("div");
+    answerEl.className = "answer";
+    // Insert after timeline/thinking if they exist, else just append
+    const timelineEl = lastEl.querySelector(".timeline");
+    const thinkingEl = lastEl.querySelector(".thinking");
+    const after = thinkingEl || timelineEl;
+    if (after) after.insertAdjacentElement("afterend", answerEl);
+    else lastEl.appendChild(answerEl);
+  }
+  answerEl.innerHTML = html;
+  if (state.streaming) {
+    const cur = document.createElement("span");
+    cur.className = "streaming-cursor";
+    answerEl.appendChild(cur);
+  }
+  return true;
+}
+
+function patchLastAssistantThinking(content) {
+  const msgEls = els.messages.querySelectorAll(".msg.assistant");
+  const lastEl = msgEls[msgEls.length - 1];
+  if (!lastEl) return false;
+  const bodyEl = lastEl.querySelector(".thinking-body");
+  if (!bodyEl) return false;
+  bodyEl.textContent = normalizeContentSpacing(content);
+  return true;
+}
+
+// --- Send / Stop button ---
+
+function updateSendButton() {
+  if (state.streaming) {
+    els.send.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>`;
+    els.send.title = "Stop";
+    els.send.setAttribute("aria-label", "Stop");
+    els.send.classList.add("stop-active");
+  } else {
+    els.send.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M14.7 1.3a.75.75 0 0 0-.8-.16l-11 4.5a.75.75 0 0 0 .06 1.41l4.22 1.27 1.27 4.22a.75.75 0 0 0 1.4.05l4.7-10.5a.75.75 0 0 0-.15-.79ZM8.5 11.05 7.63 8.2a.75.75 0 0 0-.5-.5L4.28 6.83l8.1-3.32-3.88 7.54Z"/></svg>`;
+    els.send.title = "Send";
+    els.send.setAttribute("aria-label", "Send");
+    els.send.classList.remove("stop-active");
+  }
+}
+
+// --- Context chips (visible chips above composer) ---
+
+function renderContextChips() {
+  if (!els.contextChips) return;
+  const ctx = state.editorContext;
+  const chips = [];
+
+  if (ctx?.hasEditor) {
+    const label = ctx.relativePath || ctx.fileName || "file";
+    const name = label.split("/").pop() || label;
+    const active = els.includeEditorContext.checked;
+    chips.push(
+      `<button class="ctx-chip${active ? "" : " ctx-chip-off"}" data-toggle="includeEditorContext" data-open-file="${escapeHtml(ctx.fileName || "")}" title="${escapeHtml(label)}">` +
+        `<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm5 1v3.5h3.5L9 3Z"/></svg>` +
+        `<span>${escapeHtml(name)}</span>` +
+        `</button>`
+    );
+  }
+
+  if (ctx?.selectionText) {
+    const lines = (ctx.selectionText.match(/\n/g) || []).length + 1;
+    const active = els.includeSelection.checked;
+    chips.push(
+      `<button class="ctx-chip${active ? "" : " ctx-chip-off"}" data-toggle="includeSelection" title="Selected ${lines} line${lines === 1 ? "" : "s"}">` +
+        `<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M2 4h12v2H2zm0 4h8v2H2zm0 4h6v2H2z"/></svg>` +
+        `<span>Selection (${lines}L)</span>` +
+        `</button>`
+    );
+  }
+
+  if (ctx?.diagnostics?.length) {
+    const count = ctx.diagnostics.length;
+    const active = els.includeDiagnostics.checked;
+    chips.push(
+      `<button class="ctx-chip${active ? " ctx-chip-warn" : " ctx-chip-off"}" data-toggle="includeDiagnostics" title="${count} diagnostic${count === 1 ? "" : "s"}">` +
+        `<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M8.22 1.1a.75.75 0 0 0-1.44 0L.35 13.4A.75.75 0 0 0 1 14.5h14a.75.75 0 0 0 .65-1.1L8.22 1.1ZM8 5.5v4h-.5l-.5.5v.5h2v-.5l-.5-.5H8V5.5H8Zm0 6.5a.75.75 0 1 1 0 1.5A.75.75 0 0 1 8 12Z"/></svg>` +
+        `<span>${count} issue${count === 1 ? "" : "s"}</span>` +
+        `</button>`
+    );
+  }
+
+  // Attached image chips (always active, × to remove)
+  state.attachedImages.forEach((img, idx) => {
+    chips.push(
+      `<button class="ctx-chip" data-img-idx="${idx}" title="${escapeHtml(img.name)}">` +
+        `<img src="${img.dataUrl}" style="width:14px;height:14px;object-fit:cover;border-radius:2px;flex-shrink:0">` +
+        `<span>${escapeHtml(img.name)}</span>` +
+        `<span class="ctx-chip-x">×</span>` +
+        `</button>`
+    );
+  });
+
+  // Always show chips if there's an editor context
+  const hasAny = ctx?.hasEditor || ctx?.selectionText || ctx?.diagnostics?.length || state.attachedImages.length;
+  els.contextChips.innerHTML = chips.join("");
+  els.contextChips.style.display = hasAny ? "flex" : "none";
+}
+
+// --- Full rebuild (preserves <details> open state) ---
+
 function renderMessages() {
-  // Snapshot scroll state BEFORE rebuilding DOM
   const { scrollTop, scrollHeight, clientHeight } = els.messages;
   const wasNearBottom = scrollHeight - scrollTop - clientHeight < 80;
   const prevScrollTop = scrollTop;
   const prevScrollHeight = scrollHeight;
 
+  // Save which <details> are open by position
+  const openIdx = new Set();
+  els.messages.querySelectorAll("details").forEach((el, idx) => {
+    if (el.open) openIdx.add(idx);
+  });
+
   els.messages.innerHTML = state.messages
     .map((message, index) => {
       if (message.role === "system") {
-        return `<div class="msg system">${renderMarkdownLite(message.content)}</div>`;
+        return `<div class="msg system">${renderMarkdown(message.content)}</div>`;
       }
       if (message.role === "user") {
-        return `<div class="msg user">${renderMarkdownLite(message.content)}</div>`;
+        return `<div class="msg user">${renderMarkdown(message.content)}</div>`;
       }
       return `<div class="msg assistant">${renderAssistant(message, index)}</div>`;
     })
     .join("");
 
+  // Restore open states
+  if (openIdx.size) {
+    els.messages.querySelectorAll("details").forEach((el, idx) => {
+      if (openIdx.has(idx)) el.open = true;
+    });
+  }
+
   if (wasNearBottom) {
-    // User was at (or near) bottom — keep following the stream
     els.messages.scrollTop = els.messages.scrollHeight;
   } else {
-    // User scrolled up to read — restore their position
     els.messages.scrollTop = prevScrollTop + (els.messages.scrollHeight - prevScrollHeight);
   }
 }
 
 function renderAssistant(message, messageIndex) {
   const meta = renderAssistantMeta(message);
-  const timeline = renderTimeline(message.events || []);
+  const events = message.events || [];
+
+  if (!message.finishedAt) {
+    // ── Active layout ─────────────────────────────────────────────────────────
+    // Completed steps stay at top (compact); answer streams in the middle;
+    // the currently-running step bar stays pinned at the bottom so the user
+    // always sees what's happening next to the latest content.
+    const doneSteps = renderDoneSteps(events);
+    const thinking = message.thinking
+      ? `<div class="thinking active"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">Streaming trace</div></div><div class="thinking-body">${escapeHtml(normalizeContentSpacing(message.thinking))}</div></div>`
+      : "";
+    const answer = message.content
+      ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}<span class="streaming-cursor"></span></div>`
+      : "";
+    const activeBar = renderActiveStatusBar(events);
+    const isLoading = !message.content && !message.thinking && !events.length;
+    const loadingDots = isLoading ? `<div class="loading-dots"><span></span><span></span><span></span></div>` : "";
+    return `${meta}${doneSteps}${thinking}${answer}${activeBar}${loadingDots}`;
+  }
+
+  // ── Completed layout ───────────────────────────────────────────────────────
+  const timeline = renderTimeline(events);
   const thinking = message.thinking
-    ? `<div class="thinking${message.finishedAt ? " complete" : " active"}"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">${
-        message.finishedAt ? "Completed" : "Streaming trace"
-      }</div></div><div class="thinking-body">${escapeHtml(
-        normalizeContentSpacing(message.thinking)
-      )}</div></div>`
+    ? `<div class="thinking complete"><div class="thinking-head"><div class="thinking-title">Thought process</div><div class="thinking-subtitle">Completed</div></div><div class="thinking-body">${escapeHtml(normalizeContentSpacing(message.thinking))}</div></div>`
     : "";
-  const answer = message.content ? `<div class="answer">${renderMarkdownLite(normalizeContentSpacing(message.content))}</div>` : "";
+  const answer = message.content
+    ? `<div class="answer">${renderMarkdown(normalizeContentSpacing(message.content))}</div>`
+    : "";
   const codeActions = renderCodeActions(message.content || "", messageIndex);
   const worktreeCard = renderMessageWorktree(message.worktreeSnapshot);
-  return `${meta}${timeline}${thinking}${answer}${codeActions}${worktreeCard}`;
+  const retryBtn =
+    message.canRetry && !state.streaming
+      ? `<div class="retry-row"><button class="inline-action retry-btn" data-action="retry">Retry</button></div>`
+      : "";
+  return `${meta}${timeline}${thinking}${answer}${codeActions}${retryBtn}${worktreeCard}`;
+}
+
+// Renders only the completed/pending steps — the running step is excluded
+// so it can be shown at the bottom of the message instead.
+function renderDoneSteps(events) {
+  const planEvent = events.find((e) => e?.type === "plan");
+
+  if (!planEvent?.steps?.length) {
+    // Agent mode: pair completed tool_call + tool_result
+    const calls = events.filter((e) => e?.type === "tool_call");
+    const results = events.filter((e) => e?.type === "tool_result");
+    const completed = calls.filter((c) => results.some((r) => r.id === c.id));
+    if (!completed.length) return "";
+    const cards = completed.map((c) => renderToolCard(c, results.find((r) => r.id === c.id))).join("");
+    return `<div class="timeline"><div class="tool-cards">${cards}</div></div>`;
+  }
+
+  const rows = planEvent.steps
+    .map((step, index) => {
+      const started = events.some((e) => e?.type === "step_start" && e.index === index);
+      const doneEvent = events.find((e) => e?.type === "step_done" && e.index === index);
+      if (started && !doneEvent) return ""; // running — shown at bottom
+
+      const statusClass = doneEvent ? "dot-done" : "dot-pending";
+      const rowClass = doneEvent ? "plan-step step-done-row" : "plan-step";
+      const metaText = doneEvent
+        ? doneEvent.duration_ms ? `Done in ${formatDuration(doneEvent.duration_ms)}` : "Done"
+        : "";
+      const logEntries = events
+        .filter((e) => e?.step === index && (e.type === "tool_call" || e.type === "text"))
+        .map((e) => (e.type === "tool_call" ? `• ${toolSummary(e)}` : normalizeContentSpacing(e.content || "")))
+        .filter(Boolean);
+      const doneLog =
+        doneEvent && logEntries.length
+          ? `<details class="step-drawer-group"><summary class="step-drawer-toggle">Step log · ${logEntries.length}</summary><div class="step-drawer">${escapeHtml(logEntries.join("\n"))}</div></details>`
+          : "";
+
+      return `<div class="${rowClass}"><div class="step-dot ${statusClass}"></div><div class="step-main"><div class="step-label">${escapeHtml(step)}</div>${metaText ? `<div class="step-meta">${escapeHtml(metaText)}</div>` : ""}${doneLog}</div></div>`;
+    })
+    .filter(Boolean)
+    .join("");
+
+  if (!rows) return "";
+  return `<div class="timeline"><div class="plan-block">${rows}</div></div>`;
+}
+
+// The active-status bar — pinned to the bottom of the message while streaming.
+// Shows the currently running step + its last 3 log lines.
+function renderActiveStatusBar(events) {
+  const planEvent = events.find((e) => e?.type === "plan");
+
+  if (planEvent?.steps?.length) {
+    let runningIdx = -1;
+    for (let i = 0; i < planEvent.steps.length; i++) {
+      const started = events.some((e) => e?.type === "step_start" && e.index === i);
+      const done = events.some((e) => e?.type === "step_done" && e.index === i);
+      if (started && !done) { runningIdx = i; break; }
+    }
+    if (runningIdx < 0) return "";
+
+    const step = planEvent.steps[runningIdx];
+    const stepNum = runningIdx + 1;
+    const total = planEvent.steps.length;
+    const logEntries = events
+      .filter((e) => e?.step === runningIdx && (e.type === "tool_call" || e.type === "text"))
+      .map((e) => (e.type === "tool_call" ? `• ${toolSummary(e)}` : normalizeContentSpacing(e.content || "")))
+      .filter(Boolean);
+    const tail = logEntries.slice(-3);
+    const hidden = logEntries.length - tail.length;
+
+    return `<div class="active-status-bar">
+      <div class="active-status-head">
+        <div class="step-dot dot-running"></div>
+        <span class="active-status-label">${escapeHtml(step)}</span>
+        <span class="active-status-badge">${stepNum}/${total}</span>
+      </div>
+      ${tail.length ? `<div class="active-status-log">${hidden > 0 ? `<div class="live-log-more">+${hidden} earlier</div>` : ""}${tail.map((l) => `<div class="live-log-line">${escapeHtml(l)}</div>`).join("")}</div>` : ""}
+    </div>`;
+  }
+
+  // Agent mode: show the in-flight tool_call (no result yet) as a running card
+  const calls = events.filter((e) => e?.type === "tool_call");
+  const resultIds = new Set(events.filter((e) => e?.type === "tool_result").map((e) => e.id));
+  const running = calls.filter((c) => !resultIds.has(c.id));
+  if (!running.length) return "";
+  return `<div class="timeline" style="margin-top:8px"><div class="tool-cards">${running.map((c) => renderToolCard(c, null)).join("")}</div></div>`;
 }
 
 function renderAssistantMeta(message) {
@@ -124,13 +504,11 @@ function renderTaskTimeline(events) {
   if (planEvent?.steps?.length) {
     return renderPlanQueue(planEvent.steps, events);
   }
-  const steps = events
-    .filter((event) => event?.type === "tool_call" || event?.type === "tool_result" || event?.type === "step_start" || event?.type === "step_done")
-    .map((event) => renderThinkingStep(event))
-    .filter(Boolean)
-    .join("");
-  if (!steps) return "";
-  return `<div class="timeline"><div class="think-steps">${steps}</div></div>`;
+  const calls = events.filter((e) => e?.type === "tool_call");
+  const results = events.filter((e) => e?.type === "tool_result");
+  const cards = calls.map((c) => renderToolCard(c, results.find((r) => r.id === c.id))).join("");
+  if (!cards) return "";
+  return `<div class="timeline"><div class="tool-cards">${cards}</div></div>`;
 }
 
 function renderPlanQueue(steps, events) {
@@ -147,29 +525,41 @@ function renderPlanQueue(steps, events) {
         : started
           ? "Running..."
           : "";
-      const drawerLines = events
+      const logEntries = events
         .filter((event) => event?.step === index && (event.type === "tool_call" || event.type === "text"))
-        .map((event) => {
-          if (event.type === "tool_call") return `• ${toolSummary(event)}`;
-          return normalizeContentSpacing(event.content || "");
-        })
-        .filter(Boolean)
-        .join("\n");
-      const drawerCount = drawerLines ? drawerLines.split("\n").filter(Boolean).length : 0;
+        .map((event) => (event.type === "tool_call" ? `• ${toolSummary(event)}` : normalizeContentSpacing(event.content || "")))
+        .filter(Boolean);
+      const totalCount = logEntries.length;
+
+      // While running: show only last 3 lines inline (no drawer, no growing list)
+      const liveLog =
+        started && !doneEvent && logEntries.length > 0
+          ? (() => {
+              const tail = logEntries.slice(-3);
+              const hidden = totalCount - tail.length;
+              const lines = tail.map((l) => `<div class="live-log-line">${escapeHtml(l)}</div>`).join("");
+              const more = hidden > 0 ? `<div class="live-log-more">+${hidden} earlier</div>` : "";
+              return `<div class="step-live-log">${more}${lines}</div>`;
+            })()
+          : "";
+
+      // After done: collapsed drawer with full log
+      const doneLog =
+        doneEvent && logEntries.length > 0
+          ? `<details class="step-drawer-group">
+              <summary class="step-drawer-toggle">Step log · ${totalCount}</summary>
+              <div class="step-drawer">${escapeHtml(logEntries.join("\n"))}</div>
+            </details>`
+          : "";
+
       return `
         <div class="${rowClass}">
           <div class="step-dot ${statusClass}"></div>
           <div class="step-main">
             <div class="step-label">${escapeHtml(step)}</div>
             ${meta ? `<div class="step-meta">${escapeHtml(meta)}</div>` : ""}
-            ${
-              drawerLines
-                ? `<details class="step-drawer-group" ${started && !doneEvent ? "open" : ""}>
-                    <summary class="step-drawer-toggle">Step log${drawerCount ? ` · ${drawerCount}` : ""}</summary>
-                    <div class="step-drawer">${escapeHtml(drawerLines)}</div>
-                  </details>`
-                : ""
-            }
+            ${liveLog}
+            ${doneLog}
           </div>
         </div>
       `;
@@ -213,7 +603,7 @@ function renderEvent(event) {
   if (event.duration) meta.push(event.duration);
   if (event.meta) meta.push(event.meta);
   const metaHtml = meta.length ? `<div class="event-meta">${escapeHtml(meta.join(" • "))}</div>` : "";
-  const detailHtml = event.detail ? `<div class="event-detail">${renderMarkdownLite(event.detail)}</div>` : "";
+  const detailHtml = event.detail ? `<div class="event-detail">${renderMarkdown(event.detail)}</div>` : "";
   return `
     <div class="event ${escapeHtml(kind)}">
       <div class="event-title">${escapeHtml(event.title || "")}</div>
@@ -228,6 +618,7 @@ function renderEditorContext(context) {
     els.editorContextSummary.textContent = "No active editor.";
     els.editorContextMeta.innerHTML = "";
     renderContextBadge(null);
+    renderContextChips();
     return;
   }
 
@@ -248,6 +639,7 @@ function renderEditorContext(context) {
   }
   els.editorContextMeta.innerHTML = metaParts.join("");
   renderContextBadge(context);
+  renderContextChips();
 }
 
 function renderWorktree(worktree) {
@@ -283,7 +675,6 @@ function renderCodeActions(content, messageIndex) {
   const blocks = getActionableCodeBlocks(content);
   if (!blocks.length) return "";
   const compact = blocks.length > 1;
-  // Always start collapsed — user opens on demand
   return `
     <div class="code-actions${compact ? " compact" : ""}">
       <details class="code-actions-disclosure">
@@ -318,7 +709,6 @@ function renderCodeActions(content, messageIndex) {
 function renderContextBadge(context) {
   const contextChars = context ? (context.fileSnippet || "").length + (context.selectionText || "").length : 0;
   const approxTokens = Math.round(contextChars / 4);
-  // Use a realistic local-model context window instead of Claude's 258k
   const limit = 32000;
   const pct = Math.max(0, Math.min(100, Math.round((approxTokens / limit) * 100)));
   const active = Boolean(els.includeEditorContext.checked && context?.hasEditor);
@@ -328,9 +718,7 @@ function renderContextBadge(context) {
   if (els.contextMeter && els.contextMeterInner) {
     els.contextMeter.style.setProperty("--meter-pct", `${active ? Math.max(pct, 3) : 0}%`);
     els.contextMeter.dataset.active = active ? "true" : "false";
-    // Show pct text inside the ring when there is meaningful context
     els.contextMeterInner.textContent = "";
-    // Native title tooltip as fallback when custom tooltip is offscreen
     els.contextMeter.title = active
       ? `Context: ~${usedLabel} / ${limitLabel} tokens`
       : "Context window (inactive)";
@@ -342,7 +730,6 @@ function renderContextBadge(context) {
       : `Context injection disabled`;
   }
 
-  // Show a compact token label next to the meter
   let tokenLabel = document.getElementById("contextTokenLabel");
   if (!tokenLabel) {
     tokenLabel = document.createElement("span");
@@ -396,7 +783,14 @@ function setMode(mode) {
   const disabled = mode !== "chat";
   els.useRag.disabled = disabled;
   els.useMemory.disabled = disabled;
+  // Update pill
+  const labels = { chat: "Chat", agent: "Agent", plan: "Plan" };
+  if (els.modePillLabel) els.modePillLabel.textContent = labels[mode] || mode;
+  if (els.modeMenu) updatePillActive(els.modeMenu, mode, "mode");
+  const iconEl = document.getElementById("modeIcon");
+  if (iconEl) iconEl.outerHTML = MODE_ICONS[mode] || MODE_ICONS.agent;
   renderContextBadge(state.editorContext);
+  renderContextChips();
 }
 
 function appendUserMessage(content) {
@@ -416,6 +810,7 @@ function ensureAssistantMessage(requestId = state.activeRequestId) {
       startedAt: Date.now(),
       finishedAt: null,
       worktreeSnapshot: null,
+      canRetry: false,
     };
     state.messages.push(last);
   } else if (requestId && !last.requestId) {
@@ -433,18 +828,53 @@ function createRequestId() {
 }
 
 function sendPrompt() {
+  // Stop button: if streaming, cancel the request
+  if (state.streaming) {
+    vscode.postMessage({ type: "cancel" });
+    return;
+  }
+
   const content = els.prompt.value.trim();
   if (!content) return;
 
   const requestId = createRequestId();
   state.activeRequestId = requestId;
   state.pendingWorktreeRequestId = requestId;
+  state.streaming = true;
   appendUserMessage(content);
   ensureAssistantMessage(requestId);
   els.prompt.value = "";
   state.assistantBuffer = "";
   state.thinkingBuffer = "";
   renderMessages();
+  updateSendButton();
+
+  // Build the last user message content — multimodal if images attached
+  const buildLastUserContent = (textContent) => {
+    if (!state.attachedImages.length) return textContent;
+    const parts = [{ type: "text", text: textContent }];
+    state.attachedImages.forEach((img) => {
+      parts.push({
+        type: "image_url",
+        image_url: { url: img.dataUrl },
+      });
+    });
+    return parts;
+  };
+
+  const messages = state.messages
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map((m, i, arr) => {
+      // Inject images only into the last user message (the one we just appended)
+      if (m.role === "user" && i === arr.length - 1 && state.attachedImages.length) {
+        return { role: "user", content: buildLastUserContent(m.content) };
+      }
+      return { role: m.role, content: m.content };
+    });
+
+  // Clear attached images after building the payload
+  state.attachedImages = [];
+  renderContextChips();
 
   vscode.postMessage({
     requestId,
@@ -453,15 +883,16 @@ function sendPrompt() {
     project: els.workspaceName.textContent.trim(),
     model: els.model.value,
     mode: state.mode,
+    modePreset: state.modePreset,
+    permissions: state.permissions,
     useRag: els.useRag.checked,
     useMemory: els.useMemory.checked,
     includeEditorContext: els.includeEditorContext.checked,
     includeSelection: els.includeSelection.checked,
     includeDiagnostics: els.includeDiagnostics.checked,
     editorContext: state.editorContext,
-    messages: state.messages
-      .filter((message) => message.role === "user" || message.role === "assistant")
-      .map((message) => ({ role: message.role, content: message.content })),
+    workspacePath: state.workspacePath || "",
+    messages,
   });
 }
 
@@ -476,19 +907,36 @@ window.addEventListener("message", (event) => {
   const message = event.data;
   switch (message.type) {
     case "state":
+      if (state.streaming) {
+        state.streaming = false;
+        const stale = [...state.messages].reverse().find(m => m.role === "assistant" && !m.finishedAt);
+        if (stale) { stale.finishedAt = Date.now(); stale.canRetry = true; }
+        updateSendButton();
+      }
       els.baseUrl.value = message.baseUrl || "";
       els.workspaceName.textContent = message.project || "default";
       if (els.workspaceInfo) els.workspaceInfo.textContent = message.project || "default";
       setMode(message.mode || "chat");
       if (message.workspacePath) {
         els.indexWorkspace.dataset.workspacePath = message.workspacePath;
+        state.workspacePath = message.workspacePath;
       }
       break;
-    case "models":
+    case "models": {
+      const models = message.models || [];
       els.model.innerHTML =
         `<option value="">Default</option>` +
-        (message.models || []).map((model) => `<option value="${escapeHtml(model)}">${escapeHtml(model)}</option>`).join("");
+        models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+      // Rebuild model pill menu
+      if (els.modelMenu) {
+        const current = els.model.value;
+        els.modelMenu.innerHTML =
+          `<div class="pill-menu-title">Model</div>` +
+          `<button class="pill-menu-item${!current ? " active" : ""}" data-model="">Default${!current ? `<span class="pill-check">✓</span>` : ""}</button>` +
+          models.map((m) => `<button class="pill-menu-item${m === current ? " active" : ""}" data-model="${escapeHtml(m)}">${escapeHtml(m)}${m === current ? `<span class="pill-check">✓</span>` : ""}</button>`).join("");
+      }
       break;
+    }
     case "editorContext":
       state.editorContext = message.context || null;
       renderEditorContext(state.editorContext);
@@ -511,31 +959,60 @@ window.addEventListener("message", (event) => {
       els.prompt.value = [els.prompt.value.trim(), message.content || ""].filter(Boolean).join("\n\n");
       els.prompt.focus();
       break;
+    case "attachedImage":
+      state.attachedImages.push({ name: message.name, dataUrl: message.dataUrl, mimeType: message.mimeType });
+      renderContextChips();
+      break;
     case "thinking": {
       state.thinkingBuffer += message.content || "";
       const assistant = ensureAssistantMessage();
       assistant.thinking = state.thinkingBuffer;
-      renderMessages();
+      if (!patchLastAssistantThinking(state.thinkingBuffer)) {
+        renderMessages();
+      } else {
+        scrollIfNeeded();
+      }
       break;
     }
     case "chunk": {
       state.assistantBuffer += message.content || "";
       const assistant = ensureAssistantMessage();
       assistant.content = state.assistantBuffer;
-      renderMessages();
+      const rendered = renderMarkdown(state.assistantBuffer);
+      if (!patchLastAssistantAnswer(rendered)) {
+        renderMessages();
+      } else {
+        scrollIfNeeded();
+      }
       break;
     }
     case "agentEvent":
       handleAgentEvent(message.event);
       break;
-    case "done":
+    case "done": {
       state.thinkingBuffer = "";
-      if (state.activeRequestId) {
-        const assistant = getAssistantByRequestId(state.activeRequestId);
+      const requestId = state.activeRequestId;
+      state.activeRequestId = null;
+      state.streaming = false;
+      if (requestId) {
+        const assistant = getAssistantByRequestId(requestId);
         if (assistant) assistant.finishedAt = Date.now();
       }
-      state.activeRequestId = null;
+      updateSendButton();
+      renderMessages();
+      // Auto-save session after each completed exchange
+      if (state.messages.length >= 2) {
+        if (!state.currentSessionId) state.currentSessionId = String(Date.now());
+        vscode.postMessage({
+          type: "saveSession",
+          messages: state.messages,
+          mode: state.mode,
+          workspacePath: state.workspacePath,
+          sessionId: state.currentSessionId,
+        });
+      }
       break;
+    }
     case "indexing":
       addEvent({
         kind: "progress",
@@ -550,18 +1027,58 @@ window.addEventListener("message", (event) => {
         detail: message.data.project ? `Project: ${message.data.project}` : "",
       });
       break;
-    case "error":
+    case "error": {
+      const requestId = state.activeRequestId;
+      state.activeRequestId = null;
+      state.streaming = false;
+      updateSendButton();
+      if (requestId) {
+        const assistant = getAssistantByRequestId(requestId);
+        if (assistant) {
+          assistant.canRetry = true;
+          assistant.finishedAt = Date.now();
+        }
+      }
       addEvent({
         kind: "error",
         title: "Request failed",
         detail: message.message,
       });
       break;
+    }
     case "toast":
       addEvent({
         kind: "note",
         title: message.message,
       });
+      break;
+    case "sessions":
+      state.sessions = message.sessions || [];
+      renderSessionsList();
+      break;
+    case "sessionLoaded": {
+      const s = message.session;
+      if (s) {
+        state.messages = s.messages || [];
+        state.currentSessionId = s.id;
+        if (s.mode) setMode(s.mode);
+        state.streaming = false;
+        updateSendButton();
+        renderMessages();
+        renderSessionsList();
+      }
+      closeSessions();
+      break;
+    }
+    case "newSessionReady":
+      state.sessions = message.sessions || [];
+      state.messages = [];
+      state.currentSessionId = null;
+      state.streaming = false;
+      updateSendButton();
+      renderMessages();
+      renderSessionsList();
+      closeSessions();
       break;
     default:
       break;
@@ -572,7 +1089,10 @@ function handleAgentEvent(event) {
   const assistant = ensureAssistantMessage();
   assistant.events = assistant.events || [];
 
-  if (event.type === "text") {
+  if (event.type === "thinking") {
+    state.thinkingBuffer += event.content || "";
+    assistant.thinking = state.thinkingBuffer;
+  } else if (event.type === "text") {
     assistant.content = (assistant.content || "") + (event.content || "");
   } else if (event.type === "plan" || event.type === "tool_call" || event.type === "tool_result" || event.type === "step_start" || event.type === "step_done") {
     assistant.events.push(event);
@@ -600,13 +1120,15 @@ function formatChangeValue(value, sign) {
   return `${sign}${number}`;
 }
 
-els.modeSelect.addEventListener("change", () => setMode(els.modeSelect.value));
-els.modePreset.addEventListener("change", () => {
-  state.modePreset = els.modePreset.value;
-});
+// --- Event listeners ---
+
+initPillDropdowns();
 
 [els.includeEditorContext, els.includeSelection, els.includeDiagnostics].forEach((input) => {
-  input.addEventListener("change", () => renderContextBadge(state.editorContext));
+  input.addEventListener("change", () => {
+    renderContextBadge(state.editorContext);
+    renderContextChips();
+  });
 });
 
 els.send.addEventListener("click", sendPrompt);
@@ -642,13 +1164,66 @@ els.insertFile.addEventListener("click", () => vscode.postMessage({ type: "inser
 els.insertSelection.addEventListener("click", () => vscode.postMessage({ type: "insertContext", part: "selection" }));
 els.insertDiagnostics.addEventListener("click", () => vscode.postMessage({ type: "insertContext", part: "diagnostics" }));
 
+// Context chip click → toggle checkbox off or remove attached image
+if (els.contextChips) {
+  els.contextChips.addEventListener("click", (event) => {
+    // Image chip × button
+    const imgChip = event.target.closest("[data-img-idx]");
+    if (imgChip && event.target.closest(".ctx-chip-x")) {
+      const idx = parseInt(imgChip.dataset.imgIdx, 10);
+      if (!isNaN(idx)) { state.attachedImages.splice(idx, 1); renderContextChips(); }
+      return;
+    }
+    // Toggle context on/off
+    const chip = event.target.closest("[data-toggle]");
+    if (chip) {
+      const key = chip.dataset.toggle;
+      const checkbox = els[key];
+      if (checkbox) {
+        checkbox.checked = !checkbox.checked;
+        renderContextBadge(state.editorContext);
+        renderContextChips();
+      }
+      return;
+    }
+  });
+}
+
+// Message area click handler (code actions + open file + retry + copy)
 els.messages.addEventListener("click", (event) => {
-  const button = event.target.closest(".inline-action");
+  // Code block copy button
+  const copyBtn = event.target.closest(".code-copy-btn");
+  if (copyBtn) {
+    const id = parseInt(copyBtn.dataset.cid, 10);
+    const code = _codeReg.get(id);
+    if (code) {
+      navigator.clipboard.writeText(code).then(() => {
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  // Retry button
+  const retryBtn = event.target.closest("[data-action='retry']");
+  if (retryBtn && !state.streaming) {
+    const lastUser = [...state.messages].reverse().find((m) => m.role === "user");
+    if (!lastUser) return;
+    const userIdx = state.messages.lastIndexOf(lastUser);
+    state.messages.splice(userIdx); // trim back to before last user message
+    els.prompt.value = lastUser.content;
+    sendPrompt();
+    return;
+  }
+
+  // Code action buttons
+  const button = event.target.closest(".inline-action:not(.retry-btn)");
   if (!button) return;
-  const assistant = state.messages[Number(button.dataset.message || -1)];
+  const assistant = state.messages[Number(button.dataset.message ?? -1)];
   if (!assistant) return;
   const blocks = extractCodeBlocks(assistant.content || "");
-  const block = blocks[Number(button.dataset.block || -1)];
+  const block = blocks[Number(button.dataset.block ?? -1)];
   if (!block) return;
   if (button.dataset.action === "preview-unified-diff") {
     vscode.postMessage({
@@ -726,11 +1301,11 @@ els.patchPreviewModal.addEventListener("click", (event) => {
   }
 });
 
-els.contextMeter.addEventListener("mouseenter", () => {
+const meterWrap = els.contextMeter?.closest(".meter-wrap");
+meterWrap?.addEventListener("mouseenter", () => {
   els.contextTooltip.classList.remove("hidden");
 });
-
-els.contextMeter.addEventListener("mouseleave", () => {
+meterWrap?.addEventListener("mouseleave", () => {
   els.contextTooltip.classList.add("hidden");
 });
 
@@ -755,7 +1330,6 @@ function getActionableCodeBlocks(value) {
   const codeLanguages = new Set(["js", "jsx", "ts", "tsx", "python", "py", "json", "yaml", "yml", "toml", "sh", "bash", "sql", "html", "css"]);
   return blocks.filter((block) => {
     if (block.isPatch) return true;
-    // Raise thresholds so brief examples don't produce action cards
     if (!block.code || block.code.trim().length < 120) return false;
     if (block.lineCount < 6) return false;
     if (!block.language) return block.lineCount >= 12;
@@ -771,33 +1345,144 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function renderMarkdownLite(value) {
-  const source = normalizeContentSpacing(value);
-  const codeBlocks = [];
-  let html = escapeHtml(source).replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    const token = `__CODE_BLOCK_${codeBlocks.length}__`;
-    codeBlocks.push(`<pre><code${lang ? ` data-lang="${lang}"` : ""}>${code}</code></pre>`);
-    return token;
-  });
+// ── Syntax highlighting ───────────────────────────────────────────────────
 
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
-  html = html
-    .split(/\n{2,}/)
-    .map((block) => {
-      const trimmed = block.trim();
-      if (!trimmed) return "";
-      if (/^(- |\* |\d+\. )/m.test(trimmed)) {
-        return `<div class="md-block">${trimmed.replace(/\n/g, "<br>")}</div>`;
-      }
-      return `<p>${trimmed.replace(/\n/g, "<br>")}</p>`;
-    })
-    .filter(Boolean)
-    .join("");
+const LANG_KW = (() => {
+  const js = "break case catch class const continue debugger default delete do else export extends false finally for function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while yield async await".split(" ");
+  const ts = js.concat("interface type namespace enum declare abstract readonly as keyof infer never any unknown string number boolean object void".split(" "));
+  const py = "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" ");
+  const go = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var".split(" ");
+  const rs = "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while".split(" ");
+  const sh = "if then else elif fi for do done while case esac function return in select until".split(" ");
+  return { js, ts, jsx: js, tsx: ts, javascript: js, typescript: ts, py, python: py, go, golang: go, rs, rust: rs, sh, bash: sh, shell: sh, zsh: sh };
+})();
 
-  codeBlocks.forEach((block, index) => {
-    html = html.replace(`__CODE_BLOCK_${index}__`, block);
+function syntaxHighlight(code, lang) {
+  const kws = LANG_KW[(lang || "").toLowerCase()];
+  if (!kws) return escapeHtml(code);
+  const kwSet = new Set(kws);
+  const isPy = ["py", "python"].includes((lang || "").toLowerCase());
+  const isSh = ["sh", "bash", "shell", "zsh"].includes((lang || "").toLowerCase());
+  const tokens = [];
+  let i = 0;
+  while (i < code.length) {
+    const ch = code[i];
+    if (ch === "/" && code[i + 1] === "/") {
+      const e = code.indexOf("\n", i + 2); const s = e < 0 ? code.slice(i) : code.slice(i, e);
+      tokens.push(["c", s]); i += s.length; continue;
+    }
+    if (ch === "/" && code[i + 1] === "*") {
+      const e = code.indexOf("*/", i + 2); const s = e < 0 ? code.slice(i) : code.slice(i, e + 2);
+      tokens.push(["c", s]); i += s.length; continue;
+    }
+    if ((isPy || isSh) && ch === "#") {
+      const e = code.indexOf("\n", i + 1); const s = e < 0 ? code.slice(i) : code.slice(i, e);
+      tokens.push(["c", s]); i += s.length; continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      let j = i + 1;
+      while (j < code.length) { if (code[j] === "\\") { j += 2; continue; } if (code[j] === ch) { j++; break; } j++; }
+      tokens.push(["s", code.slice(i, j)]); i = j; continue;
+    }
+    if (/[0-9]/.test(ch) && (i === 0 || /\W/.test(code[i - 1]))) {
+      let j = i; while (j < code.length && /[0-9a-fA-FxXoObB_.]/.test(code[j])) j++;
+      tokens.push(["n", code.slice(i, j)]); i = j; continue;
+    }
+    if (/[a-zA-Z_$]/.test(ch)) {
+      let j = i; while (j < code.length && /[\w$]/.test(code[j])) j++;
+      const w = code.slice(i, j); tokens.push([kwSet.has(w) ? "k" : "w", w]); i = j; continue;
+    }
+    tokens.push(["p", ch]); i++;
+  }
+  return tokens.map(([t, v]) => {
+    const e = escapeHtml(v);
+    if (t === "c") return `<span class="sh-c">${e}</span>`;
+    if (t === "s") return `<span class="sh-s">${e}</span>`;
+    if (t === "n") return `<span class="sh-n">${e}</span>`;
+    if (t === "k") return `<span class="sh-k">${e}</span>`;
+    return e;
+  }).join("");
+}
+
+const _codeReg = new Map();
+let _codeId = 0;
+
+function renderCodeBlock(lang, code) {
+  const id = ++_codeId;
+  _codeReg.set(id, code);
+  const hl = syntaxHighlight(code, lang);
+  const label = escapeHtml(lang || "text");
+  return `<div class="code-block"><div class="code-hdr"><span class="code-lang-label">${label}</span><button class="code-copy-btn" data-cid="${id}">Copy</button></div><pre class="code-pre"><code>${hl}</code></pre></div>`;
+}
+
+function inlineMd(text) {
+  return text
+    .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g, "<em>$1</em>")
+    .replace(/`([^`]+)`/g, '<code class="icode">$1</code>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="md-link" data-href="$2">$1</span>');
+}
+
+function renderMarkdownBody(text) {
+  if (!text.trim()) return "";
+  const lines = text.split("\n");
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed) { i++; continue; }
+    const hm = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (hm) {
+      const lvl = hm[1].length;
+      blocks.push(`<h${lvl} class="md-h">${inlineMd(escapeHtml(hm[2]))}</h${lvl}>`);
+      i++; continue;
+    }
+    if (/^---+$|^\*\*\*+$/.test(trimmed)) { blocks.push('<hr class="md-hr">'); i++; continue; }
+    if (trimmed.startsWith("> ")) {
+      const ql = [];
+      while (i < lines.length && lines[i].trim().startsWith("> ")) { ql.push(lines[i].trim().slice(2)); i++; }
+      blocks.push(`<blockquote class="md-quote">${ql.map((l) => inlineMd(escapeHtml(l))).join("<br>")}</blockquote>`);
+      continue;
+    }
+    if (/^[-*+]\s/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^[-*+]\s/.test(lines[i].trim())) { items.push(`<li>${inlineMd(escapeHtml(lines[i].trim().slice(2)))}</li>`); i++; }
+      blocks.push(`<ul class="md-ul">${items.join("")}</ul>`);
+      continue;
+    }
+    if (/^\d+[.)]\s/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\d+[.)]\s/.test(lines[i].trim())) { items.push(`<li>${inlineMd(escapeHtml(lines[i].trim().replace(/^\d+[.)]\s/, "")))}</li>`); i++; }
+      blocks.push(`<ol class="md-ol">${items.join("")}</ol>`);
+      continue;
+    }
+    const plines = [];
+    while (i < lines.length) {
+      const l = lines[i].trim();
+      if (!l) break;
+      if (/^#{1,3}\s|^---+$|^\*\*\*+$|^[-*+]\s|^\d+[.)]\s|^> /.test(l)) break;
+      plines.push(lines[i].trim()); i++;
+    }
+    if (plines.length) blocks.push(`<p>${plines.map((l) => inlineMd(escapeHtml(l))).join("<br>")}</p>`);
+  }
+  return blocks.join("");
+}
+
+function renderMarkdown(raw) {
+  const value = normalizeContentSpacing(raw);
+  const cbs = [];
+  const withPH = value.replace(/```([a-zA-Z0-9_+\-.]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = cbs.length;
+    cbs.push({ lang: lang.trim(), code: code.replace(/\n$/, "") });
+    return `\x00CB${idx}\x00`;
   });
-  return html;
+  return withPH.split(/(\x00CB\d+\x00)/).map((part) => {
+    const m = part.match(/\x00CB(\d+)\x00/);
+    if (m) { const { lang, code } = cbs[parseInt(m[1])]; return renderCodeBlock(lang, code); }
+    return renderMarkdownBody(part);
+  }).join("");
 }
 
 function normalizeContentSpacing(value) {
@@ -810,6 +1495,107 @@ function normalizeContentSpacing(value) {
 function toolSummary(event) {
   return event?.summary || event?.name || "处理中";
 }
+
+function toolIcon(name) {
+  const n = (name || "").toLowerCase();
+  if (n.includes("read") || n.includes("view") || n.includes("open"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm5 1v3.5h3.5L9 3ZM5 8h6v1H5zm0 2.5h6v1H5z"/></svg>`;
+  if (n.includes("write") || n.includes("edit") || n.includes("creat") || n.includes("patch"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M11.5 1a1.5 1.5 0 0 1 1.06 2.56L5.5 10.62 3 11.5l.88-2.5 7.06-7.06A1.5 1.5 0 0 1 11.5 1ZM3 13h10v1H3z"/></svg>`;
+  if (n.includes("search") || n.includes("find") || n.includes("grep"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M11.47 10.06a5.5 5.5 0 1 0-1.41 1.41l3.22 3.22 1.41-1.41-3.22-3.22ZM10.5 6.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg>`;
+  if (n.includes("dir") || n.includes("list") || n.includes("ls") || n.includes("folder"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2H7l1.5 1.5h5A1.5 1.5 0 0 1 15 5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12V3.5Z"/></svg>`;
+  if (n.includes("exec") || n.includes("run") || n.includes("bash") || n.includes("cmd") || n.includes("terminal") || n.includes("shell"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2.5A1.5 1.5 0 0 1 3.5 1h9A1.5 1.5 0 0 1 14 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 13.5v-11Zm2 2 1.5 1.5L4 7.5l1 1 2.5-2.5L5 3.5 4 4.5Zm4 3.5h4v1H8v-1Z"/></svg>`;
+  if (n.includes("delete") || n.includes("remov") || n.includes("trash"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M5 2h6v1H5V2ZM2 4h12v1H2V4Zm2 2h8l-.75 7.5H4.75L4 6Zm2.5 2v4h1V8h-1Zm3 0v4h1V8h-1Z"/></svg>`;
+  if (n.includes("web") || n.includes("http") || n.includes("fetch") || n.includes("url"))
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm0 1.5c.36 0 .9.4 1.35 1.5H6.65C7.1 3 7.64 2.5 8 2.5ZM6.25 6h3.5c.1.64.15 1.3.15 2s-.05 1.36-.15 2h-3.5C6.1 9.36 6.05 8.7 6.05 8s.05-1.36.2-2Zm-1.5 0H2.92A5.5 5.5 0 0 0 2.5 8c0 .7.15 1.37.42 2H4.7C4.6 9.36 4.55 8.7 4.55 8s.05-1.36.2-2Zm6.5 0h1.83c.27.63.42 1.3.42 2s-.15 1.37-.42 2H11.3c.1-.64.2-1.3.2-2s-.1-1.36-.25-2Z"/></svg>`;
+  return `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M7.5 1a.5.5 0 0 1 .5.5v1.07A5.5 5.5 0 0 1 13.43 7H14.5a.5.5 0 0 1 0 1h-1.07A5.5 5.5 0 0 1 8 13.43V14.5a.5.5 0 0 1-1 0v-1.07A5.5 5.5 0 0 1 2.57 8H1.5a.5.5 0 0 1 0-1h1.07A5.5 5.5 0 0 1 7 2.57V1.5a.5.5 0 0 1 .5-.5ZM8 4a4 4 0 1 0 0 8A4 4 0 0 0 8 4Zm0 2.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>`;
+}
+
+function renderToolCard(call, result) {
+  const name = call?.name || "";
+  const summary = call?.summary || name;
+  const icon = toolIcon(name);
+  const isRunning = !result;
+  const dotClass = isRunning ? "dot-running" : "dot-done";
+  const dur = result?.duration_ms ? formatDuration(result.duration_ms) : "";
+  const snippet = result?.result ? result.result.slice(0, 600) : null;
+  const truncated = result?.result && result.result.length > 600 ? `\n… +${result.result.length - 600} chars` : "";
+  const resultHtml = snippet != null
+    ? `<details class="tool-result-wrap"><summary class="tool-result-toggle">Output</summary><pre class="tool-result-pre">${escapeHtml(snippet + truncated)}</pre></details>`
+    : "";
+  return `<div class="tool-card${isRunning ? " tool-running" : ""}"><div class="tool-card-head"><div class="step-dot ${dotClass}" style="flex-shrink:0;margin-top:0"></div><span class="tool-card-icon">${icon}</span><span class="tool-card-name">${escapeHtml(summary)}</span>${dur ? `<span class="tool-card-dur">${escapeHtml(dur)}</span>` : ""}</div>${resultHtml}</div>`;
+}
+
+// ── Sessions panel ────────────────────────────────────────────────────────────
+
+function _relTime(ts) {
+  if (!ts) return "";
+  const d = Date.now() - ts;
+  if (d < 60000) return "just now";
+  if (d < 3600000) return `${Math.floor(d / 60000)}m ago`;
+  if (d < 86400000) return `${Math.floor(d / 3600000)}h ago`;
+  if (d < 7 * 86400000) return `${Math.floor(d / 86400000)}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function renderSessionsList() {
+  const list = document.getElementById("sessionsList");
+  if (!list) return;
+  if (!state.sessions.length) {
+    list.innerHTML = '<div class="sessions-empty">No history yet</div>';
+    return;
+  }
+  list.innerHTML = state.sessions
+    .map((s) => {
+      const active = s.id === state.currentSessionId ? " session-active" : "";
+      return `<div class="session-item${active}" data-id="${escapeHtml(s.id)}">
+        <div class="session-item-body">
+          <div class="session-item-title">${escapeHtml(s.title || "New conversation")}</div>
+          <div class="session-item-meta">${escapeHtml(_relTime(s.updatedAt))} · ${escapeHtml(s.mode || "chat")}</div>
+        </div>
+        <button class="session-item-del" data-del="${escapeHtml(s.id)}" title="Delete">
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>
+        </button>
+      </div>`;
+    })
+    .join("");
+}
+
+function openSessions() {
+  const panel = document.getElementById("sessionsPanel");
+  if (panel) panel.classList.remove("hidden");
+}
+
+function closeSessions() {
+  const panel = document.getElementById("sessionsPanel");
+  if (panel) panel.classList.add("hidden");
+}
+
+document.getElementById("historyBtn")?.addEventListener("click", openSessions);
+document.getElementById("newChatBtn")?.addEventListener("click", () => {
+  vscode.postMessage({ type: "newSession", workspacePath: state.workspacePath });
+});
+document.getElementById("closeSessions")?.addEventListener("click", closeSessions);
+document.getElementById("newChatPanelBtn")?.addEventListener("click", () => {
+  vscode.postMessage({ type: "newSession", workspacePath: state.workspacePath });
+});
+
+document.getElementById("sessionsList")?.addEventListener("click", (e) => {
+  const delBtn = e.target.closest("[data-del]");
+  if (delBtn) {
+    e.stopPropagation();
+    vscode.postMessage({ type: "deleteSession", id: delBtn.dataset.del, workspacePath: state.workspacePath });
+    return;
+  }
+  const item = e.target.closest("[data-id]");
+  if (item) {
+    vscode.postMessage({ type: "loadSession", id: item.dataset.id, workspacePath: state.workspacePath });
+  }
+});
 
 vscode.postMessage({ type: "ready" });
 

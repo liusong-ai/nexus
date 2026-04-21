@@ -104,7 +104,7 @@ body{font-family:-apple-system,'Segoe UI',system-ui,sans-serif;background:var(--
 .section{display:none;padding:28px 32px;max-width:960px}
 .section.active{display:block}
 #sec-chat{padding:0;max-width:none}
-#sec-chat.active{display:flex;flex-direction:column;height:calc(100vh - 60px)}
+#sec-chat.active{display:flex;flex-direction:row;height:calc(100vh - 60px)}
 #chat-toolbar select{width:auto;height:28px;line-height:28px;font-size:12px;background-color:var(--surface3,#161b22);border-color:var(--border);padding:0 26px 0 8px}
 #chat-toolbar select:focus{box-shadow:none}
 .sec-head{margin-bottom:24px}
@@ -175,6 +175,15 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .think-step.done{color:var(--text)}
 .think-step-running .step-dot{margin-top:5px}
 .think-raw{display:none;margin-top:8px;padding-left:16px;border-left:1px solid var(--border);font-size:11px;color:var(--muted);white-space:pre-wrap;line-height:1.55}
+.wsess-item{display:flex;align-items:center;gap:4px;padding:7px 6px;border-radius:6px;cursor:pointer;border:1px solid transparent;transition:background .1s}
+.wsess-item:hover{background:rgba(255,255,255,.05)}
+.wsess-active{background:rgba(88,166,255,.1)!important;border-color:rgba(88,166,255,.25)!important}
+.wsess-body{flex:1;min-width:0}
+.wsess-title{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.88}
+.wsess-meta{font-size:10.5px;opacity:.4;margin-top:1px;white-space:nowrap}
+.wsess-del{flex-shrink:0;opacity:0;background:none;border:none;padding:3px;cursor:pointer;color:var(--fg-muted);border-radius:4px;display:flex;align-items:center;transition:opacity .1s}
+.wsess-item:hover .wsess-del{opacity:.4}
+.wsess-del:hover{opacity:1!important;background:rgba(248,81,73,.18);color:#f85149}
 .worktree-card{margin-top:12px;border:1px solid rgba(88,166,255,.22);border-radius:12px;background:linear-gradient(180deg,rgba(25,31,42,.98),rgba(18,22,30,.98));box-shadow:0 10px 26px rgba(0,0,0,.22);overflow:hidden}
 .worktree-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,.05);background:linear-gradient(90deg,rgba(88,166,255,.12),rgba(163,113,247,.06))}
 .worktree-title{font-size:12px;font-weight:700;color:#f0f6fc}
@@ -523,7 +532,20 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
 </section>
 
 <!-- ── Chat ───────────────────────────────────────────── -->
-<section class="section" id="sec-chat">
+<section class="section" id="sec-chat" style="flex-direction:row;padding:0;overflow:hidden">
+  <!-- Sessions sidebar -->
+  <div id="chat-sessions-sidebar" style="width:220px;flex-shrink:0;display:flex;flex-direction:column;border-right:1px solid var(--border);background:var(--surface2);overflow:hidden">
+    <div style="padding:12px 10px 8px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;border-bottom:1px solid var(--border)">
+      <span style="font-size:12px;font-weight:600;opacity:.8">History</span>
+      <button onclick="newSession()" style="background:none;border:none;cursor:pointer;color:var(--blue);padding:3px;border-radius:4px;display:flex;align-items:center;gap:4px;font-size:11px;font-weight:500" title="New conversation">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"/></svg>
+        New
+      </button>
+    </div>
+    <div id="web-session-list" style="flex:1;overflow-y:auto;padding:6px 6px"></div>
+  </div>
+  <!-- Chat main area -->
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden">
   <div id="chat-messages" style="flex:1;overflow-y:auto;padding:24px 10%;display:flex;flex-direction:column;gap:20px">
     <div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:60px 0">
       <div style="font-size:40px;margin-bottom:16px">💬</div>
@@ -583,6 +605,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
     </div>
     <div style="text-align:center;font-size:11px;color:var(--fg-muted);margin-top:8px;opacity:.5">Enter 发送 · Shift+Enter 换行</div>
   </div>
+  </div><!-- end chat-main -->
 </section>
 
 <!-- ── Memory ──────────────────────────────────────────── -->
@@ -669,6 +692,7 @@ function nav(id) {
   if (id === 'chat') {
     if (document.getElementById('chat-model').options.length <= 1) fetchChatModels()
     if (document.getElementById('chat-skill').options.length <= 1) loadChatSkills()
+    renderWebSessionList()
   }
   if (id === 'projects') loadProjects()
   if (id === 'memory') loadMemories()
@@ -1240,10 +1264,126 @@ async function reindexProject(name) {
   toast(`请填写 ${name} 的根目录后重新索引`)
 }
 
-// ── Chat ───────────────────────────────────────────────────────────────────────
+// ── Chat sessions ──────────────────────────────────────────────────────────────
 let _chatHistory = []
 let _chatStreaming = false
 let _chatMode = 'chat'  // 'chat' | 'agent' | 'plan'
+let _sessions = []
+let _currentSessionId = null
+const _MAX_SESSIONS = 50
+
+function _genSessId() { return 'sess_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }
+
+function _sessTitle(messages) {
+  const first = messages.find(m => m.role === 'user')
+  if (!first) return 'New conversation'
+  const txt = typeof first.content === 'string' ? first.content : 'New conversation'
+  return txt.slice(0, 48).trim() + (txt.length > 48 ? '…' : '')
+}
+
+function _relTime(ts) {
+  if (!ts) return ''
+  const d = Date.now() - ts
+  if (d < 60000) return 'just now'
+  if (d < 3600000) return Math.floor(d / 60000) + 'm ago'
+  if (d < 86400000) return Math.floor(d / 3600000) + 'h ago'
+  if (d < 7 * 86400000) return Math.floor(d / 86400000) + 'd ago'
+  return new Date(ts).toLocaleDateString()
+}
+
+function _saveSessions() {
+  try { localStorage.setItem('nexus_sessions', JSON.stringify(_sessions)) } catch(_) {}
+}
+
+function _loadSessionsFromStorage() {
+  try { _sessions = JSON.parse(localStorage.getItem('nexus_sessions') || '[]') } catch(_) { _sessions = [] }
+  renderWebSessionList()
+}
+
+function renderWebSessionList() {
+  const list = document.getElementById('web-session-list')
+  if (!list) return
+  if (!_sessions.length) {
+    list.innerHTML = '<div style="text-align:center;color:var(--fg-muted);font-size:12px;padding:24px 8px;opacity:.5">No history yet</div>'
+    return
+  }
+  list.innerHTML = _sessions.map(s => {
+    const active = s.id === _currentSessionId
+    return `<div class="wsess-item${active ? ' wsess-active' : ''}" onclick="switchSession('${X(s.id)}')" title="${X(s.title || '')}">
+      <div class="wsess-body">
+        <div class="wsess-title">${X(s.title || 'New conversation')}</div>
+        <div class="wsess-meta">${X(_relTime(s.updatedAt))} · ${X(s.mode || 'chat')}</div>
+      </div>
+      <button class="wsess-del" onclick="event.stopPropagation();deleteSession('${X(s.id)}')" title="Delete">
+        <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>
+      </button>
+    </div>`
+  }).join('')
+}
+
+function saveCurrentSession() {
+  if (_chatHistory.length < 2) return
+  const now = Date.now()
+  const title = _sessTitle(_chatHistory)
+  if (_currentSessionId) {
+    const idx = _sessions.findIndex(s => s.id === _currentSessionId)
+    if (idx >= 0) {
+      _sessions[idx] = { ..._sessions[idx], title, messages: [..._chatHistory], updatedAt: now, mode: _chatMode }
+      _sessions.sort((a, b) => b.updatedAt - a.updatedAt)
+    } else {
+      _sessions.unshift({ id: _currentSessionId, title, messages: [..._chatHistory], createdAt: now, updatedAt: now, mode: _chatMode })
+    }
+  } else {
+    _currentSessionId = _genSessId()
+    _sessions.unshift({ id: _currentSessionId, title, messages: [..._chatHistory], createdAt: now, updatedAt: now, mode: _chatMode })
+  }
+  if (_sessions.length > _MAX_SESSIONS) _sessions.splice(_MAX_SESSIONS)
+  _saveSessions()
+  renderWebSessionList()
+}
+
+function newSession() {
+  saveCurrentSession()
+  _chatHistory = []
+  _currentSessionId = null
+  const box = document.getElementById('chat-messages')
+  box.innerHTML = '<div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:40px 0"><div style="font-size:32px;margin-bottom:12px">💬</div><div>开始与本地模型对话</div></div>'
+  renderWebSessionList()
+}
+
+function switchSession(id) {
+  saveCurrentSession()
+  const s = _sessions.find(s => s.id === id)
+  if (!s) return
+  _currentSessionId = s.id
+  _chatHistory = [...(s.messages || [])]
+  if (s.mode) setChatMode(s.mode)
+  // Re-render chat history
+  const box = document.getElementById('chat-messages')
+  box.innerHTML = ''
+  _chatHistory.forEach(m => {
+    if (m.role === 'user') _appendUserMsg(m.content)
+    else if (m.role === 'assistant') {
+      const msgId = 'ai-' + Date.now() + Math.random()
+      const els = _appendAiMsg(msgId)
+      els.content.innerHTML = _renderContent(m.content || '')
+      els.stopThinking && els.stopThinking('Completed')
+    }
+  })
+  renderWebSessionList()
+}
+
+function deleteSession(id) {
+  _sessions = _sessions.filter(s => s.id !== id)
+  _saveSessions()
+  if (_currentSessionId === id) {
+    _currentSessionId = null
+    _chatHistory = []
+    const box = document.getElementById('chat-messages')
+    box.innerHTML = '<div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:40px 0"><div style="font-size:32px;margin-bottom:12px">💬</div><div>开始与本地模型对话</div></div>'
+  }
+  renderWebSessionList()
+}
 
 function setChatMode(mode) {
   _chatMode = mode
@@ -1282,11 +1422,7 @@ async function loadChatSkills() {
   } catch(e) { console.warn('loadChatSkills:', e) }
 }
 
-function clearChat() {
-  _chatHistory = []
-  const box = document.getElementById('chat-messages')
-  box.innerHTML = '<div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:40px 0"><div style="font-size:32px;margin-bottom:12px">💬</div><div>开始与本地模型对话</div></div>'
-}
+function clearChat() { newSession() }
 
 function chatKeydown(e) {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat() }
@@ -1469,6 +1605,7 @@ async function sendChat() {
         els.content.style.whiteSpace = 'pre-wrap'
         els.content.textContent = sd.result
         _chatHistory.push({role:'assistant', content: sd.result})
+        saveCurrentSession()
       } else {
         els.content.innerHTML = '<span style="color:#f85149">Skill 执行失败</span>'
       }
@@ -1537,6 +1674,7 @@ async function sendChat() {
     els.stopThinking(thinking ? 'Thought process' : 'Completed')
     _chatStreaming = false
     document.getElementById('chat-send-btn').style.opacity = '1'
+    saveCurrentSession()
   }
 }
 
@@ -1725,6 +1863,7 @@ async function _handleAgentStream(resp, els, mode) {
           if (worktree) _getResultDiv().insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
           _chatHistory.push({role:'assistant', content: fullText})
         }
+        saveCurrentSession()
       }
     }
   }
@@ -1789,6 +1928,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadSkills()
   await fetchChatModels()
   await loadProjects()
+  _loadSessionsFromStorage()
   setInterval(pollSvcs, 5000)
 })
 </script>
