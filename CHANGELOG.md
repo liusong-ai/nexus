@@ -39,6 +39,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - When a response already includes structured `file_change` cards, the Web UI no longer appends a second worktree card for the same turn, reducing duplicate change-review surfaces
 - Web UI chat history is now scoped per selected project so restored sessions do not bleed across repositories
 - The project page `重新索引 / Reindex` action now reuses the project's known `workspace_root`, backfills it from status when needed, and starts immediately instead of failing with a root-path prompt that had nowhere to type
+- `Review changes` now renders task-scoped file edits with inline diff disclosures, bringing the Web UI closer to the extension's diff-first review flow
+- `/ui/api/worktree` now scopes git status to the active chat project's workspace root so review cards no longer leak changes from the Nexus service repository when the current project is a nested subdirectory
+- Project health banners now include actionable reasons and next-step affordances (`开始索引 / 重新索引 / 绑定目录`) rather than showing a raw status label only
 
 #### Web UI — Service Port Clarity
 - The Services panel now reflects the actual embedded REST API port used by `nexus ui` instead of leaving the old `8000` port in the editable field

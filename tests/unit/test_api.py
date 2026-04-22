@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
+from types import SimpleNamespace
 import json
 import pytest
 from httpx import AsyncClient, ASGITransport
@@ -282,6 +283,57 @@ async def test_plan_endpoint_forwards_explicit_model(tmp_path):
                 pass
 
     assert captured["model"] == "chosen-plan"
+
+
+@pytest.mark.asyncio
+async def test_ui_worktree_scopes_to_project_root(tmp_path):
+    cfg = NexusConfig()
+    cfg.storage.type = "simple"
+    cfg.storage.path = str(tmp_path / "indexes")
+
+    project = "sample"
+    project_dir = cfg.storage_path(project)
+    project_dir.mkdir(parents=True, exist_ok=True)
+    project_root = tmp_path / "workspace" / "subproj"
+    project_root.mkdir(parents=True, exist_ok=True)
+    (project_dir / "project.json").write_text(
+        json.dumps({"project": project, "root": str(project_root)}),
+        encoding="utf-8",
+    )
+
+    from fastapi import FastAPI
+    from nexus.ui.web import create_ui_router
+
+    app = FastAPI()
+    app.include_router(create_ui_router(cfg))
+
+    repo_root = tmp_path / "workspace"
+
+    def fake_run(args, capture_output=True, text=True, timeout=0, cwd=None):
+        if args[:3] == ["git", "rev-parse", "--show-toplevel"]:
+            assert cwd == str(project_root)
+            return SimpleNamespace(returncode=0, stdout=str(repo_root))
+        if args[:3] == ["git", "status", "--short"]:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=" M subproj/a.py\n?? subproj/new.py\n M other/b.py\n",
+            )
+        if args[:3] == ["git", "diff", "--numstat"]:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="5\t1\tsubproj/a.py\n-\t-\tsubproj/new.py\n2\t0\tother/b.py\n",
+            )
+        raise AssertionError(f"Unexpected subprocess call: {args}")
+
+    with patch("nexus.ui.web.subprocess.run", side_effect=fake_run):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.get(f"/ui/api/worktree?project={project}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["repo"] == str(repo_root)
+    assert data["root"] == str(project_root)
+    assert [f["path"] for f in data["files"]] == ["a.py", "new.py"]
 
 
 @pytest.mark.asyncio

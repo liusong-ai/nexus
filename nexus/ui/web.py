@@ -217,6 +217,13 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(88,1
 .worktree-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:6px 12px;border-top:1px solid rgba(255,255,255,.04);font-size:12px;transition:background .15s ease}
 .worktree-row:first-child{border-top:none}
 .worktree-row:hover{background:rgba(88,166,255,.06)}
+.worktree-row.has-diff{display:block;padding:0}
+.worktree-row-head{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:8px 12px;align-items:center;cursor:pointer;list-style:none}
+.worktree-row-head::-webkit-details-marker{display:none}
+.worktree-row.has-diff:hover{background:transparent}
+.worktree-row.has-diff .worktree-row-head:hover{background:rgba(88,166,255,.06)}
+.worktree-diff{margin:0 12px 10px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.05);overflow-x:auto;font-size:11px;line-height:1.55;color:#c9d1d9;font-family:'JetBrains Mono','SF Mono',monospace;white-space:pre}
+.worktree-diff-label{font-size:11px;color:#9fb3c8;margin:2px 12px 8px}
 .worktree-path{color:#f0f6fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .worktree-stat{color:#c9d1d9;font-family:'JetBrains Mono','SF Mono',monospace}
 .worktree-badge{font-size:11px;color:#58a6ff;font-weight:700}
@@ -1557,13 +1564,16 @@ async function refreshChatProjectHealth(projectName = '') {
     const r = await fetch('/ui/api/status?project=' + encodeURIComponent(project))
     if (!r.ok) throw new Error(String(r.status))
     const d = await r.json()
+    const hasRoot = Boolean(d.workspace_root)
     const state = !d.indexed
-      ? { label: '未索引', color: 'var(--fg-muted)', action: '绑定目录', actionFn: 'toggleDirPicker()' }
+      ? hasRoot
+        ? { label: '未索引', color: 'var(--fg-muted)', action: '开始索引', actionFn: 'reindexCurrentChatProject()', note: '项目已绑定目录，但还没有可用索引' }
+        : { label: '未索引', color: 'var(--fg-muted)', action: '绑定目录', actionFn: 'toggleDirPicker()', note: '请先绑定项目目录，再创建索引' }
       : d.empty
-        ? { label: '空索引', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()' }
+        ? { label: '空索引', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()', note: '索引存在，但当前没有可用文件或向量节点' }
         : d.stale
-          ? { label: '需刷新', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()' }
-          : { label: '健康', color: 'var(--green)', action: '', actionFn: '' }
+          ? { label: '需刷新', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()', note: '检测到仓库变化或索引已过期，建议重新索引' }
+          : { label: '健康', color: 'var(--green)', action: '', actionFn: '', note: '当前项目索引可直接用于检索和 Agent 工作流' }
     const secondary = d.workspace_root ? X(d.workspace_root) : '尚未绑定工作区目录'
     const meta = `${d.indexed_files || 0} 文件 · ${d.vector_nodes || 0} 向量节点`
     el.style.display = 'block'
@@ -1576,6 +1586,7 @@ async function refreshChatProjectHealth(projectName = '') {
             <span style="font-size:11px;color:var(--fg-muted)">${meta}</span>
           </div>
           <div style="font-size:10px;color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${secondary}</div>
+          <div style="font-size:10px;color:var(--fg-muted)">${state.note || ''}</div>
         </div>
         ${state.action ? `<button class="btn btn-secondary btn-sm" onclick="${state.actionFn}" style="white-space:nowrap">${state.action}</button>` : ''}
       </div>`
@@ -1681,21 +1692,43 @@ function _renderReviewChangesCard(files, opts={}) {
       </summary>
       <div class="worktree-list">
         ${subtitle}
-        ${items.map(f => `
-          <div class="worktree-row">
-            <div class="worktree-path">${X(f.path)}</div>
-            <div class="worktree-badge">${X(f.status || 'modified')}</div>
-            <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
-          </div>
-        `).join('')}
+        ${items.map(f => {
+          const hasDiff = Boolean((f.diff || '').trim())
+          if (!hasDiff) {
+            return `
+              <div class="worktree-row">
+                <div class="worktree-path">${X(f.path)}</div>
+                <div class="worktree-badge">${X(f.status || 'modified')}</div>
+                <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
+              </div>
+            `
+          }
+          return `
+            <details class="worktree-row has-diff">
+              <summary class="worktree-row-head">
+                <div class="worktree-path">${X(f.path)}</div>
+                <div class="worktree-badge">${X(f.status || 'modified')}</div>
+                <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
+              </summary>
+              <div class="worktree-diff-label">Diff preview</div>
+              <pre class="worktree-diff">${X(f.diff || '')}</pre>
+            </details>
+          `
+        }).join('')}
         ${totalCount > items.length ? `<div class="worktree-more">+${totalCount - items.length} more files</div>` : ''}
       </div>
     </details>`
 }
 
-async function _loadWorktreeSummary() {
+async function _loadWorktreeSummary(projectName = '') {
   try {
-    const r = await fetch('/ui/api/worktree')
+    const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+    const project = projectName || document.getElementById('chat-project')?.value || ''
+    const root = project ? (roots[project] || '') : ''
+    const qs = new URLSearchParams()
+    if (project) qs.set('project', project)
+    if (root) qs.set('root', root)
+    const r = await fetch('/ui/api/worktree' + (qs.toString() ? '?' + qs.toString() : ''))
     if (!r.ok) return null
     const d = await r.json()
     return d.files?.length ? d : null
@@ -1938,7 +1971,7 @@ async function sendChat() {
     if (!full) full = '（无回复）'
     if (thinking) els.stopThinking('Completed')
     els.content.innerHTML = _renderContent(full)
-    const worktree = await _loadWorktreeSummary()
+    const worktree = await _loadWorktreeSummary(project)
     if (worktree) els.content.insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
     els.scroll()
     _chatHistory.push({role:'assistant', content:full})
@@ -2186,7 +2219,7 @@ async function _handleAgentStream(resp, els, mode) {
         const added = diff.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).length
         const deleted = diff.split('\n').filter(l => l.startsWith('-') && !l.startsWith('---')).length
         const idx = fileChanges.findIndex(f => f.path === evt.path)
-        const next = { path: evt.path || '', status: evt.status || 'modified', added, deleted }
+        const next = { path: evt.path || '', status: evt.status || 'modified', added, deleted, diff }
         if (idx >= 0) fileChanges[idx] = next
         else fileChanges.push(next)
       }
@@ -2220,7 +2253,7 @@ async function _handleAgentStream(resp, els, mode) {
         _finishAgentIndicator()
         if (fullText) {
           if (!fileChanges.length) {
-            const worktree = await _loadWorktreeSummary()
+            const worktree = await _loadWorktreeSummary(project)
             if (worktree) _getResultDiv().insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
           }
           _chatHistory.push({role:'assistant', content: fullText})
@@ -2576,17 +2609,44 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
         }
 
     @router.get("/api/worktree")
-    async def get_worktree():
+    async def get_worktree(project: str = "", root: str = ""):
         try:
+            target_root = None
+            if root:
+                try:
+                    target_root = Path(root).expanduser().resolve()
+                except Exception:
+                    target_root = None
+            if target_root is None and project:
+                meta_path = cfg.storage_path(project) / "project.json"
+                if meta_path.exists():
+                    try:
+                        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                        meta_root = (meta.get("root") or "").strip()
+                        if meta_root:
+                            target_root = Path(meta_root).expanduser().resolve()
+                    except Exception:
+                        target_root = None
+
+            git_cwd = str(target_root) if target_root and target_root.exists() else None
             root = subprocess.run(
                 ["git", "rev-parse", "--show-toplevel"],
                 capture_output=True,
                 text=True,
                 timeout=3,
+                cwd=git_cwd,
             )
             if root.returncode != 0:
                 return {"summary": "", "files": []}
             repo = root.stdout.strip()
+            relative_prefix = ""
+            if target_root:
+                try:
+                    relative_prefix = os.path.relpath(str(target_root), repo)
+                except ValueError:
+                    relative_prefix = ""
+                if relative_prefix == ".":
+                    relative_prefix = ""
             status = subprocess.run(
                 ["git", "status", "--short"],
                 capture_output=True,
@@ -2607,6 +2667,11 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
                     continue
                 code = line[:2].strip() or "??"
                 path = line[3:].strip()
+                if relative_prefix:
+                    prefix = relative_prefix.rstrip("/\\") + "/"
+                    if not path.startswith(prefix):
+                        continue
+                    path = path[len(prefix):]
                 status_map[path] = code
 
             files: list[dict[str, Any]] = []
@@ -2617,6 +2682,11 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
                 if len(parts) != 3:
                     continue
                 added_raw, deleted_raw, path = parts
+                if relative_prefix:
+                    prefix = relative_prefix.rstrip("/\\") + "/"
+                    if not path.startswith(prefix):
+                        continue
+                    path = path[len(prefix):]
                 added = int(added_raw) if added_raw.isdigit() else 0
                 deleted = int(deleted_raw) if deleted_raw.isdigit() else 0
                 added_total += added
@@ -2639,7 +2709,7 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
                 })
 
             summary = f"{len(files)} files changed  +{added_total} -{deleted_total}" if files else ""
-            return {"repo": repo, "summary": summary, "files": files}
+            return {"repo": repo, "root": str(target_root) if target_root else repo, "summary": summary, "files": files}
         except Exception as e:
             return JSONResponse({"error": str(e)}, status_code=500)
 
