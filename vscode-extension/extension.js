@@ -1,4 +1,47 @@
-const vscode = require("vscode");
+let vscode;
+try {
+  vscode = require("vscode");
+} catch (_) {
+  const noop = () => {};
+  vscode = {
+    window: {
+      createOutputChannel: () => ({ appendLine: noop, error: noop }),
+      registerWebviewViewProvider: noop,
+      onDidChangeActiveTextEditor: noop,
+      onDidChangeTextEditorSelection: noop,
+      showWarningMessage: noop,
+      showInformationMessage: noop,
+      showTextDocument: noop,
+      activeTextEditor: null,
+    },
+    commands: { executeCommand: async () => {} },
+    workspace: {
+      onDidChangeWorkspaceFolders: noop,
+      getWorkspaceFolder: () => null,
+      getConfiguration: () => ({ get: (_k, fallback) => fallback }),
+      workspaceFolders: [],
+      fs: {
+        readFile: async () => Buffer.from(""),
+        writeFile: async () => {},
+        delete: async () => {},
+        readDirectory: async () => [],
+      },
+      openTextDocument: async () => ({ uri: { fsPath: "" } }),
+      asRelativePath: (v) => v,
+    },
+    languages: { registerCodeActionsProvider: noop },
+    Uri: {
+      joinPath: (...parts) => ({ fsPath: parts.map((p) => p?.fsPath || p).join("/") }),
+    },
+    Position: class Position { constructor(line, character) { this.line = line; this.character = character; } },
+    Range: class Range { constructor(start, end) { this.start = start; this.end = end; } },
+    ViewColumn: { Beside: 2 },
+    DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    CodeAction: class CodeAction { constructor(title, kind) { this.title = title; this.kind = kind; } },
+    CodeActionKind: { QuickFix: "quickfix" },
+    FileType: { Directory: 2 },
+  };
+}
 const log = vscode.window.createOutputChannel("Nexus");
 
 function activate(context) {
@@ -858,7 +901,7 @@ class NexusViewProvider {
           : "Patch did not change any files.",
       });
       await this.postEditorContext();
-      await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:8000"));
+      await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:7860"));
       return;
     }
 
@@ -897,7 +940,7 @@ class NexusViewProvider {
             : "Inserted into editor.",
     });
     await this.postEditorContext();
-    await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:8000"));
+    await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:7860"));
   }
 
   async previewPatch(message) {
@@ -1031,7 +1074,7 @@ class NexusViewProvider {
       vscode.window.showInformationMessage(`Reverted ${files.length} files to ${label}`);
     }
     await this.postEditorContext();
-    await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:8000"));
+    await this.postWorktree(vscode.workspace.getConfiguration("nexus").get("apiBaseUrl", "http://127.0.0.1:7860"));
   }
 
   async cancelTask(taskId, baseUrl) {
@@ -1471,7 +1514,7 @@ class NexusViewProvider {
       </div>
       <div class="controls">
         <label>API URL</label>
-        <input id="baseUrl" type="text" placeholder="http://127.0.0.1:8000" />
+        <input id="baseUrl" type="text" placeholder="http://127.0.0.1:7860" />
         <div class="row">
           <div class="grow">
             <label>Workspace root</label>
@@ -1696,4 +1739,9 @@ function matchAt(lines, expected, start) {
 module.exports = {
   activate,
   deactivate,
+  NexusViewProvider,
+  parseUnifiedDiff,
+  normalizePatchPath,
+  applyPatchToText,
+  __testInternals: { vscode },
 };

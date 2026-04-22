@@ -62,7 +62,7 @@ def resolve_workspace_root(
 
     # Prefer the request-supplied root over what's stored in meta
     if not root and project_meta:
-        root = project_meta.get("workspace_root", "")
+        root = (project_meta.get("workspace_root") or project_meta.get("root") or "").strip()
 
     if not proj:
         proj = resolve_project_name(root=root or None)

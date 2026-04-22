@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - If a file lives inside a Git repository, project-name inference prefers the Git top-level folder name, improving routing for nested files and editor-driven requests
 - Added dedicated regression coverage for explicit project names, directory paths, file paths, metadata backfill, and Git top-level fallback
 
+#### Regression Coverage — Routing, Grounding, and Patch Apply (RL-2 / BG-5)
+- Added regression tests for nested Git repositories, project metadata root backfill, verified repository trees, and agent guardrails that forbid presenting undocumented paths as verified structure
+- Added API coverage to lock explicit `model` passthrough for `/v1/nexus/chat`, `/v1/nexus/agent`, and `/v1/nexus/plan`
+- Added Anthropic proxy tests covering explicit-model passthrough in both standard and streaming `/v1/messages` flows
+- Added Node-side extension tests for patch parsing, patch application, workspace-scoped session keys, and revert behavior for newly created files
+
 ### Changed
 
 #### VS Code Extension — Session Recovery + Cleaner Chrome
@@ -24,16 +30,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The extension now only refreshes streaming assistant timers while an active request is in flight, preventing “phantom working” indicators in restored idle sessions
 - Startup model refresh failures are now logged to the `Nexus` output channel instead of rendering a fake assistant error message in the chat stream
 - The extension now prefers `http://127.0.0.1:7860` as the default local API URL and auto-detects a running Nexus API on `7860` or `8000` before the panel loads
+- Remaining extension fallbacks and placeholders that still referenced `http://127.0.0.1:8000` were aligned to `7860`, preventing worktree refreshes and empty panels from silently targeting the wrong local port
 
 #### VS Code Extension — Debug Disclosure (AG-3)
 - Detailed audit traces are now disclosed only inside debug mode as a `Debug trace` section under `Thought process`, rather than mixing low-level tool metadata into the default answer view
 
 #### Web UI — Review Changes Convergence (WB-4)
 - When a response already includes structured `file_change` cards, the Web UI no longer appends a second worktree card for the same turn, reducing duplicate change-review surfaces
+- Web UI chat history is now scoped per selected project so restored sessions do not bleed across repositories
+- The project page `重新索引 / Reindex` action now reuses the project's known `workspace_root`, backfills it from status when needed, and starts immediately instead of failing with a root-path prompt that had nowhere to type
 
 #### Web UI — Service Port Clarity
 - The Services panel now reflects the actual embedded REST API port used by `nexus ui` instead of leaving the old `8000` port in the editable field
 - When the REST API is embedded in the current UI process, host/port/start/stop controls are disabled and labeled as informational rather than actionable
+
+#### Claude / Anthropic Proxy — Explicit Model Selection
+- `/v1/messages` now honors the client-provided `model` in both standard and streaming flows and only falls back to `backend.llm_model` when the client omits a model entirely
+- Responses from the Anthropic-compatible proxy now report the actual model used for the request, fixing cases where Claude Code selected `openai/gpt-oss-20b` but the proxy still ran the configured Qwen model
 
 ### Planned
 - Integration tests (requires running backend)

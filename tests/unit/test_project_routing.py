@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 
 import nexus.core.project as project_mod
 
@@ -43,6 +44,16 @@ def test_resolve_workspace_root_backfills_from_meta():
     assert proj == "localrag"
 
 
+def test_resolve_workspace_root_backfills_from_meta_root_alias():
+    root, proj = project_mod.resolve_workspace_root(
+        "",
+        "localrag",
+        {"root": "/tmp/localrag"},
+    )
+    assert root == "/tmp/localrag"
+    assert proj == "localrag"
+
+
 def test_resolve_project_name_uses_git_toplevel_when_needed(monkeypatch):
     fake_git_root = Path("/tmp/repo-root")
     monkeypatch.setattr(project_mod, "_git_toplevel", lambda _path: fake_git_root)
@@ -57,3 +68,19 @@ def test_resolve_project_name_uses_git_toplevel_for_file_inside_repo(tmp_path: P
     file_path.write_text("print('ok')\n", encoding="utf-8")
     monkeypatch.setattr(project_mod, "_git_toplevel", lambda _path: repo_root)
     assert project_mod.resolve_project_name(root=str(file_path)) == "repo-root"
+
+
+def test_resolve_project_name_prefers_nested_git_repo_for_file(tmp_path: Path):
+    outer = tmp_path / "outer-repo"
+    outer.mkdir()
+    subprocess.run(["git", "init"], cwd=outer, capture_output=True, check=True)
+
+    nested = outer / "packages" / "inner-repo"
+    nested.mkdir(parents=True)
+    subprocess.run(["git", "init"], cwd=nested, capture_output=True, check=True)
+
+    file_path = nested / "src" / "main.py"
+    file_path.parent.mkdir(parents=True)
+    file_path.write_text("print('nested')\n", encoding="utf-8")
+
+    assert project_mod.resolve_project_name(root=str(file_path)) == "inner-repo"

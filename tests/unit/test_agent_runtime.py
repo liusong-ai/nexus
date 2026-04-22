@@ -12,6 +12,7 @@ import nexus.api.agent as agent_mod
 from nexus.api.agent import (
     _await_approval_decision,
     _is_repo_level_query,
+    _repository_guardrails,
     _repository_snapshot,
     _tool_result_guardrail,
     _tool_result_source_type,
@@ -52,6 +53,38 @@ def test_repository_snapshot_contains_verified_tree(tmp_path: Path):
     child_paths = [child["path"] for child in app_node.get("children", [])]
     assert "main.py" in child_paths
     assert "api_server.py" not in child_paths
+
+
+def test_repository_snapshot_excludes_hidden_and_unverified_paths(tmp_path: Path):
+    root = tmp_path / "localrag"
+    root.mkdir()
+    (root / "README.md").write_text(
+        "# LocalRAG\n\nThis project references app/src/api_server.py in documentation only.\n",
+        encoding="utf-8",
+    )
+    (root / ".hidden").mkdir()
+    (root / ".hidden" / "secret.txt").write_text("nope\n", encoding="utf-8")
+    (root / "app").mkdir()
+    (root / "app" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+
+    snapshot = _repository_snapshot(root, max_depth=2)
+    tree_json = json.dumps(snapshot["verified_tree"], ensure_ascii=False)
+
+    assert ".hidden" not in tree_json
+    assert "secret.txt" not in tree_json
+    assert "api_server.py" not in tree_json
+
+
+def test_repository_guardrails_require_inference_label_for_unverified_content(tmp_path: Path):
+    root = tmp_path / "localrag"
+    root.mkdir()
+    (root / "README.md").write_text("# LocalRAG\n", encoding="utf-8")
+    snapshot = _repository_snapshot(root, max_depth=1)
+
+    guardrails = _repository_guardrails(snapshot)
+
+    assert "Only describe filesystem structure that appears in the verified tree" in guardrails
+    assert "must be labeled as inference" in guardrails
 
 
 def test_task_state_helpers():

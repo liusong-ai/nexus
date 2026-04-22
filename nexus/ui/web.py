@@ -611,7 +611,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
       <!-- Secondary options panel (hidden by default) -->
       <div id="chat-opts-panel" style="display:none;padding:7px 12px;border-top:1px solid var(--border-s);background:var(--surface3,#161b22)">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <select id="chat-project" style="width:120px;height:26px;font-size:11px;line-height:26px"></select>
+          <select id="chat-project" onchange="handleChatProjectChange(this.value)" style="width:120px;height:26px;font-size:11px;line-height:26px"></select>
           <button onclick="toggleDirPicker()" id="chat-dir-btn" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);padding:2px 7px;border-radius:5px;font-size:11px;white-space:nowrap;height:26px;display:flex;align-items:center;gap:3px" title="添加项目目录">
             <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor"><path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1Z"/></svg> 添加目录
           </button>
@@ -626,6 +626,12 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
           <button onclick="fetchChatModels()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:3px;border-radius:4px;display:flex;align-items:center" title="刷新模型列表"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.001 7.001 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.501 5.501 0 0 0 8 2.5ZM1.705 8.005a.75.75 0 0 1 .834.656A5.501 5.501 0 0 0 13.5 8.25c.001-.641-.107-1.26-.31-1.851a.75.75 0 1 1 1.421-.488A7 7 0 0 1 1.66 8.84a.75.75 0 0 1-.656-.834Z"/></svg></button>
           <button onclick="clearChat()" style="background:none;border:none;cursor:pointer;color:var(--fg-muted);padding:3px;border-radius:4px;display:flex;align-items:center" title="清空对话"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M11 1.75V3h2.25a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1 0-1.5H5V1.75C5 .784 5.784 0 6.75 0h2.5C10.216 0 11 .784 11 1.75ZM4.496 6.675l.66 6.6a.25.25 0 0 0 .249.225h5.19a.25.25 0 0 0 .249-.225l.66-6.6a.75.75 0 0 1 1.492.149l-.66 6.6A1.748 1.748 0 0 1 10.595 15h-5.19a1.75 1.75 0 0 1-1.741-1.576l-.66-6.6a.75.75 0 1 1 1.492-.149Z"/></svg></button>
         </div>
+        <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;margin-top:8px">
+          <div id="chat-project-health" style="display:none;flex:1;min-width:0;font-size:11px;color:var(--fg-muted);padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface2)"></div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--fg-muted);white-space:nowrap;cursor:pointer">
+            <input type="checkbox" id="chat-debug" onchange="setChatDebug(this.checked)" style="width:12px;height:12px;accent-color:var(--blue)"> Debug trace
+          </label>
+        </div>
       </div>
       <div id="chat-toolbar" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--border)">
         <!-- Mode buttons -->
@@ -636,7 +642,7 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
         </div>
         <!-- right: model + context toggle + send -->
         <div style="flex:1"></div>
-        <select id="chat-model" style="max-width:180px">
+        <select id="chat-model" onchange="setChatModel(this.value)" style="max-width:180px">
           <option value="">— 加载模型 —</option>
         </select>
         <button id="chat-opts-btn" onclick="toggleChatOpts()" title="上下文与工具选项" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--fg-muted);width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;transition:color .15s,border-color .15s,background .15s">
@@ -1284,6 +1290,13 @@ async function loadProjects() {
   const rows = await Promise.all(d.projects.map(async p => {
     let stats = {vector_nodes:0, indexed_files:0, indexed:false, empty:true, stale:false}
     try { const s = await fetch(`/v1/status/${p}`); stats = await s.json() } catch {}
+    try {
+      if (stats.workspace_root) {
+        const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+        roots[p] = stats.workspace_root
+        localStorage.setItem('nexus_proj_roots', JSON.stringify(roots))
+      }
+    } catch (_) {}
     const healthBadge = !stats.indexed
       ? '<span class="badge badge-gray">未索引</span>'
       : stats.empty
@@ -1298,7 +1311,7 @@ async function loadProjects() {
         <div style="font-size:11px;color:var(--fg-muted);margin-top:2px">${stats.indexed_files||0} 文件 · ${stats.vector_nodes||0} 向量节点${stats.last_updated ? ' · 更新于 '+stats.last_updated : ''}${stats.workspace_root ? ' · '+stats.workspace_root : ''}</div>
       </div>
       <div style="display:flex;gap:6px">
-        <button class="btn btn-secondary btn-sm" onclick="reindexProject('${p}')">重新索引</button>
+        <button class="btn btn-secondary btn-sm" onclick="reindexProject('${p}', ${JSON.stringify(stats.workspace_root || '')})">重新索引</button>
         ${canDelete ? `<button class="btn btn-sm" style="background:rgba(248,81,73,.12);color:#f85149;border-color:rgba(248,81,73,.3)" onclick="deleteProject('${p}')">删除</button>` : ''}
       </div>
     </div>`
@@ -1308,6 +1321,8 @@ async function loadProjects() {
     const prev = sel.value
     sel.innerHTML = '<option value="">— 选择项目 —</option>' + d.projects.map(p => `<option value="${p}">${p}</option>`).join('')
     if (prev && d.projects.includes(prev)) sel.value = prev
+    await refreshChatProjectHealth(sel.value)
+    _loadSessionsFromStorage()
   } catch(e) {
     list.innerHTML = `<div style="color:#f85149;font-size:13px">加载失败: ${e.message} — 请确认 API 服务已启动</div>`
   }
@@ -1334,10 +1349,32 @@ async function indexProject() {
   src.onerror = () => { src.close(); loadProjects() }
 }
 
-async function reindexProject(name) {
+async function reindexProject(name, rootHint='') {
   document.getElementById('proj-name').value = name
   document.getElementById('proj-rebuild').checked = true
-  toast(`请填写 ${name} 的根目录后重新索引`)
+  let root = rootHint || ''
+  if (!root) {
+    try {
+      const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+      root = roots[name] || ''
+    } catch (_) {}
+  }
+  if (!root) {
+    try {
+      const r = await fetch('/ui/api/status?project=' + encodeURIComponent(name))
+      if (r.ok) {
+        const d = await r.json()
+        root = d.workspace_root || ''
+      }
+    } catch (_) {}
+  }
+  document.getElementById('proj-root').value = root
+  if (root) {
+    toast(`已载入 ${name} 的根目录，开始重新索引`)
+    indexProject()
+    return
+  }
+  toast(`未找到 ${name} 的根目录，请先在上方填写或浏览选择目录`)
 }
 
 // ── Chat sessions ──────────────────────────────────────────────────────────────
@@ -1367,13 +1404,30 @@ function _relTime(ts) {
   return new Date(ts).toLocaleDateString()
 }
 
+function _chatSessionScope() {
+  const project = document.getElementById('chat-project')?.value || ''
+  return project ? `project:${project}` : 'global'
+}
+
 function _saveSessions() {
-  try { localStorage.setItem('nexus_sessions', JSON.stringify(_sessions)) } catch(_) {}
+  try { localStorage.setItem(`nexus_sessions:${_chatSessionScope()}`, JSON.stringify(_sessions)) } catch(_) {}
 }
 
 function _loadSessionsFromStorage() {
-  try { _sessions = JSON.parse(localStorage.getItem('nexus_sessions') || '[]') } catch(_) { _sessions = [] }
+  try { _sessions = JSON.parse(localStorage.getItem(`nexus_sessions:${_chatSessionScope()}`) || '[]') } catch(_) { _sessions = [] }
+  _currentSessionId = null
+  _chatHistory = []
+  const box = document.getElementById('chat-messages')
+  if (box) {
+    box.innerHTML = '<div id="chat-placeholder" style="text-align:center;color:var(--fg-muted);font-size:13px;margin:auto;padding:40px 0"><div style="font-size:32px;margin-bottom:12px">💬</div><div>开始与本地模型对话</div></div>'
+  }
   renderWebSessionList()
+}
+
+function handleChatProjectChange(projectName) {
+  saveCurrentSession()
+  refreshChatProjectHealth(projectName)
+  _loadSessionsFromStorage()
 }
 
 function renderWebSessionList() {
@@ -1471,6 +1525,80 @@ function setChatMode(mode) {
   if (memLbl) memLbl.style.opacity = mode === 'chat' ? '1' : '.4'
 }
 
+function setChatDebug(enabled) {
+  try { localStorage.setItem('nexus_chat_debug', enabled ? '1' : '0') } catch (_) {}
+}
+
+function isChatDebugEnabled() {
+  return Boolean(document.getElementById('chat-debug')?.checked)
+}
+
+function setChatModel(model) {
+  try {
+    if (model) localStorage.setItem('nexus_chat_model', model)
+    else localStorage.removeItem('nexus_chat_model')
+  } catch (_) {}
+}
+
+function getSavedChatModel() {
+  try { return localStorage.getItem('nexus_chat_model') || '' } catch (_) { return '' }
+}
+
+async function refreshChatProjectHealth(projectName = '') {
+  const el = document.getElementById('chat-project-health')
+  if (!el) return
+  const project = projectName || document.getElementById('chat-project')?.value || ''
+  if (!project) {
+    el.style.display = 'none'
+    el.innerHTML = ''
+    return
+  }
+  try {
+    const r = await fetch('/ui/api/status?project=' + encodeURIComponent(project))
+    if (!r.ok) throw new Error(String(r.status))
+    const d = await r.json()
+    const state = !d.indexed
+      ? { label: '未索引', color: 'var(--fg-muted)', action: '绑定目录', actionFn: 'toggleDirPicker()' }
+      : d.empty
+        ? { label: '空索引', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()' }
+        : d.stale
+          ? { label: '需刷新', color: 'var(--orange)', action: '重新索引', actionFn: 'reindexCurrentChatProject()' }
+          : { label: '健康', color: 'var(--green)', action: '', actionFn: '' }
+    const secondary = d.workspace_root ? X(d.workspace_root) : '尚未绑定工作区目录'
+    const meta = `${d.indexed_files || 0} 文件 · ${d.vector_nodes || 0} 向量节点`
+    el.style.display = 'block'
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="min-width:0;display:flex;flex-direction:column;gap:2px">
+          <div style="display:flex;align-items:center;gap:8px">
+            <strong style="font-size:11px;color:var(--text)">${X(project)}</strong>
+            <span style="font-size:11px;color:${state.color}">${state.label}</span>
+            <span style="font-size:11px;color:var(--fg-muted)">${meta}</span>
+          </div>
+          <div style="font-size:10px;color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${secondary}</div>
+        </div>
+        ${state.action ? `<button class="btn btn-secondary btn-sm" onclick="${state.actionFn}" style="white-space:nowrap">${state.action}</button>` : ''}
+      </div>`
+  } catch (e) {
+    el.style.display = 'block'
+    el.innerHTML = `<span style="color:#f85149">项目状态加载失败: ${X(e.message || String(e))}</span>`
+  }
+}
+
+function reindexCurrentChatProject() {
+  const project = document.getElementById('chat-project')?.value || ''
+  if (!project) return
+  const roots = JSON.parse(localStorage.getItem('nexus_proj_roots') || '{}')
+  const root = roots[project] || ''
+  if (!root) {
+    toggleDirPicker()
+    toast(`请先为 ${project} 绑定目录`)
+    return
+  }
+  document.getElementById('chat-dir-input').value = root
+  indexFromChat()
+}
+
 function toggleChatOpts() {
   const panel = document.getElementById('chat-opts-panel')
   const btn   = document.getElementById('chat-opts-btn')
@@ -1488,9 +1616,12 @@ async function fetchChatModels() {
     const models = (d.data||[]).filter(m => m.id && !m.id.toLowerCase().includes('embed'))
     const sel = document.getElementById('chat-model')
     if (!models.length) { toast('未获取到模型，请确认 API 服务已启动'); return }
-    const prev = sel.value
+    const prev = sel.value || getSavedChatModel()
     sel.innerHTML = models.map(m => `<option value="${m.id}">${m.id}</option>`).join('')
-    if (prev && models.find(m => m.id === prev)) sel.value = prev
+    if (prev && models.find(m => m.id === prev)) {
+      sel.value = prev
+    }
+    setChatModel(sel.value)
   } catch(e) { toast('获取模型失败: ' + e.message) }
 }
 
@@ -1531,6 +1662,37 @@ function _toolSummary(evt) {
   return evt.summary || evt.name || '处理中'
 }
 
+function _reviewStatTotal(files, key) {
+  return (files || []).reduce((sum, file) => sum + Math.max(0, Number(file[key]) || 0), 0)
+}
+
+function _renderReviewChangesCard(files, opts={}) {
+  const items = (files || []).slice(0, opts.limit || 8)
+  if (!items.length) return ''
+  const totalCount = Number((files || []).length || items.length || 0)
+  const totalAdded = _reviewStatTotal(files, 'added')
+  const totalDeleted = _reviewStatTotal(files, 'deleted')
+  const subtitle = opts.subtitle ? `<div class="worktree-more" style="margin:6px 0 10px">${X(opts.subtitle)}</div>` : ''
+  return `
+    <details class="worktree-card"${opts.open ? ' open' : ''}>
+      <summary class="worktree-head">
+        <div class="worktree-title">${totalCount} file changed${totalCount === 1 ? '' : 'd'} <span class="worktree-stat"><span class="worktree-added">+${totalAdded}</span> / <span class="worktree-deleted">-${totalDeleted}</span></span></div>
+        <div class="worktree-summary">Review changes</div>
+      </summary>
+      <div class="worktree-list">
+        ${subtitle}
+        ${items.map(f => `
+          <div class="worktree-row">
+            <div class="worktree-path">${X(f.path)}</div>
+            <div class="worktree-badge">${X(f.status || 'modified')}</div>
+            <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
+          </div>
+        `).join('')}
+        ${totalCount > items.length ? `<div class="worktree-more">+${totalCount - items.length} more files</div>` : ''}
+      </div>
+    </details>`
+}
+
 async function _loadWorktreeSummary() {
   try {
     const r = await fetch('/ui/api/worktree')
@@ -1543,51 +1705,17 @@ async function _loadWorktreeSummary() {
 }
 
 function _renderWorktreeCard(data) {
-  const files = (data.files || []).slice(0, 8)
-  if (!files.length) return ''
-  const changedCount = Number((data.files || []).length || files.length || 0)
-  const totalAdded = (data.files || []).reduce((sum, f) => sum + Math.max(0, Number(f.added) || 0), 0)
-  const totalDeleted = (data.files || []).reduce((sum, f) => sum + Math.max(0, Number(f.deleted) || 0), 0)
-  return `
-    <details class="worktree-card">
-      <summary class="worktree-head">
-        <div class="worktree-title">${changedCount} file changed${changedCount === 1 ? '' : 'd'} <span class="worktree-stat"><span class="worktree-added">+${totalAdded}</span> / <span class="worktree-deleted">-${totalDeleted}</span></span></div>
-        <div class="worktree-summary">Review changes</div>
-      </summary>
-      <div class="worktree-list">
-        ${files.map(f => `
-          <div class="worktree-row">
-            <div class="worktree-path">${X(f.path)}</div>
-            <div class="worktree-badge">${X(f.status || '')}</div>
-            <div class="worktree-stat"><span class="worktree-added">${f.added ?? '-'}</span> / <span class="worktree-deleted">${f.deleted ?? '-'}</span></div>
-          </div>
-        `).join('')}
-        ${changedCount > files.length ? `<div class="worktree-more">+${changedCount - files.length} more files</div>` : ''}
-      </div>
-    </details>`
+  return _renderReviewChangesCard(data.files || [], {
+    subtitle: 'Workspace snapshot of repository changes detected for this run.',
+    open: false,
+  })
 }
 
 function _renderFileChangeCard(files) {
-  const items = (files || []).slice(0, 8)
-  if (!items.length) return ''
-  const totalAdded = items.reduce((sum, f) => sum + Math.max(0, Number(f.added) || 0), 0)
-  const totalDeleted = items.reduce((sum, f) => sum + Math.max(0, Number(f.deleted) || 0), 0)
-  return `
-    <details class="worktree-card" open>
-      <summary class="worktree-head">
-        <div class="worktree-title">${items.length} file changed${items.length === 1 ? '' : 'd'} <span class="worktree-stat"><span class="worktree-added">+${totalAdded}</span> / <span class="worktree-deleted">-${totalDeleted}</span></span></div>
-        <div class="worktree-summary">Review changes</div>
-      </summary>
-      <div class="worktree-list">
-        ${items.map(f => `
-          <div class="worktree-row">
-            <div class="worktree-path">${X(f.path)}</div>
-            <div class="worktree-badge">${X(f.status || 'modified')}</div>
-            <div class="worktree-stat"><span class="worktree-added">+${f.added ?? 0}</span> / <span class="worktree-deleted">-${f.deleted ?? 0}</span></div>
-          </div>
-        `).join('')}
-      </div>
-    </details>`
+  return _renderReviewChangesCard(files || [], {
+    subtitle: 'Task-scoped file edits captured directly from agent write operations.',
+    open: true,
+  })
 }
 
 function _appendUserMsg(text) {
@@ -1621,6 +1749,7 @@ function _appendAiMsg(id) {
         </div>
         <div id="${id}-think-steps" class="think-steps"></div>
         <div id="${id}-think-body" class="think-raw"></div>
+        <div id="${id}-think-debug" class="think-raw" style="display:none"></div>
       </div>
       <div id="${id}" style="font-size:13px;line-height:1.7;color:var(--text)"></div>
     </div>`
@@ -1660,7 +1789,8 @@ function _appendAiMsg(id) {
     if (activity) activity.style.display = 'none'
     // Convert to collapsible disclosure if there is reasoning content
     const bodyEl = document.getElementById(id + '-think-body')
-    if (thinkEl && bodyEl && bodyEl.textContent.trim()) {
+    const debugEl = document.getElementById(id + '-think-debug')
+    if (thinkEl && ((bodyEl && bodyEl.textContent.trim()) || (debugEl && debugEl.textContent.trim()))) {
       thinkEl.classList.add('disc')
       const headEl = thinkEl.querySelector('.think-head')
       if (headEl && !headEl.querySelector('.think-disc-arrow')) {
@@ -1677,6 +1807,7 @@ function _appendAiMsg(id) {
     think: document.getElementById(id + '-think'),
     thinkSteps: document.getElementById(id + '-think-steps'),
     thinkBody: document.getElementById(id + '-think-body'),
+    thinkDebug: document.getElementById(id + '-think-debug'),
     setThinkingState,
     stopThinking,
     scroll: () => { box.scrollTop = box.scrollHeight }
@@ -1842,6 +1973,7 @@ async function _handleAgentStream(resp, els, mode) {
   const dec = new TextDecoder()
   let buf = '', fullText = ''
   const fileChanges = []
+  const auditEntries = []
   _setActivityStrip(mode === 'plan' ? 'Planning' : 'Thinking', 'Preparing the next action')
     els.setThinkingState(mode === 'plan' ? 'Planning…' : 'Working…')
 
@@ -1910,6 +2042,18 @@ async function _handleAgentStream(resp, els, mode) {
     row.className = `think-step${done ? ' done' : ''}`
     row.innerHTML = `<div class="step-dot ${done ? 'dot-done' : 'dot-running'}" style="margin-top:5px"></div><div>${X(summary)}</div>`
     els.thinkSteps.appendChild(row)
+  }
+
+  function _renderAuditTrace() {
+    if (!isChatDebugEnabled() || !auditEntries.length || !els.thinkDebug) return
+    els.thinkDebug.style.display = 'block'
+    els.thinkDebug.innerHTML = `
+      <div style="font-size:11px;color:var(--fg-muted);margin:8px 0 6px">Debug trace</div>
+      ${auditEntries.map(entry => `
+        <div style="font-size:11px;line-height:1.6;color:var(--fg-muted);padding:6px 8px;border:1px solid var(--border-s);border-radius:6px;background:var(--surface3,#161b22);margin-bottom:6px">
+          ${X(entry)}
+        </div>
+      `).join('')}`
   }
 
   // ── Final result div ──────────────────────────────────────────────────────
@@ -2027,6 +2171,15 @@ async function _handleAgentStream(resp, els, mode) {
         }
       }
 
+      // ── audit_log ────────────────────────────────────────────────────────
+      else if (evt.type === 'audit_log') {
+        const action = evt.action || evt.tool || 'audit'
+        const detail = evt.message || evt.detail || ''
+        const source = evt.source_type ? ` [${evt.source_type}]` : ''
+        auditEntries.push(`${action}${source}${detail ? ' · ' + detail : ''}`)
+        _renderAuditTrace()
+      }
+
       // ── file_change ─────────────────────────────────────────────────────
       else if (evt.type === 'file_change') {
         const diff = String(evt.diff || '')
@@ -2139,7 +2292,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   await ensureUiServices()
   await loadSkills()
   await fetchChatModels()
+  const modelSel = document.getElementById('chat-model')
+  const savedModel = getSavedChatModel()
+  if (modelSel && savedModel && [...modelSel.options].some(o => o.value === savedModel)) {
+    modelSel.value = savedModel
+  }
   await loadProjects()
+  const debugCb = document.getElementById('chat-debug')
+  if (debugCb) debugCb.checked = localStorage.getItem('nexus_chat_debug') === '1'
+  await refreshChatProjectHealth(document.getElementById('chat-project')?.value || '')
   _loadSessionsFromStorage()
   renderWebSessionList()
   loadChatSkills()

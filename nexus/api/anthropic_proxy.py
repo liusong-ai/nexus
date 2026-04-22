@@ -293,10 +293,10 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
     async def messages(request: Request):
         body   = await request.json()
         stream = body.get("stream", False)
-        model  = body.get("model", backend.llm_model)
+        model  = body.get("model") or backend.llm_model
 
         oai_body: dict[str, Any] = {
-            "model":     backend.llm_model,   # always use local model
+            "model":     model,
             "messages":  _to_oai_messages(body.get("messages", []), body.get("system")),
             "max_tokens": body.get("max_tokens", 4096),
             "stream":    stream,
@@ -308,8 +308,8 @@ def create_anthropic_router(backend: BackendConfig) -> APIRouter:
         if body.get("tool_choice"):
             oai_body["tool_choice"] = _to_oai_tool_choice(body["tool_choice"])
 
-        # Always report the local model name back (not the Claude model Claude Code sent)
-        local_model = backend.llm_model
+        # Report the effective backend model actually used for the request.
+        local_model = model
 
         async with httpx.AsyncClient(timeout=backend.request_timeout) as client:
             if stream:

@@ -151,6 +151,140 @@ async def test_index_rejects_invalid_root(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_agent_backfills_workspace_root_from_project_meta(tmp_path):
+    app, project = _make_app(tmp_path)
+    project_dir = tmp_path / "projects" / project
+    meta = {
+        "project": project,
+        "root": str(tmp_path / "bound-workspace"),
+        "last_indexed_at": "2026-04-21T00:00:00Z",
+    }
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "project.json").write_text(json.dumps(meta), encoding="utf-8")
+
+    captured = {}
+
+    async def fake_agent_stream(messages, model, cfg, *, workspace_root="", project="", task_id="", require_approval=False):
+        captured["workspace_root"] = workspace_root
+        captured["project"] = project
+        yield b"data: {\"type\":\"done\"}\n\n"
+
+    with patch("nexus.api.agent.agent_stream", fake_agent_stream):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/v1/nexus/agent",
+                json={"messages": [{"role": "user", "content": "inspect project"}], "project": project},
+            )
+            assert resp.status_code == 200
+            async for _ in resp.aiter_text():
+                pass
+
+    assert captured["project"] == project
+    assert captured["workspace_root"] == str(tmp_path / "bound-workspace")
+
+
+@pytest.mark.asyncio
+async def test_nexus_chat_forwards_explicit_model(tmp_path):
+    app, project = _make_app(tmp_path)
+
+    captured = {}
+
+    class _FakeStreamContext:
+        def __init__(self):
+            self.status_code = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def aiter_bytes(self):
+            if False:
+                yield b""
+            return
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        def stream(self, method, url, json=None, headers=None):
+            captured["method"] = method
+            captured["url"] = url
+            captured["payload"] = json
+            return _FakeStreamContext()
+
+    with patch("nexus.api.server.httpx.AsyncClient", _FakeClient):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/v1/nexus/chat",
+                json={
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "project": project,
+                    "model": "chosen-model",
+                    "stream": True,
+                },
+            )
+            assert resp.status_code == 200
+            async for _ in resp.aiter_text():
+                pass
+
+    assert captured["payload"]["model"] == "chosen-model"
+
+
+@pytest.mark.asyncio
+async def test_agent_endpoint_forwards_explicit_model(tmp_path):
+    app, project = _make_app(tmp_path)
+    captured = {}
+
+    async def fake_agent_stream(messages, model, cfg, **kwargs):
+        captured["model"] = model
+        captured["kwargs"] = kwargs
+        yield b"data: {\"type\":\"done\"}\n\n"
+
+    with patch("nexus.api.agent.agent_stream", fake_agent_stream):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/v1/nexus/agent",
+                json={"messages": [{"role": "user", "content": "inspect"}], "project": project, "model": "chosen-agent"},
+            )
+            assert resp.status_code == 200
+            async for _ in resp.aiter_text():
+                pass
+
+    assert captured["model"] == "chosen-agent"
+
+
+@pytest.mark.asyncio
+async def test_plan_endpoint_forwards_explicit_model(tmp_path):
+    app, project = _make_app(tmp_path)
+    captured = {}
+
+    async def fake_plan_stream(messages, model, cfg, **kwargs):
+        captured["model"] = model
+        captured["kwargs"] = kwargs
+        yield b"data: {\"type\":\"done\"}\n\n"
+
+    with patch("nexus.api.agent.plan_stream", fake_plan_stream):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            resp = await ac.post(
+                "/v1/nexus/plan",
+                json={"messages": [{"role": "user", "content": "plan"}], "project": project, "model": "chosen-plan"},
+            )
+            assert resp.status_code == 200
+            async for _ in resp.aiter_text():
+                pass
+
+    assert captured["model"] == "chosen-plan"
+
+
+@pytest.mark.asyncio
 async def test_api_key_auth(tmp_path):
     cfg = NexusConfig()
     cfg.storage.type = "simple"
