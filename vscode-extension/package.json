@@ -93,7 +93,7 @@
       "properties": {
         "nexus.apiBaseUrl": {
           "type": "string",
-          "default": "http://127.0.0.1:8000",
+          "default": "http://127.0.0.1:7860",
           "description": "Base URL for the local Nexus REST API."
         },
         "nexus.defaultMode": {

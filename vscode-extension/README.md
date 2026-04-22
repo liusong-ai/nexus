@@ -60,8 +60,10 @@ nexus
 Set the extension API URL to your running Nexus instance, usually:
 
 ```text
-http://127.0.0.1:8000
+http://127.0.0.1:7860
 ```
+
+The extension now auto-detects a local Nexus API on `7860` or `8000` during startup, but using the actual running port is still recommended.
 
 ## Install In VS Code
 
@@ -92,7 +94,7 @@ nexus
 8. In the extension panel, set `API URL` to your local Nexus server. If `nexus ui` or `nexus` fell back to another port, use the actual running port:
 
 ```text
-http://127.0.0.1:8000
+http://127.0.0.1:7860
 ```
 
 9. Choose `Chat`, `Agent`, or `Plan`, then start using it.

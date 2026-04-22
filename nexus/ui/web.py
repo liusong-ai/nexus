@@ -400,14 +400,14 @@ hr{border:none;border-top:1px solid var(--border-s);margin:20px 0}
   <div class="svc-row">
     <div class="svc-info">
       <div class="svc-name">REST API</div>
-      <div class="svc-url" id="svc-api-url">http://127.0.0.1:8000</div>
+      <div class="svc-url" id="svc-api-url">http://127.0.0.1:7860</div>
     </div>
     <div class="svc-actions">
       <span id="svc-api-badge" class="badge badge-gray">未启动</span>
       <input type="text"   id="svc-api-host" value="127.0.0.1" style="width:120px">
-      <input type="number" id="svc-api-port" value="8000"      style="width:72px">
-      <button class="btn btn-primary btn-sm" onclick="startSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
-      <button class="btn btn-danger  btn-sm" onclick="stopSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
+      <input type="number" id="svc-api-port" value="7860"      style="width:72px">
+      <button class="btn btn-primary btn-sm" id="svc-api-start" onclick="startSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg> 启动</button>
+      <button class="btn btn-danger  btn-sm" id="svc-api-stop" onclick="stopSvc('api')"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm5-3.25v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Zm3 0v6.5a.75.75 0 0 1-1.5 0v-6.5a.75.75 0 0 1 1.5 0Z"/></svg> 停止</button>
     </div>
   </div>
 
@@ -941,6 +941,27 @@ function setBadge(name, status, pid) {
   else { el.className='badge badge-gray'; el.innerHTML=`${IC_DOT_OFF} 已停止` }
 }
 
+function syncApiServiceControls(info) {
+  const host = document.getElementById('svc-api-host')
+  const port = document.getElementById('svc-api-port')
+  const start = document.getElementById('svc-api-start')
+  const stop = document.getElementById('svc-api-stop')
+  if (!host || !port || !start || !stop) return
+
+  const embedded = Boolean(info?.embedded)
+  const actualPort = info?.port || ''
+  if (actualPort) port.value = actualPort
+
+  host.disabled = embedded
+  port.disabled = embedded
+  start.disabled = embedded
+  stop.disabled = embedded
+
+  const title = embedded ? '当前 UI 进程已内置 REST API，无需单独启动或停止' : ''
+  start.title = title
+  stop.title = title
+}
+
 async function pollSvcs() {
   try {
     const d = await (await fetch('/ui/api/services')).json()
@@ -952,6 +973,7 @@ async function pollSvcs() {
       if (i.port && document.getElementById(`svc-${n}-port`)) {
         document.getElementById(`svc-${n}-port`).value = i.port
       }
+      if (n === 'api') syncApiServiceControls(i)
     }
     return d
   } catch {}
@@ -2194,11 +2216,14 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
     @router.get("/api/services")
     async def get_services(request: Request):
         api_url = str(request.base_url).rstrip("/")
+        api_port = request.url.port or cfg.api.port
         out: dict[str, dict[str, Any]] = {
             "api": {
                 "status": "running",
                 "pid": os.getpid(),
                 "url": api_url,
+                "port": api_port,
+                "embedded": True,
             }
         }
         mcp_port = _service_meta.get("mcp", {}).get("port", cfg.mcp.http_port)
@@ -2223,6 +2248,8 @@ def create_ui_router(cfg: NexusConfig) -> APIRouter:
                 "status": "running",
                 "pid": os.getpid(),
                 "url": str(request.base_url).rstrip("/"),
+                "port": request.url.port or cfg.api.port,
+                "embedded": True,
                 "message": "✅ 当前 UI 进程已内置 REST API",
             }
         elif name == "mcp":

@@ -1,4 +1,5 @@
 const vscode = require("vscode");
+const log = vscode.window.createOutputChannel("Nexus");
 
 function activate(context) {
   const provider = new NexusViewProvider(context);
@@ -140,6 +141,48 @@ class NexusViewProvider {
     };
   }
 
+  async probeApiBaseUrl(baseUrl) {
+    const candidate = stripTrailingSlash(baseUrl || "");
+    if (!candidate) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    try {
+      const response = await fetch(`${candidate}/v1/health`, {
+        method: "GET",
+        signal: controller.signal,
+      });
+      return response.ok;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async resolveApiBaseUrl(configuredBaseUrl) {
+    const candidates = [];
+    const add = (value) => {
+      const normalized = stripTrailingSlash(value || "");
+      if (!normalized) return;
+      if (!candidates.includes(normalized)) candidates.push(normalized);
+    };
+
+    add(configuredBaseUrl);
+    add("http://127.0.0.1:7860");
+    add("http://127.0.0.1:8000");
+
+    for (const candidate of candidates) {
+      if (await this.probeApiBaseUrl(candidate)) {
+        if (candidate !== stripTrailingSlash(configuredBaseUrl || "")) {
+          log.appendLine(`[startup] auto-detected Nexus API at ${candidate}`);
+        }
+        return candidate;
+      }
+    }
+
+    return stripTrailingSlash(configuredBaseUrl || "http://127.0.0.1:7860");
+  }
+
   resolveWebviewView(view) {
     this.view = view;
     view.webview.options = {
@@ -235,7 +278,8 @@ class NexusViewProvider {
     if (!this.view) return;
     const config = vscode.workspace.getConfiguration("nexus");
     const { project, workspacePath, source } = this.getCurrentWorkspace();
-    const baseUrl = config.get("apiBaseUrl", "http://127.0.0.1:8000");
+    const configuredBaseUrl = config.get("apiBaseUrl", "http://127.0.0.1:7860");
+    const baseUrl = await this.resolveApiBaseUrl(configuredBaseUrl);
     this.postMessage({
       type: "state",
       baseUrl,
@@ -247,7 +291,13 @@ class NexusViewProvider {
     this.postMessage({ type: "sessions", sessions: this._loadSessions(workspacePath) });
     await this.postEditorContext();
     await this.postWorktree(undefined);
-    await this.handleRefreshModels(baseUrl);
+    try {
+      await this.handleRefreshModels(baseUrl);
+    } catch (error) {
+      log.appendLine(
+        `[startup] model refresh failed for ${baseUrl}: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
     await this.handleProjectHealth(baseUrl, project, workspacePath);
   }
 
@@ -986,7 +1036,7 @@ class NexusViewProvider {
 
   async cancelTask(taskId, baseUrl) {
     if (!taskId) return;
-    const url = (baseUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+    const url = (baseUrl || "http://127.0.0.1:7860").replace(/\/$/, "");
     try {
       await fetch(`${url}/v1/nexus/cancel`, {
         method: "POST",
@@ -1005,7 +1055,7 @@ class NexusViewProvider {
 
   async approveToolCall(requestId, approved, baseUrl) {
     if (!requestId) return;
-    const url = (baseUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+    const url = (baseUrl || "http://127.0.0.1:7860").replace(/\/$/, "");
     try {
       await fetch(`${url}/v1/nexus/approve`, {
         method: "POST",

@@ -22,12 +22,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Removed the always-visible workspace root/source strip from the top of the sidebar so the composer opens into a cleaner chat-first layout
 - Assistant message recovery now normalizes stale session state on load: empty assistant placeholders are discarded, and meaningful unfinished assistant messages are marked completed instead of rendering an idle `Working…` state on startup
 - The extension now only refreshes streaming assistant timers while an active request is in flight, preventing “phantom working” indicators in restored idle sessions
+- Startup model refresh failures are now logged to the `Nexus` output channel instead of rendering a fake assistant error message in the chat stream
+- The extension now prefers `http://127.0.0.1:7860` as the default local API URL and auto-detects a running Nexus API on `7860` or `8000` before the panel loads
 
 #### VS Code Extension — Debug Disclosure (AG-3)
 - Detailed audit traces are now disclosed only inside debug mode as a `Debug trace` section under `Thought process`, rather than mixing low-level tool metadata into the default answer view
 
 #### Web UI — Review Changes Convergence (WB-4)
 - When a response already includes structured `file_change` cards, the Web UI no longer appends a second worktree card for the same turn, reducing duplicate change-review surfaces
+
+#### Web UI — Service Port Clarity
+- The Services panel now reflects the actual embedded REST API port used by `nexus ui` instead of leaving the old `8000` port in the editable field
+- When the REST API is embedded in the current UI process, host/port/start/stop controls are disabled and labeled as informational rather than actionable
 
 ### Planned
 - Integration tests (requires running backend)
