@@ -38,15 +38,19 @@ Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides se
 | **Hybrid Search** | Vector + BM25 dual-path retrieval, RRF fusion, optional cross-encoder reranking |
 | **Code-Aware Indexing** | tree-sitter AST parsing, symbol-level precision, 13 languages |
 | **MCP Server** | stdio and HTTP transports, 20+ tools covering search, symbols, context, git, terminal, web, SQL |
-| **REST API** | OpenAI-compatible completion + streaming SSE, agent/plan endpoints, skills, memory |
-| **Web UI** | Browser management panel — chat, projects, memory, skills |
-| **Agent & Plan Modes** | Autonomous tool-calling loop and multi-step plan execution |
+| **REST API** | OpenAI-compatible completion + streaming SSE, agent/plan/cancel/approve endpoints, skills, memory |
+| **Web UI** | Chat-first browser UI — conversation, projects, skills, memory, backend config |
+| **Agent & Plan Modes** | Autonomous tool-calling loop and multi-step plan execution with streaming activity strip |
+| **Model Capability Detection** | Auto-detects whether a model supports function calling; falls back to text-mode ReAct for models without native tool use |
+| **Tool Approval Gate** | Sensitive tools (`run_command`, `write_file`, `str_replace`) can require explicit Allow / Deny before execution |
+| **Task Cancellation** | Stop button propagates server-side via `/v1/nexus/cancel`; cancels tool execution mid-stream |
+| **File Changeset + Rollback** | Session changeset panel accumulates all file edits; Accept all / Revert all restores to task-start git SHA |
 | **Skills System** | File-based skill library (engineering, architect, product, QA) with custom skill support |
 | **Persistent Memory** | Semantic memory recall injected into every conversation |
 | **Terminal Chat** | Rich-based interactive REPL (`nexus` by default) with chat/agent/plan modes |
-| **VS Code Extension** | In-editor Nexus sidebar with Chat / Agent / Plan, session history, Markdown + syntax rendering, tool call cards, file/image attachment, workspace-aware context injection, editor right-click code actions (Ask / Explain / Refactor / Fix), diagnostics quick-fix integration, index health status |
+| **VS Code Extension** | In-editor sidebar: Chat / Agent / Plan, activity strip, changeset panel, approval card, session history, Markdown + syntax rendering, right-click code actions, diagnostics quick-fix |
 | **Multi-Backend** | LM Studio · mlx-lm · Ollama — switch with one config line |
-| **Multi-Project** | Per-project isolated index namespaces |
+| **Multi-Project** | Per-project isolated index namespaces with shared routing helper |
 | **Incremental Indexing** | SHA-256 hash manifest, only re-embeds changed files |
 | **Fully Offline** | No cloud calls, no telemetry, data never leaves the machine |
 

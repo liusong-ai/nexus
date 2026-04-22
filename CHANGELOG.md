@@ -9,44 +9,80 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-
-#### VS Code Extension — Tool Approval UI (SEC-5)
-- `Agent` mode can now pause on sensitive tool calls and surface an explicit **Allow / Deny** approval card for `run_command`, `write_file`, and `str_replace`
-- Approval decisions are sent to the backend through `/v1/nexus/approve`, so the running task can resume from the same tool step instead of forcing a full retry
-- Approval waits now honor task cancellation as well as timeout, preventing the UI from getting stuck in a pending state
-
-#### Agent Runtime — Task Cancellation Improvements (AG-5)
-- `/v1/nexus/cancel` now propagates into approval waits and tool execution rather than only stopping the client-side stream
-- `run_command` is now executed through an async subprocess path that can be terminated when a task is cancelled
-- Plan execution and agent loops now check cancellation more consistently before LLM calls, during approval gates, and before finishing summaries
-
-#### VS Code Extension — Task-Start Rollback Metadata (ED-5)
-- File change events now include `is_new_file` metadata so the extension can distinguish between restoring an existing file and removing a file created during the task
-- `Reject` / `Reject all` in the changes review flow now restore tracked files from the captured task-start Git SHA and delete newly created files instead of attempting a blind checkout
-
-#### Agent Runtime — Structured Task State and Audit Metadata (AG-1 / AG-4 / SEC-6 / SEC-7)
-- Agent and Plan streams now emit structured `task_state` events (`pending`, `inspecting`, `planning`, `editing`, `waiting_approval`, `completed`, `cancelled`, `errored`) so Web UI and the VS Code extension can render the same lifecycle language
-- Tool calls and tool results now include lightweight `audit` payloads and `source_type` metadata; matching `audit_log` SSE events are emitted for structured troubleshooting
-- Tool results injected back into the model are now prefixed with source guardrails such as “verified tool output” or “external content”, reducing the chance that fetched content is misread as new instructions
-
-#### VS Code Extension — Unified Review Changes Surface (VS-6 / VS-9 / ED-4)
-- Completed responses now collapse file changes, patch actions, snippet edits, and workspace change summaries into a single `Review changes` entry point instead of spreading them across separate cards
-- The task-level changeset panel now uses the same `Review changes` language as message-level edit surfaces
-- Top-bar routing details now live behind an optional debug overlay, keeping the primary product surface lighter while preserving project/source troubleshooting
-
-#### Web UI — Review Changes Alignment (ED-6)
-- Agent and Plan runs now render structured `file_change` events as a `Review changes` card in Web UI, bringing the browser surface closer to the extension’s diff-first editing model
-
-#### Reliability — Regression Coverage (RL-2 / BG-5 / PI-5)
-- Added unit coverage for tool-result source tagging and invalid index roots
-- Existing API tests were updated to reflect the explicit-project routing model rather than the removed `default` fallback
-
 ### Planned
 - Integration tests (requires running backend)
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation
 - ChromaDB integration tests
 - mypy strict pass on all modules
+
+---
+
+## [0.5.5] — 2026-04-21
+
+### Added
+
+#### Agent — Model Capability Detection + Text-Mode ReAct Fallback (AG-12)
+- Before the first LLM call for any model, Nexus probes whether the backend supports the OpenAI `tools` parameter; the result is cached per model name for the lifetime of the process
+- Models that return a 400/422 error with tool-related keywords automatically fall back to **text-mode ReAct**: the agent describes all available tools in the system prompt and parses `<tool_call>` XML blocks from the model’s plain-text output
+- All SSE events (`tool_call`, `tool_result`, `file_change`, `audit_log`, `task_state`) are emitted identically in both modes — the UI shows the same tool activity regardless of whether the model uses native function calling
+- `<tool_call>` blocks are stripped from the visible text before sending `text` SSE events, so the user never sees raw XML in the chat
+- Tool results are injected as `<tool_result name=”…”>` blocks in a `role: user` message, compatible with models that follow the conversation format but not the function-calling schema
+
+#### Core — Shared Project Routing Helper (PI-1)
+- `nexus/core/project.py` — `resolve_project_name(project, root, *, fallback_cwd)` and `resolve_workspace_root(workspace_root, project, project_meta)` extracted from duplicated CLI and server implementations
+- CLI uses `fallback_cwd=True` (falls back to `Path.cwd().name`); server uses the default (returns `””` when nothing is specified)
+- `resolve_workspace_root` back-fills a missing `workspace_root` from the project’s on-disk `project.json` metadata, so agent and plan requests from clients that omit it still get correct tool sandboxing
+- Git repository root detection added as an intermediate fallback (between explicit root and cwd): if `root` resolves to a git repo, the repo’s top-level folder name is used
+
+#### Web UI — Chat-First Navigation (WB-2)
+- The **Chat / 对话** section is now the default landing page when the Web UI loads
+- Sidebar reordered: 对话, Skills, 记忆, 项目 are primary navigation items; Launch, 后端配置, 服务, 状态 are grouped below a separator as admin items
+- `DOMContentLoaded` now calls `renderWebSessionList()` and `loadChatSkills()` directly so the session list and skill selector are populated without requiring manual navigation
+
+#### Web UI — Composer Controls Convergence (WB-5)
+- The chat composer toolbar is now a clean two-row layout matching the VS Code extension firstscreen
+- **Primary row** (always visible): mode switcher (Chat / Agent / Plan), model selector, ⚙ gear button, send button
+- **Secondary panel** (collapsed by default, toggled by ⚙): project selector, add-directory button, RAG toggle, Memory toggle, Skill selector, refresh-models button, clear-conversation button
+- The gear button highlights in blue when the secondary panel is open, providing clear affordance
+
+#### Release — VSIX Packaging + Smoke-Test Script (RL-4 / VS-8)
+- `scripts/package-extension.sh` — fully automated VSIX build: resolves `baseContentUrl` from `package.json`, outputs to `dist/`, prints file size
+- `--install` flag auto-installs the built VSIX into the running VS Code instance via the `code` CLI
+- Prints a comprehensive smoke-test checklist covering: webview loading, workspace badge, composer send, activity strip, agent streaming, file changeset, approval card, and right-click context menu
+- Extension PNG icon added (`media/nexus.png`) — VSIX packaging requires PNG; SVG is kept for sidebar
+- Redundant `activationEvents` entries removed from `package.json` (VS Code generates these automatically from contribution declarations)
+
+#### Agent Runtime — Structured Task State and Audit Metadata (AG-1 / AG-4 / SEC-6 / SEC-7)
+- Agent and Plan streams now emit structured `task_state` events (`pending`, `inspecting`, `planning`, `editing`, `waiting_approval`, `completed`, `cancelled`, `errored`) so Web UI and the VS Code extension share the same lifecycle language
+- Tool calls and results now include lightweight `audit` payloads and `source_type` metadata; matching `audit_log` SSE events are emitted for structured troubleshooting
+- Tool results injected back into the model are prefixed with source guardrails (“verified tool output”, “external content”) to reduce prompt-injection risk
+
+#### Agent Runtime — Task Cancellation (AG-5)
+- `/v1/nexus/cancel` propagates into approval waits and tool execution rather than only stopping the client-side stream
+- `run_command` is executed through an async subprocess path that can be terminated when a task is cancelled
+- Agent loops check cancellation before LLM calls, during approval gates, and before finishing summaries
+
+#### VS Code Extension — Tool Approval UI (SEC-5)
+- Agent mode pauses on `run_command`, `write_file`, and `str_replace` and surfaces an **Allow / Deny** card in the activity strip
+- Approval decisions are POSTed to `/v1/nexus/approve`; the task resumes from the same step rather than forcing a full retry
+- Approval waits honor task cancellation and a 60-second timeout
+
+#### VS Code Extension — Task-Start Git Rollback (ED-5)
+- Git HEAD SHA is captured at task start and included in the `done` SSE event
+- `Reject` / `Reject all` restores tracked files from the captured SHA and deletes newly created files
+
+#### VS Code Extension — Unified Changeset Panel (VS-9 / ED-4)
+- A session-level changeset panel above the composer accumulates all `file_change` events across the entire task session
+- **Accept all** dismisses the panel; **Revert all** runs `git checkout <sha> -- path` for every changed file
+- Per-file rows show filename, path, `+N / -N` stat, an inline diff button, and an individual revert button
+
+#### Web UI — Activity Strip (AG-2 / WB-1)
+- Bottom-anchored animated activity bar shows “Thinking…”, “Working · tool name”, and tool activity during streaming; hidden on completion — matches the VS Code extension’s Noodling bar
+
+### Changed
+- Web UI `#sec-chat` is now the default active section (replaces `#sec-launch`)
+- Composer toolbar reduced from 8 visible controls to 4 (primary row); remaining controls moved to the collapsible secondary panel
+- Extension `package.json`: icon changed from `media/nexus.svg` to `media/nexus.png`
 
 ---
 
