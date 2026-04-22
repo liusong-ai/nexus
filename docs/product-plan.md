@@ -122,11 +122,11 @@ Ensure search, context, and tool execution always bind to the active project wit
 
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
-| PI-1 | Consolidate project resolution into shared helper logic across surfaces | P0 | In progress | CLI/Web/UI/extension derive the same project identity from the same rules |
+| PI-1 | Consolidate project resolution into shared helper logic across surfaces | P0 | Done | Shared helper in `nexus/core/project.py` now drives CLI/server project resolution |
 | PI-2 | Detect stale or empty indexes and surface actionable warnings | P0 | Done | Users see “index missing / stale / empty” instead of wrong answers |
 | PI-3 | Add index health endpoint with file count, node count, manifest age, last rebuild | P1 | Done | Frontends can render project health state |
 | PI-4 | Add automatic re-index recommendations after repo changes | P1 | Planned | Agent can recommend or trigger safe re-index flow |
-| PI-5 | Add tests for multi-workspace, nested git repo, and invalid-root cases | P0 | Planned | Routing failures are caught before release |
+| PI-5 | Add tests for multi-workspace, nested git repo, and invalid-root cases | P0 | In progress | Routing failures are caught before release |
 
 ## WS3. Agent Experience Model
 
@@ -187,7 +187,7 @@ Move the extension from a powerful sidebar prototype to a credible IDE-native co
 | VS-5 | Promote diff-first apply workflow; demote snippet-level actions | P0 | In progress | Code application feels closer to Claude/Codex review flows |
 | VS-6 | Replace visible workspace debug line with a product view + optional debug overlay | P1 | Done | Top bar becomes lighter while preserving troubleshooting access |
 | VS-7 | Improve session history: grouping, search, pinning, workspace metadata | P2 | Planned | History scales beyond simple chronological list |
-| VS-8 | Add extension-side validation and smoke tests | P1 | Planned | Release candidates can be checked automatically |
+| VS-8 | Add extension-side validation and smoke tests | P1 | Done | VSIX packaging script includes repeatable smoke checklist |
 
 ## WS5. Web UI Alignment
 
@@ -212,7 +212,7 @@ Keep Web UI and VS Code consistent enough that users do not feel like they are l
 | ID | Task | Priority | Status | Exit criteria |
 |---|---|---|---|---|
 | WB-1 | Align thinking states and activity summaries with extension | P0 | In progress | Web UI and extension use the same process language |
-| WB-2 | Separate admin panels from conversation-first views | P1 | Planned | Users chat first, administer second |
+| WB-2 | Separate admin panels from conversation-first views | P1 | Done | Web UI now lands in chat-first mode and pushes admin controls behind secondary navigation |
 | WB-3 | Improve project/index health surfaces with actionable states | P1 | Planned | Index failures become obvious and recoverable |
 | WB-4 | Bring patch/apply/review affordances closer to extension semantics | P2 | In progress | Cross-surface code editing feels coherent |
 
@@ -242,7 +242,7 @@ Make the product shippable and maintainable, not just demoable.
 | RL-1 | Create product acceptance matrix for CLI, Web UI, extension, MCP, API | P0 | Done | Every release candidate runs through the same checklist |
 | RL-2 | Add regression tests for routing, index health, diff apply, session restore | P0 | In progress | Current critical failures become test-covered |
 | RL-3 | Add structured debug logging modes for project routing and tool execution | P1 | In progress | Troubleshooting no longer requires ad hoc UI instrumentation |
-| RL-4 | Add packaging checklist for VSIX build, install, and smoke verification | P1 | Planned | Extension release can be repeated with low friction |
+| RL-4 | Add packaging checklist for VSIX build, install, and smoke verification | P1 | Done | `scripts/package-extension.sh` provides packaging/install flow and smoke checklist |
 | RL-5 | Add issue labels / docs for “grounding”, “routing”, “UX”, “editor integration”, “release” | P2 | Planned | Ongoing work stays organized |
 
 ## Milestones

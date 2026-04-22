@@ -107,6 +107,52 @@ function syncDebugOverlay() {
   els.topbarDebug.classList.toggle("hidden", !state.showDebugOverlay);
 }
 
+function assistantHasMeaningfulState(message) {
+  if (!message || message.role !== "assistant") return false;
+  if ((message.content || "").trim()) return true;
+  if ((message.thinking || "").trim()) return true;
+  if ((message.events || []).length) return true;
+  if ((message.fileChanges || []).length) return true;
+  if (message.worktreeSnapshot) return true;
+  return false;
+}
+
+function normalizeAssistantMessages() {
+  if (state.streaming || !state.messages.length) return;
+  const now = Date.now();
+  let changed = false;
+  const normalized = [];
+
+  for (const message of state.messages) {
+    if (message.role !== "assistant") {
+      normalized.push(message);
+      continue;
+    }
+
+    const meaningful = assistantHasMeaningfulState(message);
+    if (!meaningful && !message.finishedAt) {
+      changed = true;
+      continue;
+    }
+
+    if (meaningful && !message.finishedAt) {
+      normalized.push({
+        ...message,
+        finishedAt: now,
+        canRetry: message.canRetry ?? true,
+      });
+      changed = true;
+      continue;
+    }
+
+    normalized.push(message);
+  }
+
+  if (changed) {
+    state.messages = normalized;
+  }
+}
+
 function getLastAssistantMessage() {
   return [...state.messages].reverse().find((message) => message.role === "assistant") || null;
 }
@@ -391,6 +437,7 @@ function renderContextChips() {
 // --- Full rebuild (preserves <details> open state) ---
 
 function renderMessages() {
+  normalizeAssistantMessages();
   const { scrollTop, scrollHeight, clientHeight } = els.messages;
   const wasNearBottom = scrollHeight - scrollTop - clientHeight < 80;
   const prevScrollTop = scrollTop;
@@ -563,12 +610,13 @@ function renderThinkingStatus(message, events, complete) {
   const hasThinkingText = Boolean((message.thinking || "").trim());
   const latestTaskState = getLatestTaskState(events);
   const activityEntries = getAgentActivityEntries(events);
+  const auditEntries = getAuditEntries(events);
   if (!complete) {
     // Activity shown in bottom strip — no inline block while streaming
     return "";
   }
 
-  if (!hasThinkingText && !activityEntries.length) return "";
+  if (!hasThinkingText && !activityEntries.length && !auditEntries.length) return "";
 
   const metaParts = [latestTaskState?.title || "Completed"];
   if (activityEntries.length) {
@@ -580,6 +628,9 @@ function renderThinkingStatus(message, events, complete) {
   const activityLog = activityEntries.length
     ? renderAgentActivityLog(activityEntries)
     : "";
+  const auditLog = state.showDebugOverlay && auditEntries.length
+    ? renderAuditLog(auditEntries)
+    : "";
 
   return `<details class="thinking thinking-disclosure complete">
     <summary class="thinking-disclosure-toggle">
@@ -589,6 +640,7 @@ function renderThinkingStatus(message, events, complete) {
     </summary>
     ${thinkingBody}
     ${activityLog}
+    ${auditLog}
   </details>`;
 }
 
@@ -742,6 +794,18 @@ function getAgentActivityEntries(events) {
     .filter((entry) => entry.summary);
 }
 
+function getAuditEntries(events) {
+  return (events || [])
+    .filter((event) => event?.type === "audit_log")
+    .map((event) => ({
+      kind: event.kind || "tool",
+      tool: event.tool || "",
+      sourceType: event.source_type || "",
+      duration: event.duration_ms ? formatDuration(event.duration_ms) : "",
+      preview: normalizeContentSpacing(event.result_preview || ""),
+    }));
+}
+
 function renderAgentActivityLog(entries) {
   const maxVisible = 8;
   const visible = entries.slice(-maxVisible);
@@ -753,6 +817,25 @@ function renderAgentActivityLog(entries) {
       ${visible.map((entry) => `<div class="think-step done compact"><span class="thinking-status-icon done mini"></span><span class="think-step-text">${escapeHtml(entry.summary)}</span>${entry.duration ? `<span class="think-step-duration">${escapeHtml(entry.duration)}</span>` : ""}</div>`).join("")}
     </div>
   </div>`;
+}
+
+function renderAuditLog(entries) {
+  if (!entries.length) return "";
+  return `<details class="thinking-activity audit-disclosure">
+    <summary class="step-drawer-toggle">Debug trace · ${entries.length}</summary>
+    <div class="think-steps activity-steps">
+      ${entries
+        .map(
+          (entry) => `<div class="think-step done compact">
+            <span class="thinking-status-icon done mini"></span>
+            <span class="think-step-text">${escapeHtml(entry.tool || entry.kind)}</span>
+            <span class="think-step-duration">${escapeHtml([entry.sourceType, entry.duration].filter(Boolean).join(" · "))}</span>
+            ${entry.preview ? `<div class="think-step-meta">${escapeHtml(entry.preview)}</div>` : ""}
+          </div>`
+        )
+        .join("")}
+    </div>
+  </details>`;
 }
 
 function renderPlanQueue(steps, events) {
@@ -1335,6 +1418,9 @@ window.addEventListener("message", (event) => {
         els.indexWorkspace.dataset.workspacePath = message.workspacePath;
         state.workspacePath = message.workspacePath;
       }
+      normalizeAssistantMessages();
+      renderMessages();
+      updateModeHint();
       break;
     case "projectHealth":
       state.projectHealth = message.health || null;
@@ -1491,6 +1577,7 @@ window.addEventListener("message", (event) => {
         state.currentSessionId = s.id;
         if (s.mode) setMode(s.mode);
         state.streaming = false;
+        normalizeAssistantMessages();
         updateSendButton();
         renderMessages();
         renderSessionsList();
@@ -2175,7 +2262,7 @@ document.getElementById("sessionsList")?.addEventListener("click", (e) => {
 vscode.postMessage({ type: "ready" });
 
 window.setInterval(() => {
-  if (state.messages.some((message) => message.role === "assistant" && message.startedAt && !message.finishedAt)) {
+  if (state.streaming && state.messages.some((message) => message.role === "assistant" && message.startedAt && !message.finishedAt)) {
     renderMessages();
   }
 }, 1000);

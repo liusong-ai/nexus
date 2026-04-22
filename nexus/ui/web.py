@@ -2044,8 +2044,10 @@ async function _handleAgentStream(resp, els, mode) {
         els.stopThinking(mode === 'plan' ? 'Plan completed' : 'Completed')
         _finishAgentIndicator()
         if (fullText) {
-          const worktree = await _loadWorktreeSummary()
-          if (worktree) _getResultDiv().insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
+          if (!fileChanges.length) {
+            const worktree = await _loadWorktreeSummary()
+            if (worktree) _getResultDiv().insertAdjacentHTML('beforeend', _renderWorktreeCard(worktree))
+          }
           _chatHistory.push({role:'assistant', content: fullText})
         }
         saveCurrentSession()

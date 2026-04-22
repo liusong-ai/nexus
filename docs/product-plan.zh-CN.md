@@ -86,7 +86,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | PI-2 | 识别 stale / empty index，给出明确 UI 状态 | P0 | ✅ 已完成 | 用户能看到"索引缺失/空/过期"的明确状态 |
 | PI-3 | index health 接口：文件数、节点数、manifest 时间 | P1 | ✅ 已完成 | 前端可以稳定展示项目索引健康度 |
 | PI-4 | 仓库发生变化时给出重建索引建议 | P1 | 📋 计划中 | 索引失效时有明确恢复路径 |
-| PI-5 | 多工作区、嵌套 git repo、非法 root 测试 | P0 | 📋 计划中 | 关键路由错误在发布前可被拦住 |
+| PI-5 | 多工作区、嵌套 git repo、非法 root 测试 | P0 | 🔄 进行中 | 关键路由错误在发布前可被拦住 |
 | PI-6 | Web UI 从服务端 project meta 同步 workspace_root，不再依赖 localStorage | P0 | ✅ 已完成 | Web UI 选 CLI 索引的项目时 workspace_root 始终正确 |
 
 ---
@@ -139,7 +139,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | WB-1 | Web UI 思考态和活动摘要与扩展对齐 | P0 | ✅ 已完成 | 底部 activity strip 两端一致，thinking block 折叠展示 |
 | WB-2 | 将后台管理与日常对话进一步解耦 | P1 | ✅ 已完成 | Chat 设为默认落地页，nav 重排（对话/Skills/记忆在前，管理项后移） |
 | WB-3 | 强化项目/索引健康状态展示 | P1 | 📋 计划中 | 索引失败和项目状态一眼可见 |
-| WB-4 | 补齐与扩展一致的 patch/apply/review 语义 | P2 | 📋 计划中 | 跨端编辑体验不割裂 |
+| WB-4 | 补齐与扩展一致的 patch/apply/review 语义 | P2 | 🔄 进行中 | 跨端编辑体验不割裂 |
 | WB-5 | **Web UI Composer 控制项收敛**，与扩展首屏保持一致 | P1 | ✅ 已完成 | RAG/记忆/Skill/目录 移入 ⚙ 次级面板，主 toolbar 只保留 mode/model/send |
 
 ---

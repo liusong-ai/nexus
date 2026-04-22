@@ -27,12 +27,17 @@ def resolve_project_name(
 
     if root:
         resolved = Path(root).expanduser().resolve()
-        name = resolved.name.strip()
+        lookup = resolved.parent if resolved.is_file() else resolved
+        if resolved.is_file():
+            git_root = _git_toplevel(lookup)
+            if git_root:
+                return git_root.name
+        name = lookup.name.strip()
         if name:
             return name
 
         # root path resolved to something without a name (e.g. filesystem root)
-        git_root = _git_toplevel(resolved)
+        git_root = _git_toplevel(lookup)
         if git_root:
             return git_root.name
 

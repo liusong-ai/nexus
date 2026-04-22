@@ -9,6 +9,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+#### Core — Project Routing Hardening (PI-5)
+- `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself
+- If a file lives inside a Git repository, project-name inference prefers the Git top-level folder name, improving routing for nested files and editor-driven requests
+- Added dedicated regression coverage for explicit project names, directory paths, file paths, metadata backfill, and Git top-level fallback
+
+### Changed
+
+#### VS Code Extension — Session Recovery + Cleaner Chrome
+- Removed the always-visible workspace root/source strip from the top of the sidebar so the composer opens into a cleaner chat-first layout
+- Assistant message recovery now normalizes stale session state on load: empty assistant placeholders are discarded, and meaningful unfinished assistant messages are marked completed instead of rendering an idle `Working…` state on startup
+- The extension now only refreshes streaming assistant timers while an active request is in flight, preventing “phantom working” indicators in restored idle sessions
+
+#### VS Code Extension — Debug Disclosure (AG-3)
+- Detailed audit traces are now disclosed only inside debug mode as a `Debug trace` section under `Thought process`, rather than mixing low-level tool metadata into the default answer view
+
+#### Web UI — Review Changes Convergence (WB-4)
+- When a response already includes structured `file_change` cards, the Web UI no longer appends a second worktree card for the same turn, reducing duplicate change-review surfaces
+
 ### Planned
 - Integration tests (requires running backend)
 - `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation

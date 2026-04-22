@@ -1273,11 +1273,6 @@ class NexusViewProvider {
         </button>
         </div>
       </div>
-      <!-- Debug overlay: hidden by default, toggled via settings -->
-      <div class="topbar-debug hidden" id="topbarDebug">
-        <div id="workspaceRoot" class="topbar-root">No workspace root</div>
-        <div id="workspaceSource" class="topbar-root-source">No source</div>
-      </div>
     </div>
 
     <!-- Sessions history panel (overlay) -->
