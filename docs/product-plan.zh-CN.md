@@ -82,7 +82,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 
 | ID | 任务 | 优先级 | 状态 | 完成标准 |
 |---|---|---|---|---|
-| PI-1 | 将项目解析逻辑沉淀为共享 helper | P0 | 🔄 进行中 | CLI/Web/UI/扩展从同一规则推导项目身份 |
+| PI-1 | 将项目解析逻辑沉淀为共享 helper | P0 | ✅ 已完成 | `nexus/core/project.py` — CLI/server 统一调用，server 兼容从 project.json meta 回填 workspace_root |
 | PI-2 | 识别 stale / empty index，给出明确 UI 状态 | P0 | ✅ 已完成 | 用户能看到"索引缺失/空/过期"的明确状态 |
 | PI-3 | index health 接口：文件数、节点数、manifest 时间 | P1 | ✅ 已完成 | 前端可以稳定展示项目索引健康度 |
 | PI-4 | 仓库发生变化时给出重建索引建议 | P1 | 📋 计划中 | 索引失效时有明确恢复路径 |
@@ -108,7 +108,7 @@ Nexus 最终应成为一个值得信赖的本地代码代理产品，它应该�
 | AG-9 | reasoning_content 渲染为可折叠 Thought 区块 | P0 | ✅ 已完成 | 思维链内容折叠展示，不污染主回答流 |
 | AG-10 | **agent loop 改流式 LLM 调用（stream: True）** | P0 | ✅ 已完成 | LLM 思考期间 token 实时流出，消除静止感 |
 | AG-11 | **系统提示语言与用户语言一致（中文用户发中文系统提示）** | P1 | ✅ 已完成 | 中文模型（Qwen 系列）指令遵从质量提升 |
-| AG-12 | 模型能力检测：无 function calling 时降级到纯文本模式 | P1 | 📋 计划中 | 旧模型不再静默失败或死循环 |
+| AG-12 | 模型能力检测：无 function calling 时降级到纯文本模式 | P1 | ✅ 已完成 | `_probe_tool_support()` 探测缓存，文本模式 ReAct 用 `<tool_call>` XML 格式 |
 
 ---
 

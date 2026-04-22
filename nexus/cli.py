@@ -34,14 +34,8 @@ def _load_config(config_path: str | None) -> "NexusConfig":
 
 
 def _resolve_project_name(project: str | None, root: str | Path | None = None) -> str:
-    candidate = (project or "").strip()
-    if candidate:
-        return candidate
-    if root:
-        root_name = Path(root).expanduser().resolve().name.strip()
-        if root_name:
-            return root_name
-    return Path.cwd().resolve().name
+    from nexus.core.project import resolve_project_name
+    return resolve_project_name(project, root, fallback_cwd=True)
 
 
 def _find_available_port(host: str, preferred: int, attempts: int = 20) -> int:

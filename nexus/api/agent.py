@@ -334,6 +334,144 @@ TOOL_DEFS: list[dict] = [
 ]
 
 
+# ── Model capability detection ───────────────────────────────────────────────
+
+# Cached per model: True = native function-calling, False = text-mode ReAct
+_MODEL_TOOL_SUPPORT: dict[str, bool] = {}
+
+# Injected into system prompt for text-mode ReAct (no native tool calling)
+_TEXT_REACT_SYSTEM_ADDENDUM = """
+## Tool Use
+
+You have access to tools. Call them using this exact XML format (one or more per response):
+<tool_call>
+{"name": "TOOL_NAME", "arguments": {"arg1": "value1", "arg2": "value2"}}
+</tool_call>
+
+Wait for the tool results to appear before giving your final answer. Do NOT invent results.
+
+### Available Tools
+
+**inspect_repository** — Inspect workspace root and return a verified repository summary.
+  args: path (str), max_depth (int 1-3)
+
+**search_code** — Semantic search over indexed codebase. Returns relevant code snippets.
+  args: query (str, required), project (str), top_k (int, default 5)
+
+**read_file** — Read file contents.
+  args: path (str, required), start_line (int), end_line (int)
+
+**list_directory** — List directory entries.
+  args: path (str, default "."), show_hidden (bool)
+
+**run_command** — Execute shell command and return stdout/stderr.
+  args: command (str, required), cwd (str), timeout (int, default 30)
+
+**git_status** — Show git working tree status.
+  args: path (str)
+
+**git_log** — Show recent git commits.
+  args: path (str), n (int, default 20), branch (str)
+
+**git_diff** — Show git diff.
+  args: path (str), ref (str), file_path (str)
+
+**web_search** — DuckDuckGo search. Returns titles, URLs, snippets.
+  args: query (str, required), max_results (int, default 6)
+
+**fetch_url** — Fetch and return text content of a URL.
+  args: url (str, required)
+
+**remember** — Store a memory for future recall.
+  args: content (str, required), type (str: fact|decision|note)
+
+**recall** — Retrieve relevant memories by semantic similarity.
+  args: query (str, required), limit (int, default 5)
+
+**write_file** — Write content to a file (creates or overwrites). Returns a diff.
+  args: path (str, required), content (str, required)
+
+**str_replace** — Replace exact string in a file. Returns a diff.
+  args: path (str, required), old_str (str, required), new_str (str, required)
+
+**sql_query** — Execute SQL query against a database.
+  args: connection (str, required), query (str, required), max_rows (int, default 50)
+"""
+
+_TOOL_CALL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
+_TOOL_CALL_STRIP_RE = re.compile(r"<tool_call>.*?</tool_call>", re.DOTALL)
+
+
+async def _probe_tool_support(model: str, oai_url: str, headers: dict) -> bool:
+    """Return True if the backend accepts tool definitions for this model.
+
+    Caches the result per model name for the lifetime of the process.
+    """
+    if model in _MODEL_TOOL_SUPPORT:
+        return _MODEL_TOOL_SUPPORT[model]
+
+    probe = {
+        "model": model,
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "_capability_probe",
+                    "description": "probe",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+        "tool_choice": "auto",
+        "max_tokens": 1,
+        "stream": False,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            resp = await client.post(oai_url, json=probe, headers=headers)
+        if resp.status_code in (400, 422, 501):
+            body = resp.text.lower()
+            no_tool_signals = (
+                "tool",
+                "function",
+                "not support",
+                "unsupport",
+                "unknown field",
+                "does not support",
+                "invalid",
+            )
+            if any(k in body for k in no_tool_signals):
+                _MODEL_TOOL_SUPPORT[model] = False
+                log.info("Model %r: native tool calling not supported — text-mode ReAct enabled", model)
+                return False
+    except Exception:
+        pass  # network error / timeout: assume supported, fail at call time
+
+    _MODEL_TOOL_SUPPORT[model] = True
+    return True
+
+
+def _parse_text_tool_calls(text: str) -> list[tuple[str, dict[str, Any]]]:
+    """Extract (tool_name, args_dict) pairs from <tool_call> XML blocks."""
+    results: list[tuple[str, dict[str, Any]]] = []
+    for m in _TOOL_CALL_RE.finditer(text):
+        try:
+            obj = json.loads(m.group(1))
+        except json.JSONDecodeError:
+            continue
+        name = obj.get("name", "")
+        args = obj.get("arguments", obj.get("args", {}))
+        if name and isinstance(args, dict):
+            results.append((name, args))
+    return results
+
+
+def _strip_tool_call_blocks(text: str) -> str:
+    """Remove <tool_call> ... </tool_call> blocks and clean up surrounding whitespace."""
+    return _TOOL_CALL_STRIP_RE.sub("", text).strip()
+
+
 # ── Tool executor ─────────────────────────────────────────────────────────────
 
 def _visible_entries(path: Path) -> list[Path]:
@@ -1145,6 +1283,11 @@ async def agent_stream(
     if system_extra:
         system_msg += "\n\n" + system_extra
 
+    # Probe model for native tool-calling support (cached per model)
+    supports_tools = await _probe_tool_support(model, oai_url, headers)
+    if not supports_tools:
+        system_msg += _TEXT_REACT_SYSTEM_ADDENDUM
+
     working_messages = [{"role": "system", "content": system_msg}] + list(messages)
 
     # Register task for cancel support; capture git snapshot for rollback
@@ -1198,13 +1341,14 @@ async def agent_stream(
                 return
 
             working_messages = _compact_working_messages(working_messages)
-            payload = {
+            payload: dict[str, Any] = {
                 "model": model,
                 "messages": working_messages,
-                "tools": TOOL_DEFS,
-                "tool_choice": "auto",
                 "stream": True,
             }
+            if supports_tools:
+                payload["tools"] = TOOL_DEFS
+                payload["tool_choice"] = "auto"
 
             accumulated_text = ""
             accumulated_thinking = ""
@@ -1244,7 +1388,10 @@ async def agent_stream(
                             text_delta = delta.get("content") or ""
                             if text_delta:
                                 accumulated_text += text_delta
-                                yield _sse("text", {"content": text_delta})
+                                if supports_tools:
+                                    # native mode: stream tokens immediately
+                                    yield _sse("text", {"content": text_delta})
+                                # text-mode: buffer; emit cleaned text after parsing
 
                             for tc_delta in delta.get("tool_calls") or []:
                                 idx = tc_delta.get("index", 0)
@@ -1277,40 +1424,73 @@ async def agent_stream(
 
             working_messages.append(message)
 
-            tool_calls = message.get("tool_calls") or []
-            if not tool_calls or finish in ("stop", "end_turn", "length"):
-                break
+            # ── Text-mode ReAct: parse tool calls from plain text ─────────────
+            if not supports_tools:
+                text_calls = _parse_text_tool_calls(accumulated_text)
+                visible_text = _strip_tool_call_blocks(accumulated_text)
+                if visible_text:
+                    yield _sse("text", {"content": visible_text})
+                if not text_calls:
+                    break  # no tool calls found — final answer reached
+                # Build parsed list in the shared format (tc_id, name, summary, args, started_at)
+                parsed = []
+                for i, (t_name, t_args) in enumerate(text_calls):
+                    tc_id = f"txt-{_iteration}-{i}"
+                    started_at = time.time()
+                    summary = _tool_summary(t_name, t_args)
+                    parsed.append((tc_id, t_name, summary, t_args, started_at))
+                    yield _sse(
+                        "tool_call",
+                        {
+                            "id": tc_id,
+                            "name": t_name,
+                            "summary": summary,
+                            "args": t_args,
+                            "started_at": started_at,
+                            "audit": _tool_audit_payload(t_name, t_args, started_at=started_at),
+                        },
+                    )
+                    yield _sse(
+                        "audit_log",
+                        {"kind": "tool_call", **_tool_audit_payload(t_name, t_args, started_at=started_at)},
+                    )
+                    yield _task_state_event(lang, _task_phase_for_tool(t_name), summary)
+            else:
+                # ── Native function-calling mode ──────────────────────────────
+                tool_calls = message.get("tool_calls") or []
+                if not tool_calls or finish in ("stop", "end_turn", "length"):
+                    break
 
-            parsed: list[tuple[str, str, str, dict[str, Any], float]] = []
-            for tc in tool_calls:
-                fn = tc.get("function", {})
-                tool_name = fn.get("name", "")
-                try:
-                    tool_args = json.loads(fn.get("arguments", "{}"))
-                except json.JSONDecodeError:
-                    tool_args = {}
-                started_at = time.time()
-                summary = _tool_summary(tool_name, tool_args)
-                parsed.append((tc.get("id", ""), tool_name, summary, tool_args, started_at))
-                yield _sse(
-                    "tool_call",
-                    {
-                        "id": tc.get("id", ""),
-                        "name": tool_name,
-                        "summary": summary,
-                        "args": tool_args,
-                        "started_at": started_at,
-                        "audit": _tool_audit_payload(tool_name, tool_args, started_at=started_at),
-                    },
-                )
-                yield _sse(
-                    "audit_log",
-                    {
-                        "kind": "tool_call",
-                        **_tool_audit_payload(tool_name, tool_args, started_at=started_at),
-                    },
-                )
-                yield _task_state_event(lang, _task_phase_for_tool(tool_name), summary)
+                parsed = []
+                for tc in tool_calls:
+                    fn = tc.get("function", {})
+                    tool_name = fn.get("name", "")
+                    try:
+                        tool_args = json.loads(fn.get("arguments", "{}"))
+                    except json.JSONDecodeError:
+                        tool_args = {}
+                    started_at = time.time()
+                    summary = _tool_summary(tool_name, tool_args)
+                    parsed.append((tc.get("id", ""), tool_name, summary, tool_args, started_at))
+                    yield _sse(
+                        "tool_call",
+                        {
+                            "id": tc.get("id", ""),
+                            "name": tool_name,
+                            "summary": summary,
+                            "args": tool_args,
+                            "started_at": started_at,
+                            "audit": _tool_audit_payload(tool_name, tool_args, started_at=started_at),
+                        },
+                    )
+                    yield _sse(
+                        "audit_log",
+                        {
+                            "kind": "tool_call",
+                            **_tool_audit_payload(tool_name, tool_args, started_at=started_at),
+                        },
+                    )
+                    yield _task_state_event(lang, _task_phase_for_tool(tool_name), summary)
 
             if cancel_event and cancel_event.is_set():
                 yield _task_state_event(lang, "cancelled", "Task cancelled by user." if lang != "zh" else "任务已被用户取消")
@@ -1391,6 +1571,7 @@ async def agent_stream(
                 else:
                     result_map[tc_id] = outcome[1]
 
+            text_mode_result_parts: list[str] = []
             for tc_id, tool_name, summary, tool_args, started_at in parsed:
                 result = result_map[tc_id]
                 duration_ms = int((time.time() - started_at) * 1000)
@@ -1446,11 +1627,29 @@ async def agent_stream(
                             )
                     except (json.JSONDecodeError, TypeError):
                         pass
+
+                if supports_tools:
+                    # Native mode: each result is a separate `role: tool` message
+                    working_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc_id,
+                            "content": _tool_result_guardrail(tool_name, result),
+                        }
+                    )
+                else:
+                    # Text mode: collect results to inject as a single user message
+                    text_mode_result_parts.append(
+                        f'<tool_result name="{tool_name}">\n'
+                        f"{_tool_result_guardrail(tool_name, result)}\n"
+                        f"</tool_result>"
+                    )
+
+            if not supports_tools and text_mode_result_parts:
                 working_messages.append(
                     {
-                        "role": "tool",
-                        "tool_call_id": tc_id,
-                        "content": _tool_result_guardrail(tool_name, result),
+                        "role": "user",
+                        "content": "Tool results:\n" + "\n".join(text_mode_result_parts),
                     }
                 )
 

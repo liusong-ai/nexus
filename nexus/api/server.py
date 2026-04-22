@@ -111,13 +111,8 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     # ── Routes ────────────────────────────────────────────────────────────────
 
     def _resolve_project(project: str | None = None, root: str | None = None) -> str:
-        candidate = (project or "").strip()
-        if candidate:
-            return candidate
-        root_candidate = (root or "").strip()
-        if root_candidate:
-            return Path(root_candidate).expanduser().resolve().name
-        return ""
+        from nexus.core.project import resolve_project_name
+        return resolve_project_name(project, root or None)
 
     def _project_dir(project: str) -> Path:
         return cfg.storage_path(project)
@@ -495,12 +490,13 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
         """Agent mode: LLM autonomously calls tools until task is complete."""
         from nexus.api.agent import agent_stream
         body = await request.json()
+        from nexus.core.project import resolve_workspace_root
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
-        workspace_root = body.get("workspace_root", "")
-        project = _resolve_project(body.get("project"), workspace_root)
-        if not workspace_root:
-            workspace_root = _load_project_meta(project).get("root", "")
+        workspace_root, project = resolve_workspace_root(
+            body.get("workspace_root"), body.get("project"),
+            _load_project_meta(_resolve_project(body.get("project"), body.get("workspace_root"))),
+        )
         task_id = body.get("task_id", "")
         require_approval = body.get("require_approval", False)
 
@@ -518,13 +514,14 @@ def create_app(config: NexusConfig | None = None) -> FastAPI:
     async def nexus_plan(request: Request):
         """Plan mode: generate a step-by-step plan, then execute each step with tools."""
         from nexus.api.agent import plan_stream
+        from nexus.core.project import resolve_workspace_root
         body = await request.json()
         messages = body.get("messages", [])
         model = body.get("model") or cfg.backend.llm_model
-        workspace_root = body.get("workspace_root", "")
-        project = _resolve_project(body.get("project"), workspace_root)
-        if not workspace_root:
-            workspace_root = _load_project_meta(project).get("root", "")
+        workspace_root, project = resolve_workspace_root(
+            body.get("workspace_root"), body.get("project"),
+            _load_project_meta(_resolve_project(body.get("project"), body.get("workspace_root"))),
+        )
         task_id = body.get("task_id", "")
 
         async def _gen():
