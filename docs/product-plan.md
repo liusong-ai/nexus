@@ -1,4 +1,4 @@
-# Nexus Productization Plan
+# Nexus Productization Plan 
 
 This document tracks the system-level roadmap for turning Nexus from a capable prototype into a stable, product-grade local coding assistant platform.
 
