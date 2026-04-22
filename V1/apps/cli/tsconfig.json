@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../../packages/types" },
+    { "path": "../../packages/event-protocol" },
+    { "path": "../../packages/task-state" },
+    { "path": "../../packages/query-engine" },
+    { "path": "../../packages/design-system" }
+  ]
+}

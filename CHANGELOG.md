@@ -11,6 +11,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+#### V1 Project Kickoff
+- Added a dedicated repository-root `V1/` workspace for the TypeScript-first rewrite instead of continuing the next-generation architecture inside the legacy Python package tree
+- Created a full `V1/docs/` planning set covering product plan, background, design system, event protocol, task state, permission model, bootstrap/runtime, tool system, state store, services layer, terminal UI architecture, review model, plugin SDK, multi-agent orchestration, sandbox model, model routing, ADR index, and implementation roadmap
+- Added the initial V1 monorepo scaffold with `apps/cli` and the first set of core `packages/*` directories and TypeScript workspace configuration
+
 #### Core — Project Routing Hardening (PI-5)
 - `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself
 - If a file lives inside a Git repository, project-name inference prefers the Git top-level folder name, improving routing for nested files and editor-driven requests

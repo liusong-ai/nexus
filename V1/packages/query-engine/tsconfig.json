@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../event-protocol" },
+    { "path": "../task-state" },
+    { "path": "../tool-runtime" },
+    { "path": "../services" }
+  ]
+}

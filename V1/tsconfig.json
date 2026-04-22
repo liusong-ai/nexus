@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/types" },
+    { "path": "./packages/event-protocol" },
+    { "path": "./packages/task-state" },
+    { "path": "./packages/permission-pipeline" },
+    { "path": "./packages/review-model" },
+    { "path": "./packages/project-routing" },
+    { "path": "./packages/design-system" },
+    { "path": "./packages/services" },
+    { "path": "./packages/tool-runtime" },
+    { "path": "./packages/query-engine" },
+    { "path": "./apps/cli" }
+  ]
+}
