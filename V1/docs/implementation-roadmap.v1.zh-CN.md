@@ -260,6 +260,7 @@ V1 的重要特色之一是：
   - `custom`
   - override key / scope 语义
   - approval timeout 语义
+  - TUI 已暴露 `once / task / session / workspace` allow scope 动作
 - `query-engine` 已进入第一版 Agent 底层闭环：
   - `/tool ...` 解析
   - `tool.call`
@@ -274,11 +275,19 @@ V1 的重要特色之一是：
 - 已补第二批真实工具：
   - `file.str_replace`
   - `shell.run`
+- 已补第三批真实工具：
+  - `workspace.list`
+  - `file.grep`
 - `review-model` 已进入第一版工作流实现：
   - `applyReviewGroup()`
   - `revertReviewGroup()`
   - 新文件删除型回滚
   - 旧文件内容恢复型回滚（需有 pre-change content）
+  - 单项 review apply / revert 后保留剩余项继续审阅
+- TUI review 已进入第一版逐项审阅：
+  - `j / k` 选择 review item
+  - `a / r` 处理选中项
+  - `A / R` 处理整个 review group
 - CLI 已具备 `run` 入口用于无 TUI 的底层链路验证
 - 尚未完成：
   - 完整 capability probe

@@ -1,5 +1,5 @@
 import type { QueryEvent } from "@nexus-v1/event-protocol";
-import type { ReviewGroup } from "@nexus-v1/review-model";
+import { summarizeReviewGroup, type ReviewGroup } from "@nexus-v1/review-model";
 import type { TaskLifecycleState } from "@nexus-v1/task-state";
 import type { MessageId, SessionId, TaskId } from "@nexus-v1/types";
 
@@ -40,6 +40,7 @@ export type ApprovalState = {
 
 export type ReviewState = {
   active: ReviewGroup | null;
+  selectedItemId: string | null;
 };
 
 export type AppState = {
@@ -85,9 +86,45 @@ export function createInitialState(): AppState {
       lastDecision: null
     },
     review: {
-      active: null
+      active: null,
+      selectedItemId: null
     },
     debugEnabled: false
+  };
+}
+
+function pruneReviewGroup(
+  active: ReviewGroup | null,
+  itemIds?: readonly string[],
+): ReviewState {
+  if (!active) {
+    return {
+      active: null,
+      selectedItemId: null
+    };
+  }
+
+  if (!itemIds || itemIds.length === 0) {
+    return {
+      active: null,
+      selectedItemId: null
+    };
+  }
+
+  const removed = new Set(itemIds);
+  const remainingItems = active.items.filter((item) => !removed.has(item.id));
+
+  if (remainingItems.length === 0) {
+    return {
+      active: null,
+      selectedItemId: null
+    };
+  }
+
+  const nextActive = summarizeReviewGroup(active.reviewId, active.taskId, remainingItems);
+  return {
+    active: nextActive,
+    selectedItemId: remainingItems[0]?.id ?? null
   };
 }
 
@@ -277,11 +314,33 @@ function reduce(state: AppState, event: QueryEvent): AppState {
         ...state,
         focus: "review",
         review: {
-          active: event.payload
+          active: event.payload,
+          selectedItemId: event.payload.items[0]?.id ?? null
+        }
+      };
+    case "review.preview":
+      if (!state.review.active || state.review.active.reviewId !== event.payload.reviewId) {
+        return state;
+      }
+      return {
+        ...state,
+        review: {
+          ...state.review,
+          selectedItemId: event.payload.itemId ?? state.review.selectedItemId
         }
       };
     case "review.applied":
     case "review.reverted":
+      {
+        const changed = event.payload.changed ?? 0;
+        const skipped = event.payload.skipped?.length ?? 0;
+        const affected = event.payload.affectedPaths?.slice(0, 2).join(", ");
+        const actionText =
+          event.type === "review.applied"
+            ? `Review ${event.payload.reviewId} applied (${changed} changed${skipped ? `, ${skipped} skipped` : ""}).`
+            : `Review ${event.payload.reviewId} reverted (${changed} changed${skipped ? `, ${skipped} skipped` : ""}).`;
+        const detailText = affected ? `${actionText} ${affected}` : actionText;
+        const nextReview = pruneReviewGroup(state.review.active, event.payload.itemIds);
       if (!state.review.active || state.review.active.reviewId !== event.payload.reviewId) {
         return {
           ...state,
@@ -290,10 +349,7 @@ function reduce(state: AppState, event: QueryEvent): AppState {
             {
               id: `msg_system_${event.payload.reviewId}_${event.type}` as MessageId,
               role: "system",
-              text:
-                event.type === "review.applied"
-                  ? `Review ${event.payload.reviewId} applied.`
-                  : `Review ${event.payload.reviewId} reverted.`,
+              text: detailText,
               completed: true
             }
           ]
@@ -301,23 +357,19 @@ function reduce(state: AppState, event: QueryEvent): AppState {
       }
       return {
         ...state,
-        focus: "composer",
+        focus: nextReview.active ? "review" : "composer",
         messages: [
           ...state.messages,
           {
             id: `msg_system_${event.payload.reviewId}_${event.type}` as MessageId,
             role: "system",
-            text:
-              event.type === "review.applied"
-                ? `Review ${event.payload.reviewId} applied.`
-                : `Review ${event.payload.reviewId} reverted.`,
+            text: detailText,
             completed: true
           }
         ],
-        review: {
-          active: null
-        }
+        review: nextReview
       };
+      }
     default:
       return state;
   }

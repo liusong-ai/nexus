@@ -179,6 +179,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - model-output `/tool ...` detection
   - first bounded multi-round tool loop
   - tool-result feedback reinjected as `tool` conversation messages
+- Extended the interactive approval flow in the TUI with scoped allow actions:
+  - `Y` → allow once
+  - `T` → allow for task
+  - `S` → allow for session
+  - `W` → allow for workspace
+  - `N` → deny
+- Extended the real workspace/file tool layer with:
+  - `workspace.list`
+  - `file.grep`
+- Extended the review flow from whole-review actions into selected-item review:
+  - `j / k` to navigate review items
+  - `a / r` to apply or revert the selected item
+  - `A / R` to apply or revert the full review
+- Improved `review-model` and `state-store` coordination so partial review actions keep remaining items active instead of clearing the whole review group
 
 ### Changed
 

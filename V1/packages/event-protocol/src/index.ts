@@ -171,8 +171,20 @@ export type EventPayloadMap = {
   "permission.cancelled": { requestId: RequestId };
   "review.changes": ReviewChangesPayload;
   "review.preview": { reviewId: ReviewId; itemId?: string };
-  "review.applied": { reviewId: ReviewId; itemIds?: string[] };
-  "review.reverted": { reviewId: ReviewId; itemIds?: string[] };
+  "review.applied": {
+    reviewId: ReviewId;
+    itemIds?: string[];
+    changed?: number;
+    skipped?: Array<{ itemId: string; reason: string }>;
+    affectedPaths?: string[];
+  };
+  "review.reverted": {
+    reviewId: ReviewId;
+    itemIds?: string[];
+    changed?: number;
+    skipped?: Array<{ itemId: string; reason: string }>;
+    affectedPaths?: string[];
+  };
   "audit.entry": { kind: string; sourceType?: "verified" | "documented" | "inferred"; message: string };
   "system.notice": { message: string; code?: string };
   "system.warning": { message: string; code?: string };

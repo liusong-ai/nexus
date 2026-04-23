@@ -31,6 +31,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Extended the V1 review layer from passive metadata into filesystem-backed apply/revert actions for file-change reviews
 - Extended the V1 permission layer with scope-aware overrides and timeout-ready request semantics
 - Extended the V1 query engine with the first bounded multi-round tool loop by detecting `/tool ...` directives in model output and reinjecting tool summaries into the conversation
+- Extended the V1 tool surface with:
+  - `workspace.list`
+  - `file.grep`
+- Extended the V1 TUI approval flow with scoped allow actions (`once / task / session / workspace`)
+- Extended the V1 review flow with selected-item navigation and per-item apply/revert, while preserving remaining review items in the store after partial actions
 
 #### Core — Project Routing Hardening (PI-5)
 - `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself

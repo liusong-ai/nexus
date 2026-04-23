@@ -32,7 +32,9 @@ export type ReviewActionResult = {
   reviewId: string;
   action: ReviewAction;
   itemIds: string[];
+  selectedCount: number;
   changed: number;
+  affectedPaths: string[];
   skipped: {
     itemId: string;
     reason: string;
@@ -73,6 +75,13 @@ export function previewReviewGroup(group: ReviewGroup): string {
   return `${filesLabel} · ${statLabel}`;
 }
 
+export function previewReviewItem(item: ReviewChange): string {
+  const statLabel = `+${item.insertions} -${item.deletions}`;
+  const kindLabel = item.kind === "file_change" ? "file" : item.kind;
+  const diffPreview = item.diff?.split(/\r?\n/).slice(0, 4).join("\n");
+  return [item.path, `${kindLabel} · ${statLabel}`, diffPreview].filter(Boolean).join("\n");
+}
+
 export async function applyReviewGroup(
   group: ReviewGroup,
   options?: ReviewActionOptions,
@@ -100,7 +109,9 @@ export async function applyReviewGroup(
     reviewId: group.reviewId,
     action: "applied",
     itemIds: items.map((item) => item.id),
+    selectedCount: items.length,
     changed,
+    affectedPaths: items.map((item) => item.path),
     skipped
   };
 }
@@ -157,7 +168,9 @@ export async function revertReviewGroup(
     reviewId: group.reviewId,
     action: "reverted",
     itemIds: items.map((item) => item.id),
+    selectedCount: items.length,
     changed,
+    affectedPaths: items.map((item) => item.path),
     skipped
   };
 }

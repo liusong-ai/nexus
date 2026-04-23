@@ -117,6 +117,16 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
     };
   }
 
+  if (toolName === "workspace.list") {
+    return {
+      toolName,
+      input: {
+        path: args[0] ?? "."
+      },
+      summary: `List entries under '${args[0] ?? "."}' in the current workspace.`
+    };
+  }
+
   if (toolName === "workspace.write-note") {
     return {
       toolName,
@@ -134,6 +144,17 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
         path: args[0] ?? ""
       },
       summary: `Read file '${args[0] ?? ""}' from the current workspace.`
+    };
+  }
+
+  if (toolName === "file.grep") {
+    return {
+      toolName,
+      input: {
+        pattern: args[0] ?? "",
+        path: args[1] ?? "."
+      },
+      summary: `Search for '${args[0] ?? ""}' under '${args[1] ?? "."}' in the current workspace.`
     };
   }
 

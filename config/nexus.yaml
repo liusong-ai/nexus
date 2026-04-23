@@ -91,3 +91,5 @@ query:
 storage:
   path: ~/.nexus/indexes
   type: chroma
+tools:
+  terminal_allow_all: false

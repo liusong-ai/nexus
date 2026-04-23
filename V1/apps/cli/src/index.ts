@@ -25,6 +25,7 @@ import { ToolRegistry, defineTool } from "@nexus-v1/tool-runtime";
 import {
   createPermissionOverrideKey,
   createPermissionResolution,
+  type PermissionScope,
   type PermissionOverride,
   type PermissionRequest,
   type PermissionResolution
@@ -170,6 +171,36 @@ function assertWorkspacePath(workspaceRoot: string, targetPath: string): string 
   return resolved;
 }
 
+async function collectWorkspaceFiles(root: string, relativeDir = ".", depth = 0): Promise<string[]> {
+  if (depth > 4) return [];
+
+  const resolvedDir = assertWorkspacePath(root, relativeDir);
+  const stat = await fs.stat(resolvedDir);
+  if (stat.isFile()) {
+    return [relativeDir.replace(/^\.\//, "")];
+  }
+  const entries = await fs.readdir(resolvedDir, { withFileTypes: true });
+  const results: string[] = [];
+
+  for (const entry of entries) {
+    if (entry.name === ".git" || entry.name === "node_modules" || entry.name === "dist") {
+      continue;
+    }
+
+    const entryRelative = path.join(relativeDir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...(await collectWorkspaceFiles(root, entryRelative, depth + 1)));
+      continue;
+    }
+
+    if (entry.isFile()) {
+      results.push(entryRelative.replace(/^\.\//, ""));
+    }
+  }
+
+  return results;
+}
+
 async function runShellCommand(command: string, cwd: string, signal?: AbortSignal) {
   return await new Promise<{
     code: number | null;
@@ -203,6 +234,41 @@ async function runShellCommand(command: string, cwd: string, signal?: AbortSigna
     });
   });
 }
+
+toolRegistry.register(
+  defineTool({
+    name: "workspace.list",
+    domain: "workspace",
+    description: "List visible entries under a workspace directory.",
+    riskProfile: {
+      riskLevel: "low",
+      readOnly: true,
+      writesData: false,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const relativePath =
+        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : ".";
+      const resolved = assertWorkspacePath(root, relativePath);
+      const entries = await fs.readdir(resolved, { withFileTypes: true });
+      const visibleEntries = entries
+        .filter((entry) => !entry.name.startsWith("."))
+        .map((entry) => `${entry.name}${entry.isDirectory() ? "/" : ""}`);
+      return {
+        status: "success",
+        summary: `Listed ${relativePath} (${visibleEntries.length} entries).`,
+        data: {
+          path: resolved,
+          entries: visibleEntries
+        }
+      };
+    }
+  })
+);
 
 toolRegistry.register(
   defineTool({
@@ -280,6 +346,74 @@ toolRegistry.register(
             source: "tool"
           }
         ]
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "file.grep",
+    domain: "file",
+    description: "Search for a text pattern across workspace files.",
+    riskProfile: {
+      riskLevel: "low",
+      readOnly: true,
+      writesData: false,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const pattern =
+        typeof input === "object" && input && "pattern" in input && typeof input.pattern === "string"
+          ? input.pattern.trim()
+          : "";
+      const relativePath =
+        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : ".";
+
+      if (!pattern) {
+        return {
+          status: "failed",
+          summary: "file.grep requires a non-empty pattern."
+        };
+      }
+
+      const files = await collectWorkspaceFiles(root, relativePath);
+      const matches: Array<{ path: string; line: number; text: string }> = [];
+
+      for (const relativeFile of files) {
+        const resolved = assertWorkspacePath(root, relativeFile);
+        let content = "";
+        try {
+          content = await fs.readFile(resolved, "utf8");
+        } catch {
+          continue;
+        }
+        const lines = content.split(/\r?\n/);
+        lines.forEach((line, index) => {
+          if (line.includes(pattern)) {
+            matches.push({
+              path: relativeFile,
+              line: index + 1,
+              text: line.trim()
+            });
+          }
+        });
+      }
+
+      return {
+        status: "success",
+        summary:
+          matches.length > 0
+            ? `Found ${matches.length} match(es) for '${pattern}'.`
+            : `No matches found for '${pattern}'.`,
+        data: {
+          pattern,
+          matches: matches.slice(0, 50)
+        }
       };
     }
   })
@@ -640,7 +774,7 @@ function createInteractiveApprovalController() {
     hasPending(): boolean {
       return Boolean(activeRequest && resolvePending);
     },
-    resolve(decision: "allow" | "deny", scope: "once" | "task" | "session" | "workspace" = "once"): boolean {
+    resolve(decision: "allow" | "deny", scope: PermissionScope = "once"): boolean {
       if (!activeRequest || !resolvePending) return false;
       const request = activeRequest;
       const resolve = resolvePending;
@@ -770,14 +904,34 @@ async function main(): Promise<void> {
     const store = createStore(createInitialState());
     const approvalController = createInteractiveApprovalController();
 
-    const onResolvePermission = (decision: "allow" | "deny"): void => {
-      approvalController.resolve(decision);
+    const onResolvePermission = (decision: "allow" | "deny", scope?: PermissionScope): void => {
+      approvalController.resolve(decision, scope);
     };
 
-    const onApplyReview = async (reviewId: string): Promise<void> => {
+    const onPreviewReview = (reviewId: string, itemId: string): void => {
+      store.dispatch(
+        createEvent(
+          "review.preview",
+          {
+            timestamp: asTimestampIso(new Date().toISOString()),
+            traceId: `trace_review_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId,
+            sessionId: (store.getState().session.id ?? `session_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").SessionId,
+            taskId: (store.getState().task.id ?? `task_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").TaskId,
+            sequence: 1,
+            source: "surface"
+          },
+          {
+            reviewId: reviewId as import("@nexus-v1/types").ReviewId,
+            itemId
+          }
+        )
+      );
+    };
+
+    const onApplyReview = async (reviewId: string, itemIds?: string[]): Promise<void> => {
       const active = store.getState().review.active;
       if (!active || active.reviewId !== reviewId) return;
-      const result = await applyReviewGroup(active);
+      const result = await applyReviewGroup(active, itemIds && itemIds.length > 0 ? { itemIds } : undefined);
       store.dispatch(
         createEvent(
           "review.applied",
@@ -791,16 +945,19 @@ async function main(): Promise<void> {
           },
           {
             reviewId: reviewId as import("@nexus-v1/types").ReviewId,
-            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {})
+            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {}),
+            changed: result.changed,
+            ...(result.skipped.length > 0 ? { skipped: result.skipped } : {}),
+            ...(result.affectedPaths.length > 0 ? { affectedPaths: result.affectedPaths } : {})
           }
         )
       );
     };
 
-    const onRevertReview = async (reviewId: string): Promise<void> => {
+    const onRevertReview = async (reviewId: string, itemIds?: string[]): Promise<void> => {
       const active = store.getState().review.active;
       if (!active || active.reviewId !== reviewId) return;
-      const result = await revertReviewGroup(active);
+      const result = await revertReviewGroup(active, itemIds && itemIds.length > 0 ? { itemIds } : undefined);
       store.dispatch(
         createEvent(
           "review.reverted",
@@ -814,7 +971,10 @@ async function main(): Promise<void> {
           },
           {
             reviewId: reviewId as import("@nexus-v1/types").ReviewId,
-            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {})
+            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {}),
+            changed: result.changed,
+            ...(result.skipped.length > 0 ? { skipped: result.skipped } : {}),
+            ...(result.affectedPaths.length > 0 ? { affectedPaths: result.affectedPaths } : {})
           }
         )
       );
@@ -844,7 +1004,7 @@ async function main(): Promise<void> {
       }
     };
 
-    render(createElement(App, { store, onSubmit, onResolvePermission, onApplyReview, onRevertReview }));
+    render(createElement(App, { store, onSubmit, onResolvePermission, onPreviewReview, onApplyReview, onRevertReview }));
     return;
   }
 

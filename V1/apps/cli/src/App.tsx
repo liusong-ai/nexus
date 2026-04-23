@@ -1,14 +1,17 @@
 import { Box, Text, useApp, useInput } from "ink";
 import { useEffect, useMemo, useState } from "react";
+import { previewReviewItem } from "@nexus-v1/review-model";
 import type { AppState, Store } from "@nexus-v1/state-store";
 import { designTokens } from "@nexus-v1/design-system";
+import type { PermissionScope } from "@nexus-v1/permission-pipeline";
 
 type AppProps = {
   store: Store;
   onSubmit(text: string): Promise<void>;
-  onResolvePermission(decision: "allow" | "deny"): void;
-  onApplyReview(reviewId: string): Promise<void>;
-  onRevertReview(reviewId: string): Promise<void>;
+  onResolvePermission(decision: "allow" | "deny", scope?: PermissionScope): void;
+  onPreviewReview(reviewId: string, itemId: string): void;
+  onApplyReview(reviewId: string, itemIds?: string[]): Promise<void>;
+  onRevertReview(reviewId: string, itemIds?: string[]): Promise<void>;
 };
 
 function Section(props: { title: string; children: React.ReactNode }): React.JSX.Element {
@@ -24,7 +27,7 @@ function appendInput(buffer: string, input: string): string {
   return `${buffer}${input}`;
 }
 
-export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRevertReview }: AppProps): React.JSX.Element {
+export function App({ store, onSubmit, onResolvePermission, onPreviewReview, onApplyReview, onRevertReview }: AppProps): React.JSX.Element {
   const { exit } = useApp();
   const [state, setState] = useState<AppState>(() => store.getState());
   const [input, setInput] = useState("");
@@ -38,6 +41,8 @@ export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRev
   const reviewSummary = state.review.active
     ? `${state.review.active.items.length} pending change(s)`
     : "No pending review changes.";
+  const selectedReviewItem = state.review.active?.items.find((item) => item.id === state.review.selectedItemId) ?? state.review.active?.items[0] ?? null;
+  const reviewPreview = selectedReviewItem ? previewReviewItem(selectedReviewItem) : null;
   const taskSummary = state.task.summary ?? "No active task summary.";
   const taskTitle = state.task.title ?? "No task started yet.";
 
@@ -57,6 +62,12 @@ export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRev
     if (pendingApproval) {
       if (value.toLowerCase() === "y") {
         onResolvePermission("allow");
+      } else if (value.toLowerCase() === "t") {
+        onResolvePermission("allow", "task");
+      } else if (value.toLowerCase() === "s") {
+        onResolvePermission("allow", "session");
+      } else if (value.toLowerCase() === "w") {
+        onResolvePermission("allow", "workspace");
       } else if (value.toLowerCase() === "n") {
         onResolvePermission("deny");
       }
@@ -64,12 +75,36 @@ export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRev
     }
 
     if (state.review.active && !submitting) {
-      if (value.toLowerCase() === "a") {
+      if (value === "j" || key.downArrow) {
+        const items = state.review.active.items;
+        const currentIndex = items.findIndex((item) => item.id === state.review.selectedItemId);
+        const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
+        const nextItem = items[nextIndex];
+        if (nextItem) onPreviewReview(state.review.active.reviewId, nextItem.id);
+        return;
+      }
+      if (value === "k" || key.upArrow) {
+        const items = state.review.active.items;
+        const currentIndex = items.findIndex((item) => item.id === state.review.selectedItemId);
+        const nextIndex = currentIndex >= 0 ? (currentIndex - 1 + items.length) % items.length : 0;
+        const nextItem = items[nextIndex];
+        if (nextItem) onPreviewReview(state.review.active.reviewId, nextItem.id);
+        return;
+      }
+      if (value === "A") {
         void onApplyReview(state.review.active.reviewId);
         return;
       }
-      if (value.toLowerCase() === "r") {
+      if (value === "R") {
         void onRevertReview(state.review.active.reviewId);
+        return;
+      }
+      if (value === "a") {
+        void onApplyReview(state.review.active.reviewId, state.review.selectedItemId ? [state.review.selectedItemId] : undefined);
+        return;
+      }
+      if (value === "r") {
+        void onRevertReview(state.review.active.reviewId, state.review.selectedItemId ? [state.review.selectedItemId] : undefined);
         return;
       }
     }
@@ -170,11 +205,25 @@ export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRev
           {state.review.active ? (
             <Box flexDirection="column">
               {state.review.active.items.slice(0, 3).map((item) => (
-                <Text key={item.id} color={designTokens.color.textSecondary}>
+                <Text
+                  key={item.id}
+                  color={item.id === state.review.selectedItemId ? designTokens.color.textPrimary : designTokens.color.textSecondary}
+                >
+                  {item.id === state.review.selectedItemId ? "› " : "  "}
                   {item.path} · +{item.insertions} -{item.deletions}
                 </Text>
               ))}
-              <Text color={designTokens.color.textSecondary}>A accepts · R reverts</Text>
+              {reviewPreview ? (
+                <Box marginTop={1} flexDirection="column">
+                  <Text color={designTokens.color.textSecondary}>Preview</Text>
+                  {reviewPreview.split("\n").slice(0, 6).map((line, index) => (
+                    <Text key={`review-preview-${index}`} color={designTokens.color.textPrimary}>
+                      {line}
+                    </Text>
+                  ))}
+                </Box>
+              ) : null}
+              <Text color={designTokens.color.textSecondary}>j/k select · a/r selected · A/R all</Text>
             </Box>
           ) : null}
         </Section>
@@ -184,7 +233,7 @@ export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRev
             <Box flexDirection="column">
               <Text color={designTokens.color.textPrimary}>{pendingApproval.toolName}</Text>
               <Text color={designTokens.color.textSecondary}>{pendingApproval.summary}</Text>
-              <Text color={designTokens.color.textSecondary}>Y allow · N deny</Text>
+              <Text color={designTokens.color.textSecondary}>Y once · T task · S session · W workspace · N deny</Text>
             </Box>
           ) : (
             <Text color={designTokens.color.textPrimary}>
