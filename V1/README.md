@@ -35,6 +35,11 @@ Current status:
   - V1 can now bootstrap its runtime config from either:
     - `V1/config/runtime.json`
     - legacy `config/nexus.yaml` backend settings
+  - `query-engine` now supports a first explicit tool path:
+    - `/tool ...` parsing
+    - tool runtime execution
+    - permission request / resolution
+    - review change emission
 - Phase 3 has started in skeleton form:
   - `@nexus-v1/state-store` now exists
   - app/session/task/review state can be reduced from event stream
@@ -43,6 +48,18 @@ Current status:
   - Enter submits a query through `query-engine`
   - query events now update the store and re-render the terminal shell
   - Bun is now the preferred workspace runner for `build / doctor / models / ping / tui`
+  - The TUI now renders:
+    - `Task strip`
+    - `Messages`
+    - `History`
+    - `Review changes`
+    - `Approval`
+  - Interactive approval is now wired:
+    - `Y` allows pending requests
+    - `N` denies pending requests
+  - Review actions now have a minimal local loop:
+    - `A` accepts current review changes
+    - `R` reverts newly-created file changes
 - The following docs are now the implementation baselines:
   - `V1/docs/product-plan.v1.zh-CN.md`
   - `V1/docs/design-system.v1.zh-CN.md`
@@ -56,7 +73,7 @@ Suggested next steps:
 2. Add more real local runtime adapters.
 3. Extend `state-store` and connect it to the first TUI shell.
 4. Add tests for protocol, runtime, and store packages.
-5. Expand the TUI shell from interactive composer to a real terminal MVP with history, review, and approvals.
+5. Expand the TUI shell from the first interactive approval/review loop to a fuller terminal MVP with richer task/activity flow.
 
 Quick commands:
 

@@ -1,4 +1,11 @@
-import type { RiskLevel } from "@nexus-v1/permission-pipeline";
+import type {
+  PermissionEvaluator,
+  PermissionRequest,
+  PermissionResolution,
+  PolicyMode,
+  RiskLevel
+} from "@nexus-v1/permission-pipeline";
+import { defaultPermissionEvaluator } from "@nexus-v1/permission-pipeline";
 import type { ReviewChange } from "@nexus-v1/review-model";
 
 export type ToolName = string;
@@ -59,6 +66,7 @@ export type ToolResult<Data = unknown> = {
 export type ToolHandlerContext = {
   signal?: AbortSignal;
   dryRun?: boolean;
+  workspaceRoot?: string;
 };
 
 export type ToolDefinition<Input = Record<string, unknown>, Data = unknown> = {
@@ -70,6 +78,28 @@ export type ToolDefinition<Input = Record<string, unknown>, Data = unknown> = {
   supportsDryRun?: boolean;
   producesReview?: boolean;
   handler: (input: Input, context: ToolHandlerContext) => Promise<ToolResult<Data>> | ToolResult<Data>;
+};
+
+export type ToolExecutionRequest<Input = Record<string, unknown>> = {
+  requestId: string;
+  toolName: ToolName;
+  input: Input;
+  summary: string;
+  policyMode: PolicyMode;
+  workspaceRoot?: string;
+  signal?: AbortSignal;
+  dryRun?: boolean;
+};
+
+export type ToolExecutionReport<Data = unknown> = {
+  intent: ToolIntent;
+  permission: PermissionResolution;
+  result?: ToolResult<Data>;
+};
+
+export type ToolExecutionDependencies = {
+  registry: ToolRegistry;
+  permissionEvaluator?: PermissionEvaluator;
 };
 
 export function defineTool<Input = Record<string, unknown>, Data = unknown>(
@@ -95,4 +125,70 @@ export class ToolRegistry {
   list(): ToolDefinition<unknown, unknown>[] {
     return [...this.#tools.values()];
   }
+}
+
+export function createPermissionRequest(
+  tool: ToolDefinition<unknown, unknown>,
+  request: ToolExecutionRequest,
+): PermissionRequest {
+  return {
+    requestId: request.requestId,
+    toolName: tool.name,
+    summary: request.summary,
+    riskLevel: tool.riskProfile.riskLevel,
+    policyMode: request.policyMode,
+    readOnly: tool.riskProfile.readOnly,
+    writesData: tool.riskProfile.writesData,
+    networkAccess: tool.riskProfile.networkAccess,
+    processAccess: tool.riskProfile.processAccess,
+    workspaceBound: tool.riskProfile.workspaceBound,
+    ...(request.workspaceRoot ? { workspaceRoot: request.workspaceRoot } : {})
+  };
+}
+
+function createIntent(tool: ToolDefinition<unknown, unknown>, request: ToolExecutionRequest): ToolIntent {
+  return {
+    toolName: tool.name,
+    domain: tool.domain,
+    input: request.input as Record<string, unknown>,
+    summary: request.summary,
+    riskProfile: tool.riskProfile
+  };
+}
+
+export async function executeTool<Data = unknown>(
+  deps: ToolExecutionDependencies,
+  request: ToolExecutionRequest,
+): Promise<ToolExecutionReport<Data>> {
+  const tool = deps.registry.get(request.toolName);
+  if (!tool) {
+    throw new Error(`Tool "${request.toolName}" is not registered.`);
+  }
+
+  const intent = createIntent(tool, request);
+  const permissionRequest = createPermissionRequest(tool, request);
+  const evaluator = deps.permissionEvaluator ?? defaultPermissionEvaluator;
+  const permission = await evaluator(permissionRequest);
+
+  if (permission.decision !== "allow") {
+    return {
+      intent,
+      permission
+    };
+  }
+
+  const handlerContext: ToolHandlerContext = {};
+  if (request.signal) handlerContext.signal = request.signal;
+  if (request.dryRun !== undefined) handlerContext.dryRun = request.dryRun;
+  if (request.workspaceRoot) handlerContext.workspaceRoot = request.workspaceRoot;
+
+  const result = (await tool.handler(request.input, {
+    ...handlerContext
+  })) as ToolResult<Data>;
+
+  return {
+    intent,
+    permission,
+    result
+  };
 }

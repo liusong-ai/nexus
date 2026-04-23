@@ -22,8 +22,20 @@ export type TaskStateSnapshot = {
 
 export type MessageState = {
   id: MessageId;
+  role: "assistant" | "user" | "system";
   text: string;
   completed: boolean;
+};
+
+export type HistoryEntry = {
+  kind: "session" | "task";
+  label: string;
+  detail: string;
+};
+
+export type ApprovalState = {
+  pending: import("@nexus-v1/event-protocol").PermissionRequestPayload | null;
+  lastDecision: import("@nexus-v1/event-protocol").PermissionResolvedPayload | null;
 };
 
 export type ReviewState = {
@@ -35,6 +47,8 @@ export type AppState = {
   session: SessionState;
   task: TaskStateSnapshot;
   messages: readonly MessageState[];
+  history: readonly HistoryEntry[];
+  approval: ApprovalState;
   review: ReviewState;
   debugEnabled: boolean;
 };
@@ -65,6 +79,11 @@ export function createInitialState(): AppState {
       mode: null
     },
     messages: [],
+    history: [],
+    approval: {
+      pending: null,
+      lastDecision: null
+    },
     review: {
       active: null
     },
@@ -82,7 +101,15 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           projectId: event.payload.projectId,
           workspaceRoot: event.payload.workspaceRoot,
           restored: false
-        }
+        },
+        history: [
+          ...state.history,
+          {
+            kind: "session",
+            label: "Session started",
+            detail: event.payload.projectId
+          }
+        ]
       };
     case "session.restored":
       return {
@@ -102,7 +129,15 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           title: event.payload.title,
           summary: null,
           mode: event.payload.mode
-        }
+        },
+        history: [
+          ...state.history,
+          {
+            kind: "task",
+            label: "Task created",
+            detail: event.payload.title
+          }
+        ]
       };
     case "task.state":
       return {
@@ -119,7 +154,15 @@ function reduce(state: AppState, event: QueryEvent): AppState {
         task: {
           ...state.task,
           lifecycle: "completed"
-        }
+        },
+        history: [
+          ...state.history,
+          {
+            kind: "task",
+            label: "Task completed",
+            detail: state.task.title ?? "Untitled task"
+          }
+        ]
       };
     case "task.failed":
       return {
@@ -128,16 +171,42 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           ...state.task,
           lifecycle: "failed",
           summary: event.payload.message
+        },
+        history: [
+          ...state.history,
+          {
+            kind: "task",
+            label: "Task failed",
+            detail: event.payload.message
+          }
+        ]
+      };
+    case "permission.request":
+      return {
+        ...state,
+        focus: "approval",
+        approval: {
+          ...state.approval,
+          pending: event.payload
+        }
+      };
+    case "permission.resolved":
+      return {
+        ...state,
+        focus: state.review.active ? "review" : "composer",
+        approval: {
+          pending: null,
+          lastDecision: event.payload
         }
       };
     case "message.started":
-      if (event.payload.role !== "assistant") return state;
       return {
         ...state,
         messages: [
           ...state.messages,
           {
             id: event.payload.messageId,
+            role: event.payload.role,
             text: "",
             completed: false
           }
@@ -170,8 +239,21 @@ function reduce(state: AppState, event: QueryEvent): AppState {
     case "review.changes":
       return {
         ...state,
+        focus: "review",
         review: {
           active: event.payload
+        }
+      };
+    case "review.applied":
+    case "review.reverted":
+      if (!state.review.active || state.review.active.reviewId !== event.payload.reviewId) {
+        return state;
+      }
+      return {
+        ...state,
+        focus: "composer",
+        review: {
+          active: null
         }
       };
     default:

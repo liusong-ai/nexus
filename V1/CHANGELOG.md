@@ -125,6 +125,40 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - query execution through `@nexus-v1/query-engine`
   - store updates driven by emitted query events
   - live terminal re-render from `state-store`
+- Expanded the TUI shell with:
+  - `Task strip`
+  - `Messages`
+  - `History`
+  - `Review changes`
+  - `Approval`
+
+#### Bottom-Layer Agent Loop
+- Added the first real `tool-runtime` execution chain:
+  - tool registry
+  - permission request model
+  - permission decision
+  - tool execution report
+- Added the first real `permission-pipeline` policy evaluator with:
+  - `readonly`
+  - `interactive`
+  - `auto`
+  - `custom`
+- Extended `query-engine` with the first explicit tool path:
+  - `/tool ...` parsing
+  - `tool.call`
+  - `permission.request / resolved`
+  - `tool.result`
+  - `review.changes`
+- Added initial built-in workspace tools:
+  - `workspace.describe`
+  - `workspace.write-note`
+- Added CLI `run` mode for non-TUI task execution and bottom-layer validation
+- Added the first interactive approval loop in the TUI:
+  - `Y` allows
+  - `N` denies
+- Added the first minimal review loop in the TUI:
+  - `A` accepts review changes
+  - `R` reverts newly-created file changes
 
 ### Changed
 
@@ -135,3 +169,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 #### README
 - Updated `V1/README.md` to reflect that Phase 0 scaffolding already exists and V1 is now beyond the planning-only stage
 - Updated `V1/README.md` again to reflect active Phase 1/Phase 2 progress
+- Updated `V1/README.md` and the implementation roadmap to reflect that bottom-layer work now has:
+  - a first tool loop
+  - a first permission loop
+  - a first interactive approval/review loop in the TUI

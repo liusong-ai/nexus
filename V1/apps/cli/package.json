@@ -8,8 +8,10 @@
   "dependencies": {
     "@nexus-v1/bootstrap-runtime": "workspace:*",
     "@nexus-v1/design-system": "workspace:*",
+    "@nexus-v1/query-engine": "workspace:*",
     "@nexus-v1/services": "workspace:*",
     "@nexus-v1/state-store": "workspace:*",
+    "@nexus-v1/tool-runtime": "workspace:*",
     "@nexus-v1/types": "workspace:*",
     "ink": "^7.0.1",
     "react": "^19.2.5"

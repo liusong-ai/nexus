@@ -15,8 +15,10 @@
     "@nexus-v1/bootstrap-runtime": "workspace:*",
     "@nexus-v1/event-protocol": "workspace:*",
     "@nexus-v1/model-routing": "workspace:*",
+    "@nexus-v1/permission-pipeline": "workspace:*",
     "@nexus-v1/services": "workspace:*",
     "@nexus-v1/task-state": "workspace:*",
+    "@nexus-v1/tool-runtime": "workspace:*",
     "@nexus-v1/types": "workspace:*"
   }
 }

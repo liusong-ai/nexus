@@ -16,6 +16,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Created a full `V1/docs/` planning set covering product plan, background, design system, event protocol, task state, permission model, bootstrap/runtime, tool system, state store, services layer, terminal UI architecture, review model, plugin SDK, multi-agent orchestration, sandbox model, model routing, ADR index, and implementation roadmap
 - Added the initial V1 monorepo scaffold with `apps/cli` and the first set of core `packages/*` directories and TypeScript workspace configuration
 - Extended the V1 workspace with the first interactive React + Ink terminal shell, including a local composer buffer, Enter-to-submit query flow, state-store wiring, and Bun-first CLI scripts for `doctor`, `models`, `ping`, and `tui`
+- Extended the V1 workspace with the first bottom-layer agent loop:
+  - `tool-runtime` registry and execution reports
+  - `permission-pipeline` policy evaluation
+  - explicit `/tool ...` parsing in `query-engine`
+  - review-change emission
+  - interactive `Y / N` approval handling in the TUI
+  - minimal `A / R` review actions for newly created file changes
 
 #### Core — Project Routing Hardening (PI-5)
 - `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself

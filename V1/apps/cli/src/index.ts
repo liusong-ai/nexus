@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { render } from "ink";
 import { createBootstrapRequest, createDoctorReport, createRuntimeKernel, type RuntimeContainer } from "@nexus-v1/bootstrap-runtime";
+import { createEvent } from "@nexus-v1/event-protocol";
 import { createQueryEngine } from "@nexus-v1/query-engine";
 import {
   RuntimeRegistry,
@@ -18,6 +19,8 @@ import { createInitialState, createStore } from "@nexus-v1/state-store";
 import { V1_RUNTIME_NAME, asTimestampIso } from "@nexus-v1/types";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { ToolRegistry, defineTool } from "@nexus-v1/tool-runtime";
+import { createPermissionResolution, type PermissionRequest, type PermissionResolution } from "@nexus-v1/permission-pipeline";
 import { App } from "./App.js";
 
 const request = createBootstrapRequest({
@@ -134,6 +137,7 @@ async function loadRuntimeConfig(): Promise<{ source: string; document: RuntimeC
 }
 
 const registry = new RuntimeRegistry();
+const toolRegistry = new ToolRegistry();
 const mockLmStudioAdapter: ProviderAdapter = {
   kind: "lmstudio",
   createGateway(runtime) {
@@ -143,6 +147,74 @@ const mockLmStudioAdapter: ProviderAdapter = {
   }
 };
 
+toolRegistry.register(
+  defineTool({
+    name: "workspace.describe",
+    domain: "workspace",
+    description: "Describe the current workspace root and top-level entries.",
+    riskProfile: {
+      riskLevel: "low",
+      readOnly: true,
+      writesData: false,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    handler: async (_input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const entries = await fs.readdir(root);
+      return {
+        status: "success",
+        summary: `Workspace ${root} contains ${entries.slice(0, 8).join(", ") || "no visible entries"}.`,
+        data: {
+          root,
+          entries
+        }
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "workspace.write-note",
+    domain: "file",
+    description: "Write a local note file into the current workspace.",
+    riskProfile: {
+      riskLevel: "medium",
+      readOnly: false,
+      writesData: true,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    producesReview: true,
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const notePath = path.join(root, ".nexus-v1-note.txt");
+      const text = typeof input === "object" && input && "text" in input && typeof input.text === "string" ? input.text : "";
+      await fs.writeFile(notePath, text || "Nexus V1 note");
+      return {
+        status: "success",
+        summary: `Wrote note file at ${notePath}.`,
+        reviewChanges: [
+          {
+            id: "note-file",
+            kind: "file_change",
+            path: notePath,
+            isNewFile: true,
+            insertions: (text || "Nexus V1 note").split(/\r?\n/).length,
+            deletions: 0,
+            diff: `+${text || "Nexus V1 note"}`
+          }
+        ]
+      };
+    }
+  })
+);
+
 function printHelp(): void {
   console.log(`${V1_RUNTIME_NAME} CLI skeleton ready.`);
   console.log("Commands:");
@@ -150,6 +222,7 @@ function printHelp(): void {
   console.log("  doctor   Show runtime bootstrap health");
   console.log("  models   List configured model runtimes");
   console.log("  ping     Check the local bootstrap surface");
+  console.log("  run      Execute one query without entering TUI");
 }
 
 function resolveDefaultRouting(container: RuntimeContainer) {
@@ -163,6 +236,98 @@ function resolveDefaultRouting(container: RuntimeContainer) {
     runtime: runtime.kind,
     reason: "default-runtime-selection",
     decidedAt: asTimestampIso(new Date().toISOString())
+  };
+}
+
+function createSurfaceUserMessageEvents(
+  text: string,
+  now: ReturnType<typeof asTimestampIso>,
+  sequenceStart: number,
+) {
+  const traceId = `trace_surface_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId;
+  const sessionId = `session_surface_${Date.now().toString(36)}` as import("@nexus-v1/types").SessionId;
+  const messageId = `msg_user_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
+
+  return [
+    createEvent(
+      "message.started",
+      {
+        timestamp: now,
+        traceId,
+        sessionId,
+        sequence: sequenceStart,
+        source: "surface"
+      },
+      {
+        messageId,
+        role: "user"
+      }
+    ),
+    createEvent(
+      "message.delta",
+      {
+        timestamp: now,
+        traceId,
+        sessionId,
+        sequence: sequenceStart + 1,
+        source: "surface"
+      },
+      {
+        messageId,
+        text
+      }
+    ),
+    createEvent(
+      "message.completed",
+      {
+        timestamp: now,
+        traceId,
+        sessionId,
+        sequence: sequenceStart + 2,
+        source: "surface"
+      },
+      {
+        messageId,
+        finalTextLength: text.length
+      }
+    )
+  ] as const;
+}
+
+function createInteractiveApprovalController() {
+  let activeRequest: PermissionRequest | null = null;
+  let resolvePending: ((resolution: PermissionResolution) => void) | null = null;
+
+  return {
+    async request(request: PermissionRequest, initial: PermissionResolution): Promise<PermissionResolution> {
+      activeRequest = request;
+      return await new Promise<PermissionResolution>((resolve) => {
+        resolvePending = resolve;
+      }).finally(() => {
+        activeRequest = null;
+        resolvePending = null;
+      });
+    },
+    hasPending(): boolean {
+      return Boolean(activeRequest && resolvePending);
+    },
+    resolve(decision: "allow" | "deny"): boolean {
+      if (!activeRequest || !resolvePending) return false;
+      const request = activeRequest;
+      const resolve = resolvePending;
+      resolve(
+        createPermissionResolution(decision, request, {
+          resolvedBy: "user",
+          reason:
+            decision === "allow"
+              ? "Approved from the interactive TUI surface."
+              : "Rejected from the interactive TUI surface."
+        }),
+      );
+      activeRequest = null;
+      resolvePending = null;
+      return true;
+    }
   };
 }
 
@@ -215,16 +380,123 @@ async function main(): Promise<void> {
   } as const;
 
   const kernel = createRuntimeKernel(container, request);
-  const command = process.argv[2] ?? "tui";
+  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run"]);
+  const argv = process.argv.slice(2);
+  const commandIndex = argv.findIndex((value) => knownCommands.has(value));
+  const command = commandIndex >= 0 ? argv[commandIndex] : "tui";
+  const commandArgs = commandIndex >= 0 ? argv.slice(commandIndex + 1) : argv;
+  const routing = resolveDefaultRouting(kernel.container);
+
+  async function runQuery(text: string): Promise<void> {
+    if (!routing) {
+      console.log("No default routing decision is available.");
+      return;
+    }
+    const engine = createQueryEngine({
+      kernel,
+      routing,
+      tools: toolRegistry,
+      policyMode: "interactive"
+    });
+
+    for await (const event of engine.run({
+      text,
+      mode: "chat",
+      title: text.slice(0, 80)
+    })) {
+      if (event.type === "task.state") {
+        console.log(`[task] ${event.payload.to}${event.payload.summary ? ` · ${event.payload.summary}` : ""}`);
+      } else if (event.type === "tool.call") {
+        console.log(`[tool] ${event.payload.toolName} · ${event.payload.intent}`);
+      } else if (event.type === "permission.request") {
+        console.log(`[permission] request · ${event.payload.toolName} · ${event.payload.summary}`);
+      } else if (event.type === "permission.resolved") {
+        console.log(`[permission] resolved · ${event.payload.decision} (${event.payload.policyMode})`);
+      } else if (event.type === "tool.result") {
+        console.log(`[tool-result] ${event.payload.summary}`);
+      } else if (event.type === "review.changes") {
+        console.log(`[review] ${event.payload.summary.filesChanged} file(s), +${event.payload.summary.insertions} -${event.payload.summary.deletions}`);
+      } else if (event.type === "message.delta") {
+        process.stdout.write(event.payload.text);
+      } else if (event.type === "message.completed") {
+        process.stdout.write("\n");
+      } else if (event.type === "task.failed") {
+        console.log(`[failed] ${event.payload.message}`);
+      }
+    }
+  }
 
   if (command === "tui") {
     const store = createStore(createInitialState());
-    const routing = resolveDefaultRouting(kernel.container);
+    const approvalController = createInteractiveApprovalController();
+
+    const onResolvePermission = (decision: "allow" | "deny"): void => {
+      approvalController.resolve(decision);
+    };
+
+    const onApplyReview = async (reviewId: string): Promise<void> => {
+      const active = store.getState().review.active;
+      if (!active || active.reviewId !== reviewId) return;
+      store.dispatch(
+        createEvent(
+          "review.applied",
+          {
+            timestamp: asTimestampIso(new Date().toISOString()),
+            traceId: `trace_review_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId,
+            sessionId: (store.getState().session.id ?? `session_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").SessionId,
+            taskId: (store.getState().task.id ?? `task_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").TaskId,
+            sequence: 1,
+            source: "surface"
+          },
+          {
+            reviewId: reviewId as import("@nexus-v1/types").ReviewId
+          }
+        )
+      );
+    };
+
+    const onRevertReview = async (reviewId: string): Promise<void> => {
+      const active = store.getState().review.active;
+      if (!active || active.reviewId !== reviewId) return;
+      for (const item of active.items) {
+        if (item.kind === "file_change" && item.isNewFile) {
+          try {
+            await fs.rm(item.path, { force: true });
+          } catch {
+            // Keep revert best-effort for now; later phases will add structured failure events.
+          }
+        }
+      }
+      store.dispatch(
+        createEvent(
+          "review.reverted",
+          {
+            timestamp: asTimestampIso(new Date().toISOString()),
+            traceId: `trace_review_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId,
+            sessionId: (store.getState().session.id ?? `session_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").SessionId,
+            taskId: (store.getState().task.id ?? `task_review_${Date.now().toString(36)}`) as import("@nexus-v1/types").TaskId,
+            sequence: 1,
+            source: "surface"
+          },
+          {
+            reviewId: reviewId as import("@nexus-v1/types").ReviewId
+          }
+        )
+      );
+    };
+
     const onSubmit = async (text: string): Promise<void> => {
       if (!routing) return;
+      const submittedAt = asTimestampIso(new Date().toISOString());
+      for (const event of createSurfaceUserMessageEvents(text, submittedAt, 1)) {
+        store.dispatch(event);
+      }
       const engine = createQueryEngine({
         kernel,
-        routing
+        routing,
+        tools: toolRegistry,
+        policyMode: "interactive",
+        resolvePermission: (request, initial) => approvalController.request(request, initial)
       });
 
       for await (const event of engine.run({
@@ -236,7 +508,17 @@ async function main(): Promise<void> {
       }
     };
 
-    render(createElement(App, { store, onSubmit }));
+    render(createElement(App, { store, onSubmit, onResolvePermission, onApplyReview, onRevertReview }));
+    return;
+  }
+
+  if (command === "run") {
+    const text = commandArgs.join(" ").trim();
+    if (!text) {
+      console.log("Usage: bun apps/cli/dist/index.js run \"your prompt\"");
+      return;
+    }
+    await runQuery(text);
     return;
   }
 

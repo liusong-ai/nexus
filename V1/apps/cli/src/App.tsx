@@ -6,6 +6,9 @@ import { designTokens } from "@nexus-v1/design-system";
 type AppProps = {
   store: Store;
   onSubmit(text: string): Promise<void>;
+  onResolvePermission(decision: "allow" | "deny"): void;
+  onApplyReview(reviewId: string): Promise<void>;
+  onRevertReview(reviewId: string): Promise<void>;
 };
 
 function Section(props: { title: string; children: React.ReactNode }): React.JSX.Element {
@@ -21,7 +24,7 @@ function appendInput(buffer: string, input: string): string {
   return `${buffer}${input}`;
 }
 
-export function App({ store, onSubmit }: AppProps): React.JSX.Element {
+export function App({ store, onSubmit, onResolvePermission, onApplyReview, onRevertReview }: AppProps): React.JSX.Element {
   const { exit } = useApp();
   const [state, setState] = useState<AppState>(() => store.getState());
   const [input, setInput] = useState("");
@@ -29,10 +32,14 @@ export function App({ store, onSubmit }: AppProps): React.JSX.Element {
 
   useEffect(() => store.subscribe(setState), [store]);
 
-  const messagePreview = state.messages.at(-1)?.text || "No assistant output yet.";
+  const recentMessages = state.messages.slice(-4);
+  const recentHistory = state.history.slice(-4);
+  const pendingApproval = state.approval.pending;
   const reviewSummary = state.review.active
     ? `${state.review.active.items.length} pending change(s)`
     : "No pending review changes.";
+  const taskSummary = state.task.summary ?? "No active task summary.";
+  const taskTitle = state.task.title ?? "No task started yet.";
 
   const statusLine = useMemo(() => {
     if (submitting) return "Working… streaming query events";
@@ -45,6 +52,26 @@ export function App({ store, onSubmit }: AppProps): React.JSX.Element {
     if (key.ctrl && value === "c") {
       exit();
       return;
+    }
+
+    if (pendingApproval) {
+      if (value.toLowerCase() === "y") {
+        onResolvePermission("allow");
+      } else if (value.toLowerCase() === "n") {
+        onResolvePermission("deny");
+      }
+      return;
+    }
+
+    if (state.review.active && !submitting) {
+      if (value.toLowerCase() === "a") {
+        void onApplyReview(state.review.active.reviewId);
+        return;
+      }
+      if (value.toLowerCase() === "r") {
+        void onRevertReview(state.review.active.reviewId);
+        return;
+      }
     }
 
     if (submitting) return;
@@ -97,12 +124,75 @@ export function App({ store, onSubmit }: AppProps): React.JSX.Element {
       </Box>
 
       <Box flexDirection="column" gap={1}>
+        <Section title="Task strip">
+          <Text color={designTokens.color.textPrimary}>{taskTitle}</Text>
+          <Text color={designTokens.color.textSecondary}>
+            {state.task.lifecycle ?? "idle"} · {taskSummary}
+          </Text>
+        </Section>
+
         <Section title="Messages">
-          <Text color={designTokens.color.textPrimary}>{messagePreview}</Text>
+          {recentMessages.length === 0 ? (
+            <Text color={designTokens.color.textPrimary}>No assistant output yet.</Text>
+          ) : (
+            <Box flexDirection="column">
+              {recentMessages.map((message, index) => (
+                <Box key={message.id} marginBottom={index === recentMessages.length - 1 ? 0 : 1}>
+                  <Text color={designTokens.color.textSecondary}>
+                    {message.role === "user" ? "You" : message.role === "assistant" ? "Nexus" : "System"}
+                  </Text>
+                  <Text color={message.completed ? designTokens.color.textPrimary : designTokens.color.textSecondary}>
+                    {message.text || "Streaming..."}
+                  </Text>
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Section>
+
+        <Section title="History">
+          {recentHistory.length === 0 ? (
+            <Text color={designTokens.color.textPrimary}>No session history yet.</Text>
+          ) : (
+            <Box flexDirection="column">
+              {recentHistory.map((entry, index) => (
+                <Box key={`${entry.kind}-${entry.label}-${index}`} marginBottom={index === recentHistory.length - 1 ? 0 : 1}>
+                  <Text color={designTokens.color.textSecondary}>{entry.label}</Text>
+                  <Text color={designTokens.color.textPrimary}>{entry.detail}</Text>
+                </Box>
+              ))}
+            </Box>
+          )}
         </Section>
 
         <Section title="Review changes">
           <Text color={designTokens.color.textPrimary}>{reviewSummary}</Text>
+          {state.review.active ? (
+            <Box flexDirection="column">
+              {state.review.active.items.slice(0, 3).map((item) => (
+                <Text key={item.id} color={designTokens.color.textSecondary}>
+                  {item.path} · +{item.insertions} -{item.deletions}
+                </Text>
+              ))}
+              <Text color={designTokens.color.textSecondary}>A accepts · R reverts</Text>
+            </Box>
+          ) : null}
+        </Section>
+
+        <Section title="Approval">
+          {pendingApproval ? (
+            <Box flexDirection="column">
+              <Text color={designTokens.color.textPrimary}>{pendingApproval.toolName}</Text>
+              <Text color={designTokens.color.textSecondary}>{pendingApproval.summary}</Text>
+              <Text color={designTokens.color.textSecondary}>Y allow · N deny</Text>
+            </Box>
+          ) : (
+            <Text color={designTokens.color.textPrimary}>
+              {state.approval.lastDecision
+                ? `Last decision: ${state.approval.lastDecision.decision}`
+                : "No pending approval request."}
+            </Text>
+          )}
         </Section>
 
         <Section title="Composer">

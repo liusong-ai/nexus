@@ -247,10 +247,29 @@ V1 的重要特色之一是：
 - 已补迁移期兼容路径：
   - 可从 `V1/config/runtime.json` 读取
   - 可从旧 `config/nexus.yaml` 的 backend 配置回退导入
+- `tool-runtime` 已进入第一版真实执行链：
+  - tool registry
+  - permission request
+  - permission decision
+  - tool execute
+  - execution report
+- `permission-pipeline` 已进入第一版真实策略层：
+  - `readonly`
+  - `interactive`
+  - `auto`
+  - `custom`
+- `query-engine` 已进入第一版 Agent 底层闭环：
+  - `/tool ...` 解析
+  - `tool.call`
+  - `permission.request / resolved`
+  - `tool.result`
+  - `review.changes`
+- CLI 已具备 `run` 入口用于无 TUI 的底层链路验证
 - 尚未完成：
   - 完整 capability probe
   - 非 OpenAI-compatible runtime adapter（如 Ollama / MLX）
-  - 真正的 tool loop / approval / review 闭环
+  - 多工具循环
+  - 更完整的 review apply / revert 工作流
 
 ---
 
@@ -288,13 +307,14 @@ V1 的重要特色之一是：
 
 ### 7.5 当前进度
 
-- 已启动（骨架阶段）
+- 已启动（从骨架进入第一轮可交互阶段）
 - `state-store` 包已建立
 - 已有：
   - `AppState`
   - `SessionState`
   - `TaskStateSnapshot`
   - `ReviewState`
+  - `ApprovalState`
   - `FocusTarget`
   - 基于事件流的最小 reducer
 - `apps/cli` 已出现第一版 React + Ink TUI shell
@@ -303,10 +323,20 @@ V1 的重要特色之一是：
   - Enter 提交 query
   - `query-engine` 事件流驱动 `state-store`
   - 消息区可随事件流实时刷新
+- TUI 已具备最小可见工作流：
+  - `Task strip`
+  - `Messages`
+  - `History`
+  - `Review changes`
+  - `Approval`
+- 第一轮交互动作已接通：
+  - `Y / N` 处理审批
+  - `A / R` 处理 review
 - 尚未完成：
   - 焦点管理实现
   - 键盘路由
-  - Review pane / Approval modal / History panel
+  - 更丰富的 task/activity 面板
+  - 更完整的 Review pane / Approval modal
 
 ---
 
