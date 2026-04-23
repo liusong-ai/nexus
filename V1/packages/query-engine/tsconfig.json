@@ -6,8 +6,10 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
+    { "path": "../bootstrap-runtime" },
     { "path": "../event-protocol" },
     { "path": "../task-state" },
+    { "path": "../model-routing" },
     { "path": "../tool-runtime" },
     { "path": "../services" }
   ]

@@ -1,3 +1,436 @@
+import type { CapabilitySet, ModelRuntime } from "@nexus-v1/model-routing";
+import type { RequestId, TimestampIso } from "@nexus-v1/types";
+
+export type ModelGatewayRole = "primary" | "fallback" | "embedding" | "probe";
+
+export type ModelRuntimeKind = ModelRuntime;
+
+export type ModelChunk =
+  | {
+      type: "text-delta";
+      requestId: RequestId;
+      text: string;
+      receivedAt: TimestampIso;
+    }
+  | {
+      type: "tool-call-delta";
+      requestId: RequestId;
+      toolName: string;
+      raw: string;
+      receivedAt: TimestampIso;
+    }
+  | {
+      type: "done";
+      requestId: RequestId;
+      receivedAt: TimestampIso;
+    };
+
+export type ModelMessage = {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+};
+
+export type ModelRequest = {
+  requestId: RequestId;
+  runtime: ModelRuntimeKind;
+  modelId: string;
+  messages: readonly ModelMessage[];
+  temperature?: number;
+  maxOutputTokens?: number;
+  metadata?: Record<string, string>;
+};
+
+export type ModelResponse = {
+  requestId: RequestId;
+  runtime: ModelRuntimeKind;
+  modelId: string;
+  text: string;
+  completedAt: TimestampIso;
+};
+
+export type ModelCapabilitySet = CapabilitySet & {
+  structuredOutput?: boolean;
+  imageInput?: boolean;
+  multiToolRoundtrip?: boolean;
+};
+
+export type RuntimeDescriptor = {
+  id: string;
+  kind: ModelRuntimeKind;
+  baseUrl: string;
+  role: ModelGatewayRole;
+  apiKey?: string;
+  apiKeyEnv?: string;
+  defaultModelId?: string;
+};
+
+export type RuntimeConfigItem = {
+  id: string;
+  kind: ModelRuntimeKind;
+  baseUrl: string;
+  role?: ModelGatewayRole;
+  apiKey?: string;
+  apiKeyEnv?: string;
+  defaultModelId?: string;
+  enabled?: boolean;
+};
+
+export type RuntimeConfigDocument = {
+  profile?: string;
+  defaultRuntimeId?: string;
+  runtimes: readonly RuntimeConfigItem[];
+};
+
+export type ListedModel = {
+  id: string;
+};
+
+export type ServiceErrorCode =
+  | "network-unreachable"
+  | "http-error"
+  | "invalid-response"
+  | "model-not-found"
+  | "runtime-misconfigured"
+  | "unknown";
+
+export type ServiceError = {
+  code: ServiceErrorCode;
+  message: string;
+  cause?: unknown;
+};
+
+export type RuntimeProbeReport = {
+  runtimeId: string;
+  modelId: string;
+  reachable: boolean;
+  listedModels: readonly ListedModel[];
+  capabilities?: ModelCapabilitySet;
+  error?: ServiceError;
+};
+
+export interface ModelGateway {
+  readonly runtime: RuntimeDescriptor;
+  stream(request: ModelRequest): AsyncGenerator<ModelChunk>;
+  complete(request: ModelRequest): Promise<ModelResponse>;
+  probe(modelId: string): Promise<ModelCapabilitySet>;
+}
+
+export interface ProviderAdapter {
+  readonly kind: ModelRuntimeKind;
+  createGateway(runtime: RuntimeDescriptor): ModelGateway;
+}
+
+export class RuntimeRegistry {
+  private readonly adapters = new Map<ModelRuntimeKind, ProviderAdapter>();
+
+  register(adapter: ProviderAdapter): void {
+    this.adapters.set(adapter.kind, adapter);
+  }
+
+  get(kind: ModelRuntimeKind): ProviderAdapter | undefined {
+    return this.adapters.get(kind);
+  }
+
+  has(kind: ModelRuntimeKind): boolean {
+    return this.adapters.has(kind);
+  }
+
+  list(): readonly ModelRuntimeKind[] {
+    return [...this.adapters.keys()];
+  }
+}
+
 export type ServiceContainer = {
   readonly ready: boolean;
+  readonly runtimes: readonly RuntimeDescriptor[];
+  readonly gateways: ReadonlyMap<string, ModelGateway>;
 };
+
+function stripTrailingSlash(value: string): string {
+  return value.replace(/\/+$/, "");
+}
+
+function authHeaders(runtime: RuntimeDescriptor): Record<string, string> {
+  if (runtime.apiKey) {
+    return {
+      Authorization: `Bearer ${runtime.apiKey}`
+    };
+  }
+  if (!runtime.apiKeyEnv) return {};
+  const token = process.env[runtime.apiKeyEnv];
+  if (!token) return {};
+  return {
+    Authorization: `Bearer ${token}`
+  };
+}
+
+function classifyServiceError(error: unknown, context: string): ServiceError {
+  if (error instanceof Error) {
+    const message = error.message || context;
+    if (/fetch failed|ECONNREFUSED|ENOTFOUND|network/i.test(message)) {
+      return { code: "network-unreachable", message, cause: error };
+    }
+    if (/HTTP|status|failed:/i.test(message)) {
+      return { code: "http-error", message, cause: error };
+    }
+    if (/invalid|json/i.test(message)) {
+      return { code: "invalid-response", message, cause: error };
+    }
+    return { code: "unknown", message, cause: error };
+  }
+
+  return {
+    code: "unknown",
+    message: context,
+    cause: error
+  };
+}
+
+export function createServiceContainer(input?: {
+  runtimes?: readonly RuntimeDescriptor[];
+  gateways?: ReadonlyMap<string, ModelGateway>;
+}): ServiceContainer {
+  return {
+    ready: true,
+    runtimes: input?.runtimes ?? [],
+    gateways: input?.gateways ?? new Map<string, ModelGateway>()
+  };
+}
+
+export function findGatewayByRuntime(
+  container: ServiceContainer,
+  runtime: ModelRuntimeKind,
+): ModelGateway | null {
+  for (const gateway of container.gateways.values()) {
+    if (gateway.runtime.kind === runtime) return gateway;
+  }
+  return null;
+}
+
+export type MockGatewayOptions = {
+  text?: string;
+  capabilityOverrides?: Partial<ModelCapabilitySet>;
+};
+
+export function createMockModelGateway(
+  runtime: RuntimeDescriptor,
+  options?: MockGatewayOptions,
+): ModelGateway {
+  const text = options?.text ?? "Mock gateway response.";
+  const capabilities: ModelCapabilitySet = {
+    streaming: true,
+    nativeToolCalling: false,
+    textToolFallback: true,
+    longContext: false,
+    codeEditing: true,
+    fastLocalInference: true,
+    ...options?.capabilityOverrides
+  };
+
+  return {
+    runtime,
+    async *stream(request: ModelRequest): AsyncGenerator<ModelChunk> {
+      yield {
+        type: "text-delta",
+        requestId: request.requestId,
+        text,
+        receivedAt: new Date().toISOString() as TimestampIso
+      };
+      yield {
+        type: "done",
+        requestId: request.requestId,
+        receivedAt: new Date().toISOString() as TimestampIso
+      };
+    },
+    async complete(request: ModelRequest): Promise<ModelResponse> {
+      return {
+        requestId: request.requestId,
+        runtime: request.runtime,
+        modelId: request.modelId,
+        text,
+        completedAt: new Date().toISOString() as TimestampIso
+      };
+    },
+    async probe(): Promise<ModelCapabilitySet> {
+      return capabilities;
+    }
+  };
+}
+
+export function createGatewayMap(
+  runtimes: readonly RuntimeDescriptor[],
+  registry: RuntimeRegistry,
+): ReadonlyMap<string, ModelGateway> {
+  const gateways = new Map<string, ModelGateway>();
+  for (const runtime of runtimes) {
+    const adapter = registry.get(runtime.kind);
+    if (!adapter) continue;
+    gateways.set(runtime.id, adapter.createGateway(runtime));
+  }
+  return gateways;
+}
+
+export function createRuntimeDescriptors(document: RuntimeConfigDocument): readonly RuntimeDescriptor[] {
+  return document.runtimes
+    .filter((runtime) => runtime.enabled !== false)
+    .map((runtime) => {
+      const descriptor: RuntimeDescriptor = {
+        id: runtime.id,
+        kind: runtime.kind,
+        baseUrl: stripTrailingSlash(runtime.baseUrl),
+        role: runtime.role ?? "primary"
+      };
+      if (runtime.apiKey) descriptor.apiKey = runtime.apiKey;
+      if (runtime.apiKeyEnv) descriptor.apiKeyEnv = runtime.apiKeyEnv;
+      if (runtime.defaultModelId) descriptor.defaultModelId = runtime.defaultModelId;
+      return descriptor;
+    });
+}
+
+export async function listRuntimeModels(runtime: RuntimeDescriptor): Promise<readonly ListedModel[]> {
+  const response = await fetch(`${stripTrailingSlash(runtime.baseUrl)}/models`, {
+    headers: {
+      ...authHeaders(runtime)
+    }
+  });
+
+  if (!response.ok) {
+    throw new Error(`OpenAI-compatible model list failed: ${response.status} ${response.statusText}`);
+  }
+
+  const payload = (await response.json()) as { data?: Array<{ id?: string }> };
+  return (payload.data ?? [])
+    .map((item) => item.id?.trim())
+    .filter((id): id is string => Boolean(id))
+    .map((id) => ({ id }));
+}
+
+export async function probeRuntimeModel(
+  gateway: ModelGateway,
+  modelId: string,
+): Promise<RuntimeProbeReport> {
+  try {
+    const listedModels = await listRuntimeModels(gateway.runtime);
+    const hasModel = listedModels.some((item) => item.id === modelId);
+    if (!hasModel) {
+      return {
+        runtimeId: gateway.runtime.id,
+        modelId,
+        reachable: true,
+        listedModels,
+        error: {
+          code: "model-not-found",
+          message: `Model '${modelId}' was not returned by runtime '${gateway.runtime.id}'.`
+        }
+      };
+    }
+
+    const capabilities = await gateway.probe(modelId);
+    return {
+      runtimeId: gateway.runtime.id,
+      modelId,
+      reachable: true,
+      listedModels,
+      capabilities
+    };
+  } catch (error) {
+    return {
+      runtimeId: gateway.runtime.id,
+      modelId,
+      reachable: false,
+      listedModels: [],
+      error: classifyServiceError(error, `Failed to probe runtime '${gateway.runtime.id}'.`)
+    };
+  }
+}
+
+export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): ModelGateway {
+  const baseUrl = stripTrailingSlash(runtime.baseUrl);
+
+  return {
+    runtime,
+    async *stream(request: ModelRequest): AsyncGenerator<ModelChunk> {
+      const response = await this.complete(request);
+      yield {
+        type: "text-delta",
+        requestId: request.requestId,
+        text: response.text,
+        receivedAt: response.completedAt
+      };
+      yield {
+        type: "done",
+        requestId: request.requestId,
+        receivedAt: response.completedAt
+      };
+    },
+    async complete(request: ModelRequest): Promise<ModelResponse> {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...authHeaders(runtime)
+        },
+        body: JSON.stringify({
+          model: request.modelId,
+          messages: request.messages,
+          temperature: request.temperature,
+          max_tokens: request.maxOutputTokens,
+          stream: false
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`OpenAI-compatible completion failed: ${response.status} ${response.statusText}`);
+      }
+
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content;
+      const text =
+        typeof content === "string"
+          ? content
+          : Array.isArray(content)
+            ? content.map((item) => item.text ?? "").join("")
+            : "";
+
+      return {
+        requestId: request.requestId,
+        runtime: request.runtime,
+        modelId: request.modelId,
+        text,
+        completedAt: new Date().toISOString() as TimestampIso
+      };
+    },
+    async probe(modelId: string): Promise<ModelCapabilitySet> {
+      const listedModels = await listRuntimeModels(runtime);
+      const hasModel = listedModels.some((item) => item.id === modelId);
+
+      if (!hasModel) {
+        throw new Error(`Model '${modelId}' not found on runtime '${runtime.id}'.`);
+      }
+
+      return {
+        streaming: true,
+        nativeToolCalling: false,
+        textToolFallback: true,
+        longContext: false,
+        codeEditing: true,
+        fastLocalInference: runtime.kind === "lmstudio",
+        structuredOutput: false,
+        imageInput: false,
+        multiToolRoundtrip: false,
+        ...(hasModel ? {} : {})
+      };
+    }
+  };
+}
+
+export function createOpenAICompatibleAdapter(kind: Extract<ModelRuntimeKind, "lmstudio" | "openai-compatible">): ProviderAdapter {
+  return {
+    kind,
+    createGateway(runtime: RuntimeDescriptor): ModelGateway {
+      return createOpenAICompatibleGateway(runtime);
+    }
+  };
+}

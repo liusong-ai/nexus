@@ -4,5 +4,19 @@
   "version": "1.0.0",
   "type": "module",
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts"
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@nexus-v1/bootstrap-runtime": "workspace:*",
+    "@nexus-v1/event-protocol": "workspace:*",
+    "@nexus-v1/model-routing": "workspace:*",
+    "@nexus-v1/services": "workspace:*",
+    "@nexus-v1/task-state": "workspace:*",
+    "@nexus-v1/types": "workspace:*"
+  }
 }

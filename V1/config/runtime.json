@@ -1,0 +1,14 @@
+{
+  "profile": "local-default",
+  "defaultRuntimeId": "local-lmstudio",
+  "runtimes": [
+    {
+      "id": "local-lmstudio",
+      "kind": "lmstudio",
+      "baseUrl": "http://localhost:1234/v1",
+      "role": "primary",
+      "apiKey": "1234",
+      "defaultModelId": "qwen/qwen3.6-35b-a3b"
+    }
+  ]
+}

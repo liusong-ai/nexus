@@ -134,6 +134,13 @@ V1 的重要特色之一是：
 - 基础测试链路能跑
 - 依赖方向正确
 
+### 4.6 当前进度
+
+- 已完成
+- `V1/` Monorepo 骨架已建立
+- `apps/cli` 与核心 `packages/*` 目录已创建
+- 根 workspace 与 TypeScript project references 已接通
+
 ---
 
 ## 5. Phase 1：核心协议代码化
@@ -168,6 +175,22 @@ V1 的重要特色之一是：
 - 有基础单元测试
 - 与文档一致
 
+### 5.5 当前进度
+
+- 进行中
+- 已完成第一批契约代码：
+  - `types`
+  - `event-protocol`
+  - `task-state`
+  - `permission-pipeline`
+  - `review-model`
+  - `project-routing`
+  - `model-routing`
+  - `tool-runtime`
+- 尚未完成：
+  - 最小测试
+  - schema guards 的系统化实现
+
 ---
 
 ## 6. Phase 2：Runtime 最小闭环
@@ -200,6 +223,34 @@ V1 的重要特色之一是：
 - 可输出结构化事件
 - 可进入审批
 - 可进入 review
+
+### 6.5 当前进度
+
+- 已启动
+- `services-layer` 已建立模型接入契约与 runtime registry 雏形
+- 已补 runtime 配置文档对应的数据结构和 starter config
+- 已补 OpenAI-compatible / LM Studio adapter skeleton
+- 已补 runtime diagnostics：
+  - 模型列表获取
+  - runtime probe
+  - 错误分类
+- `bootstrap-runtime` 已建立 kernel / doctor contract
+- `query-engine` 已能消费 routing + bootstrap + services 的最小主链路
+- CLI 已具备 `doctor / models / ping` 与配置读取入口
+- 首轮 `tsc -b` 已通过
+- CLI 首轮真实执行已完成，当前外部阻塞点已收敛为“本地 runtime 未连通”
+- V1 本地开发命令已收敛到 Bun：
+  - `bun run doctor`
+  - `bun run models`
+  - `bun run ping`
+  - `bun run tui`
+- 已补迁移期兼容路径：
+  - 可从 `V1/config/runtime.json` 读取
+  - 可从旧 `config/nexus.yaml` 的 backend 配置回退导入
+- 尚未完成：
+  - 完整 capability probe
+  - 非 OpenAI-compatible runtime adapter（如 Ollama / MLX）
+  - 真正的 tool loop / approval / review 闭环
 
 ---
 
@@ -234,6 +285,28 @@ V1 的重要特色之一是：
 
 - 可以独立作为第一个用户入口使用
 - 不是日志控制台，而是产品化终端 UI
+
+### 7.5 当前进度
+
+- 已启动（骨架阶段）
+- `state-store` 包已建立
+- 已有：
+  - `AppState`
+  - `SessionState`
+  - `TaskStateSnapshot`
+  - `ReviewState`
+  - `FocusTarget`
+  - 基于事件流的最小 reducer
+- `apps/cli` 已出现第一版 React + Ink TUI shell
+- 已进入第一轮可交互状态：
+  - composer 本地输入缓冲
+  - Enter 提交 query
+  - `query-engine` 事件流驱动 `state-store`
+  - 消息区可随事件流实时刷新
+- 尚未完成：
+  - 焦点管理实现
+  - 键盘路由
+  - Review pane / Approval modal / History panel
 
 ---
 

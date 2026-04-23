@@ -4,11 +4,13 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
   "references": [
     { "path": "../../packages/types" },
+    { "path": "../../packages/bootstrap-runtime" },
     { "path": "../../packages/event-protocol" },
     { "path": "../../packages/task-state" },
+    { "path": "../../packages/state-store" },
     { "path": "../../packages/query-engine" },
     { "path": "../../packages/design-system" }
   ]

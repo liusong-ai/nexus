@@ -6,6 +6,9 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../types" }
+    { "path": "../types" },
+    { "path": "../permission-pipeline" },
+    { "path": "../review-model" },
+    { "path": "../task-state" }
   ]
 }

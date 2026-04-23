@@ -41,6 +41,91 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Established multi-agent collaboration powered by multiple local LLMs as a first-class V1 differentiator
 - Defined V1 phase ordering so implementation starts from contracts and runtime layers before UI-heavy work
 
+#### Phase 1 Contract Implementation
+- Implemented first-pass TypeScript contracts for:
+  - `types`
+  - `event-protocol`
+  - `task-state`
+  - `permission-pipeline`
+  - `review-model`
+  - `project-routing`
+  - `tool-runtime`
+  - `model-routing`
+- Added a typed `QueryEngine` execution contract and event emission skeleton
+
+#### Phase 2 Runtime Skeleton
+- Added `@nexus-v1/services` runtime contracts:
+  - `ModelGateway`
+  - `ProviderAdapter`
+  - `RuntimeRegistry`
+  - mock gateway factory
+- Added runtime configuration structures and starter config files:
+  - `RuntimeConfigDocument`
+  - `V1/config/runtime.json`
+  - `V1/config/runtime.example.json`
+- Added an OpenAI-compatible adapter skeleton for:
+  - `lmstudio`
+  - `openai-compatible`
+- Added service-layer runtime diagnostics:
+  - model listing
+  - runtime probing
+  - error classification for unreachable/misconfigured runtimes
+- Added bootstrap-time config compatibility:
+  - `V1/config/runtime.json`
+  - fallback import from legacy `config/nexus.yaml` backend settings
+- Added direct `apiKey` support in V1 runtime descriptors for local OpenAI-compatible runtimes such as LM Studio
+- Added `@nexus-v1/bootstrap-runtime`:
+  - bootstrap request
+  - runtime container
+  - runtime kernel
+  - doctor report
+- Extended the V1 CLI skeleton with:
+  - `doctor`
+  - `models`
+  - `ping`
+  - config loading
+  - default runtime selection
+  - mock/real runtime fallback path
+  - runtime model listing
+  - probe-before-ping behavior
+
+#### Build And Validation
+- Removed `baseUrl`-driven TypeScript path resolution in favor of workspace package exports/types resolution
+- Verified the V1 workspace now passes the first `tsc -b` build
+- Exercised the CLI runtime commands:
+  - `doctor`
+  - `models`
+  - `ping`
+- Confirmed the current failure mode for unavailable local runtimes is now surfaced as structured network-unreachable diagnostics rather than raw crashes
+- Standardized the V1 workspace on Bun for local developer commands:
+  - `bun run doctor`
+  - `bun run models`
+  - `bun run ping`
+  - `bun run tui`
+- Confirmed Bun can execute the built CLI end-to-end with current workspace package resolution
+
+#### Phase 3 State Skeleton
+- Added `@nexus-v1/state-store`
+- Added first-pass app/session/task/review store model
+- Added event-driven state reduction for:
+  - session start/restore
+  - task creation/state
+  - assistant message stream
+  - review changes
+- Added a unified focus target enum to support the future TUI shell
+- Added the first React + Ink terminal shell:
+  - header
+  - messages section
+  - review section
+  - composer placeholder
+  - status line
+- Upgraded the TUI shell from static layout to first interactive flow:
+  - local composer input buffer
+  - Enter-to-submit behavior
+  - query execution through `@nexus-v1/query-engine`
+  - store updates driven by emitted query events
+  - live terminal re-render from `state-store`
+
 ### Changed
 
 #### Versioning
@@ -49,3 +134,4 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 #### README
 - Updated `V1/README.md` to reflect that Phase 0 scaffolding already exists and V1 is now beyond the planning-only stage
+- Updated `V1/README.md` again to reflect active Phase 1/Phase 2 progress
