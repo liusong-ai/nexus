@@ -12,6 +12,7 @@
     { "path": "../../packages/task-state" },
     { "path": "../../packages/state-store" },
     { "path": "../../packages/query-engine" },
+    { "path": "../../packages/review-model" },
     { "path": "../../packages/tool-runtime" },
     { "path": "../../packages/design-system" }
   ]

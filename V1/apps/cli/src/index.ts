@@ -1,8 +1,10 @@
 import { createElement } from "react";
 import { render } from "ink";
+import { spawn } from "node:child_process";
 import { createBootstrapRequest, createDoctorReport, createRuntimeKernel, type RuntimeContainer } from "@nexus-v1/bootstrap-runtime";
 import { createEvent } from "@nexus-v1/event-protocol";
 import { createQueryEngine } from "@nexus-v1/query-engine";
+import { applyReviewGroup, revertReviewGroup } from "@nexus-v1/review-model";
 import {
   RuntimeRegistry,
   createGatewayMap,
@@ -20,7 +22,13 @@ import { V1_RUNTIME_NAME, asTimestampIso } from "@nexus-v1/types";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ToolRegistry, defineTool } from "@nexus-v1/tool-runtime";
-import { createPermissionResolution, type PermissionRequest, type PermissionResolution } from "@nexus-v1/permission-pipeline";
+import {
+  createPermissionOverrideKey,
+  createPermissionResolution,
+  type PermissionOverride,
+  type PermissionRequest,
+  type PermissionResolution
+} from "@nexus-v1/permission-pipeline";
 import { App } from "./App.js";
 
 const request = createBootstrapRequest({
@@ -147,6 +155,55 @@ const mockLmStudioAdapter: ProviderAdapter = {
   }
 };
 
+function countLines(text: string): number {
+  if (!text) return 0;
+  return text.split(/\r?\n/).length;
+}
+
+function assertWorkspacePath(workspaceRoot: string, targetPath: string): string {
+  const root = path.resolve(workspaceRoot);
+  const resolved = path.resolve(root, targetPath);
+  const relative = path.relative(root, resolved);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`Path '${targetPath}' resolves outside the active workspace.`);
+  }
+  return resolved;
+}
+
+async function runShellCommand(command: string, cwd: string, signal?: AbortSignal) {
+  return await new Promise<{
+    code: number | null;
+    stdout: string;
+    stderr: string;
+  }>((resolve, reject) => {
+    const child = spawn("zsh", ["-lc", command], {
+      cwd,
+      signal,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    let stdout = "";
+    let stderr = "";
+
+    child.stdout.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += String(chunk);
+    });
+
+    child.on("error", reject);
+    child.on("close", (code) => {
+      resolve({
+        code,
+        stdout,
+        stderr
+      });
+    });
+  });
+}
+
 toolRegistry.register(
   defineTool({
     name: "workspace.describe",
@@ -195,6 +252,16 @@ toolRegistry.register(
       const root = context.workspaceRoot ?? process.cwd();
       const notePath = path.join(root, ".nexus-v1-note.txt");
       const text = typeof input === "object" && input && "text" in input && typeof input.text === "string" ? input.text : "";
+      let beforeText = "";
+      let isNewFile = true;
+      try {
+        beforeText = await fs.readFile(notePath, "utf8");
+        isNewFile = false;
+      } catch {
+        beforeText = "";
+        isNewFile = true;
+      }
+      const nextText = text || "Nexus V1 note";
       await fs.writeFile(notePath, text || "Nexus V1 note");
       return {
         status: "success",
@@ -204,10 +271,247 @@ toolRegistry.register(
             id: "note-file",
             kind: "file_change",
             path: notePath,
-            isNewFile: true,
-            insertions: (text || "Nexus V1 note").split(/\r?\n/).length,
-            deletions: 0,
-            diff: `+${text || "Nexus V1 note"}`
+            isNewFile,
+            insertions: countLines(nextText),
+            deletions: isNewFile ? 0 : countLines(beforeText),
+            diff: `+${nextText}`,
+            beforeText,
+            afterText: nextText,
+            source: "tool"
+          }
+        ]
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "file.read",
+    domain: "file",
+    description: "Read a file inside the current workspace.",
+    riskProfile: {
+      riskLevel: "low",
+      readOnly: true,
+      writesData: false,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const relativePath =
+        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : "";
+      if (!relativePath) {
+        return {
+          status: "failed",
+          summary: "file.read requires a relative path."
+        };
+      }
+      const resolved = assertWorkspacePath(root, relativePath);
+      const content = await fs.readFile(resolved, "utf8");
+      return {
+        status: "success",
+        summary: `Read ${relativePath} (${content.length} chars).`,
+        data: {
+          path: resolved,
+          content
+        }
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "file.str_replace",
+    domain: "file",
+    description: "Replace the first occurrence of text inside a file and emit review changes.",
+    riskProfile: {
+      riskLevel: "medium",
+      readOnly: false,
+      writesData: true,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    producesReview: true,
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const relativePath =
+        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : "";
+      const find =
+        typeof input === "object" && input && "find" in input && typeof input.find === "string" ? input.find : "";
+      const replace =
+        typeof input === "object" && input && "replace" in input && typeof input.replace === "string" ? input.replace : "";
+
+      if (!relativePath) {
+        return {
+          status: "failed",
+          summary: "file.str_replace requires a relative path."
+        };
+      }
+
+      if (!find) {
+        return {
+          status: "failed",
+          summary: "file.str_replace requires a non-empty find string."
+        };
+      }
+
+      const resolved = assertWorkspacePath(root, relativePath);
+      const beforeText = await fs.readFile(resolved, "utf8");
+      const index = beforeText.indexOf(find);
+      if (index === -1) {
+        return {
+          status: "failed",
+          summary: `Could not find '${find}' in ${relativePath}.`
+        };
+      }
+
+      const afterText = beforeText.replace(find, replace);
+      await fs.writeFile(resolved, afterText, "utf8");
+
+      return {
+        status: "success",
+        summary: `Replaced text in ${relativePath}.`,
+        reviewChanges: [
+          {
+            id: `file-str-replace:${relativePath}:${index}`,
+            kind: "file_change",
+            path: resolved,
+            isNewFile: false,
+            insertions: countLines(replace),
+            deletions: countLines(find),
+            diff: `-${find}\n+${replace}`,
+            beforeText,
+            afterText,
+            source: "tool"
+          }
+        ]
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "file.write",
+    domain: "file",
+    description: "Write a file inside the current workspace and emit review changes.",
+    riskProfile: {
+      riskLevel: "medium",
+      readOnly: false,
+      writesData: true,
+      networkAccess: false,
+      processAccess: false,
+      reversible: true,
+      workspaceBound: true
+    },
+    producesReview: true,
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const relativePath =
+        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : "";
+      const nextText =
+        typeof input === "object" && input && "text" in input && typeof input.text === "string" ? input.text : "";
+
+      if (!relativePath) {
+        return {
+          status: "failed",
+          summary: "file.write requires a relative path."
+        };
+      }
+
+      const resolved = assertWorkspacePath(root, relativePath);
+      let beforeText = "";
+      let isNewFile = true;
+      try {
+        beforeText = await fs.readFile(resolved, "utf8");
+        isNewFile = false;
+      } catch {
+        beforeText = "";
+        isNewFile = true;
+      }
+
+      await fs.mkdir(path.dirname(resolved), { recursive: true });
+      await fs.writeFile(resolved, nextText, "utf8");
+
+      return {
+        status: "success",
+        summary: `Wrote ${relativePath}.`,
+        reviewChanges: [
+          {
+            id: `file-write:${relativePath}`,
+            kind: "file_change",
+            path: resolved,
+            isNewFile,
+            insertions: countLines(nextText),
+            deletions: isNewFile ? 0 : countLines(beforeText),
+            diff: `+${nextText}`,
+            beforeText,
+            afterText: nextText,
+            source: "tool"
+          }
+        ]
+      };
+    }
+  })
+);
+
+toolRegistry.register(
+  defineTool({
+    name: "shell.run",
+    domain: "shell",
+    description: "Run a shell command inside the current workspace.",
+    riskProfile: {
+      riskLevel: "high",
+      readOnly: false,
+      writesData: true,
+      networkAccess: true,
+      processAccess: true,
+      reversible: false,
+      workspaceBound: true
+    },
+    handler: async (input, context) => {
+      const root = context.workspaceRoot ?? process.cwd();
+      const command =
+        typeof input === "object" && input && "command" in input && typeof input.command === "string"
+          ? input.command.trim()
+          : "";
+
+      if (!command) {
+        return {
+          status: "failed",
+          summary: "shell.run requires a shell command."
+        };
+      }
+
+      const result = await runShellCommand(command, root, context.signal);
+      const stdout = result.stdout.trim();
+      const stderr = result.stderr.trim();
+      const statusText =
+        result.code === 0
+          ? `Command completed: ${command}`
+          : `Command failed (${result.code ?? "unknown"}): ${command}`;
+      const outputSummary = [stdout, stderr].filter(Boolean).join("\n");
+
+      return {
+        status: result.code === 0 ? "success" : "failed",
+        summary: outputSummary ? `${statusText}\n${outputSummary}` : statusText,
+        data: {
+          command,
+          code: result.code,
+          stdout: result.stdout,
+          stderr: result.stderr
+        },
+        sideEffects: [
+          {
+            kind: "command_execute",
+            targets: [command],
+            reversible: false
           }
         ]
       };
@@ -297,35 +601,71 @@ function createSurfaceUserMessageEvents(
 function createInteractiveApprovalController() {
   let activeRequest: PermissionRequest | null = null;
   let resolvePending: ((resolution: PermissionResolution) => void) | null = null;
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  const overrides: PermissionOverride[] = [];
+
+  const clearPending = () => {
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    activeRequest = null;
+    resolvePending = null;
+  };
 
   return {
+    listOverrides(): readonly PermissionOverride[] {
+      return overrides;
+    },
     async request(request: PermissionRequest, initial: PermissionResolution): Promise<PermissionResolution> {
       activeRequest = request;
       return await new Promise<PermissionResolution>((resolve) => {
         resolvePending = resolve;
+        timeoutHandle = setTimeout(() => {
+          if (!resolvePending || !activeRequest) return;
+          const timedOutRequest = activeRequest;
+          const timedOutResolve = resolvePending;
+          clearPending();
+          timedOutResolve(
+            createPermissionResolution("deny", timedOutRequest, {
+              resolvedBy: "system",
+              reason: `Permission request timed out after ${timedOutRequest.timeoutMs ?? 30_000}ms.`
+            }),
+          );
+        }, request.timeoutMs ?? 30_000);
       }).finally(() => {
-        activeRequest = null;
-        resolvePending = null;
+        clearPending();
       });
     },
     hasPending(): boolean {
       return Boolean(activeRequest && resolvePending);
     },
-    resolve(decision: "allow" | "deny"): boolean {
+    resolve(decision: "allow" | "deny", scope: "once" | "task" | "session" | "workspace" = "once"): boolean {
       if (!activeRequest || !resolvePending) return false;
       const request = activeRequest;
       const resolve = resolvePending;
+      if (scope !== "once") {
+        overrides.push({
+          key: createPermissionOverrideKey(request, scope),
+          decision,
+          scope,
+          reason:
+            decision === "allow"
+              ? `User approved ${request.toolName} for scope ${scope}.`
+              : `User denied ${request.toolName} for scope ${scope}.`
+        });
+      }
       resolve(
         createPermissionResolution(decision, request, {
           resolvedBy: "user",
           reason:
             decision === "allow"
               ? "Approved from the interactive TUI surface."
-              : "Rejected from the interactive TUI surface."
+              : "Rejected from the interactive TUI surface.",
+          ...(scope !== "once" ? { scope, override: true } : {})
         }),
       );
-      activeRequest = null;
-      resolvePending = null;
+      clearPending();
       return true;
     }
   };
@@ -437,6 +777,7 @@ async function main(): Promise<void> {
     const onApplyReview = async (reviewId: string): Promise<void> => {
       const active = store.getState().review.active;
       if (!active || active.reviewId !== reviewId) return;
+      const result = await applyReviewGroup(active);
       store.dispatch(
         createEvent(
           "review.applied",
@@ -449,7 +790,8 @@ async function main(): Promise<void> {
             source: "surface"
           },
           {
-            reviewId: reviewId as import("@nexus-v1/types").ReviewId
+            reviewId: reviewId as import("@nexus-v1/types").ReviewId,
+            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {})
           }
         )
       );
@@ -458,15 +800,7 @@ async function main(): Promise<void> {
     const onRevertReview = async (reviewId: string): Promise<void> => {
       const active = store.getState().review.active;
       if (!active || active.reviewId !== reviewId) return;
-      for (const item of active.items) {
-        if (item.kind === "file_change" && item.isNewFile) {
-          try {
-            await fs.rm(item.path, { force: true });
-          } catch {
-            // Keep revert best-effort for now; later phases will add structured failure events.
-          }
-        }
-      }
+      const result = await revertReviewGroup(active);
       store.dispatch(
         createEvent(
           "review.reverted",
@@ -479,7 +813,8 @@ async function main(): Promise<void> {
             source: "surface"
           },
           {
-            reviewId: reviewId as import("@nexus-v1/types").ReviewId
+            reviewId: reviewId as import("@nexus-v1/types").ReviewId,
+            ...(result.itemIds.length > 0 ? { itemIds: result.itemIds } : {})
           }
         )
       );
@@ -496,6 +831,7 @@ async function main(): Promise<void> {
         routing,
         tools: toolRegistry,
         policyMode: "interactive",
+        permissionOverrides: approvalController.listOverrides(),
         resolvePermission: (request, initial) => approvalController.request(request, initial)
       });
 

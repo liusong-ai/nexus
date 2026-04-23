@@ -159,6 +159,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Added the first minimal review loop in the TUI:
   - `A` accepts review changes
   - `R` reverts newly-created file changes
+- Extended the real tool layer with:
+  - `file.read`
+  - `file.write`
+  - `file.str_replace`
+  - `shell.run`
+- Extended `review-model` from data structures into a first real workflow:
+  - filesystem-backed `applyReviewGroup()`
+  - filesystem-backed `revertReviewGroup()`
+  - existing-file restore using captured `beforeText`
+  - new-file deletion using `isNewFile`
+- Extended `permission-pipeline` with:
+  - `PermissionScope`
+  - override keys
+  - override-aware evaluator creation
+  - timeout-aware request model
+- Extended `query-engine` with:
+  - tool failure → `tool.failed` / `task.failed`
+  - model-output `/tool ...` detection
+  - first bounded multi-round tool loop
+  - tool-result feedback reinjected as `tool` conversation messages
 
 ### Changed
 

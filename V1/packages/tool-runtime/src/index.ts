@@ -82,6 +82,8 @@ export type ToolDefinition<Input = Record<string, unknown>, Data = unknown> = {
 
 export type ToolExecutionRequest<Input = Record<string, unknown>> = {
   requestId: string;
+  taskId?: string;
+  timeoutMs?: number;
   toolName: ToolName;
   input: Input;
   summary: string;

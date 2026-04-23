@@ -258,12 +258,27 @@ V1 的重要特色之一是：
   - `interactive`
   - `auto`
   - `custom`
+  - override key / scope 语义
+  - approval timeout 语义
 - `query-engine` 已进入第一版 Agent 底层闭环：
   - `/tool ...` 解析
   - `tool.call`
   - `permission.request / resolved`
   - `tool.result`
   - `review.changes`
+  - 第一版模型输出内 `/tool ...` 检测
+  - 第一版多轮 tool loop（有限轮次）
+- 已补第一批真实文件工具：
+  - `file.read`
+  - `file.write`
+- 已补第二批真实工具：
+  - `file.str_replace`
+  - `shell.run`
+- `review-model` 已进入第一版工作流实现：
+  - `applyReviewGroup()`
+  - `revertReviewGroup()`
+  - 新文件删除型回滚
+  - 旧文件内容恢复型回滚（需有 pre-change content）
 - CLI 已具备 `run` 入口用于无 TUI 的底层链路验证
 - 尚未完成：
   - 完整 capability probe
@@ -337,6 +352,30 @@ V1 的重要特色之一是：
   - 键盘路由
   - 更丰富的 task/activity 面板
   - 更完整的 Review pane / Approval modal
+
+---
+
+## 11. 当前剩余高优先级任务
+
+### 11.1 第一优先级
+
+1. `query-engine` 多轮 tool loop
+2. `tool-runtime` 继续扩展真实工具（grep / glob / shell / workspace）
+3. `permission-pipeline` 补 scoped approval override 的 UI 动作与取消流
+4. `review-model` 补 multi-item apply / revert 与 patch/snippet 处理
+5. `review-model` 增补 diff preview 与更细粒度 action result
+
+### 11.2 第二优先级
+
+1. `services-layer` 补 Ollama / MLX skeleton 与更完整 probe
+2. `model-routing` 接配置、fallback 与 runtime availability
+3. `state-store` 扩 activity/debug/subtask
+
+### 11.3 第三优先级
+
+1. TUI review diff / better approval UX
+2. multi-agent 最小版
+3. IDE bridge / VS Code adapter
 
 ---
 

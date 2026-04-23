@@ -23,6 +23,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - review-change emission
   - interactive `Y / N` approval handling in the TUI
   - minimal `A / R` review actions for newly created file changes
+- Extended the V1 core with the next real tool/runtime slice:
+  - `file.read`
+  - `file.write`
+  - `file.str_replace`
+  - `shell.run`
+- Extended the V1 review layer from passive metadata into filesystem-backed apply/revert actions for file-change reviews
+- Extended the V1 permission layer with scope-aware overrides and timeout-ready request semantics
+- Extended the V1 query engine with the first bounded multi-round tool loop by detecting `/tool ...` directives in model output and reinjecting tool summaries into the conversation
 
 #### Core — Project Routing Hardening (PI-5)
 - `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself

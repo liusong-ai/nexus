@@ -199,6 +199,42 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           lastDecision: event.payload
         }
       };
+    case "permission.timeout":
+      return {
+        ...state,
+        focus: "composer",
+        approval: {
+          ...state.approval,
+          pending: null
+        },
+        messages: [
+          ...state.messages,
+          {
+            id: `msg_system_permission_timeout_${event.payload.requestId}` as MessageId,
+            role: "system",
+            text: `Permission request ${event.payload.requestId} timed out.`,
+            completed: true
+          }
+        ]
+      };
+    case "permission.cancelled":
+      return {
+        ...state,
+        focus: "composer",
+        approval: {
+          ...state.approval,
+          pending: null
+        },
+        messages: [
+          ...state.messages,
+          {
+            id: `msg_system_permission_cancelled_${event.payload.requestId}` as MessageId,
+            role: "system",
+            text: `Permission request ${event.payload.requestId} was cancelled.`,
+            completed: true
+          }
+        ]
+      };
     case "message.started":
       return {
         ...state,
@@ -247,11 +283,37 @@ function reduce(state: AppState, event: QueryEvent): AppState {
     case "review.applied":
     case "review.reverted":
       if (!state.review.active || state.review.active.reviewId !== event.payload.reviewId) {
-        return state;
+        return {
+          ...state,
+          messages: [
+            ...state.messages,
+            {
+              id: `msg_system_${event.payload.reviewId}_${event.type}` as MessageId,
+              role: "system",
+              text:
+                event.type === "review.applied"
+                  ? `Review ${event.payload.reviewId} applied.`
+                  : `Review ${event.payload.reviewId} reverted.`,
+              completed: true
+            }
+          ]
+        };
       }
       return {
         ...state,
         focus: "composer",
+        messages: [
+          ...state.messages,
+          {
+            id: `msg_system_${event.payload.reviewId}_${event.type}` as MessageId,
+            role: "system",
+            text:
+              event.type === "review.applied"
+                ? `Review ${event.payload.reviewId} applied.`
+                : `Review ${event.payload.reviewId} reverted.`,
+            completed: true
+          }
+        ],
         review: {
           active: null
         }
