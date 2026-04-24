@@ -645,18 +645,33 @@ function renderThinkingStatus(message, events, complete) {
   </details>`;
 }
 
+const TASK_STATE_LABELS = {
+  pending: "Starting",
+  classifying: "Analyzing",
+  planning: "Planning",
+  inspecting: "Inspecting",
+  acting: "Working",
+  editing: "Editing",
+  waiting_approval: "Waiting for approval",
+  reviewing: "Reviewing changes",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  failed: "Failed",
+};
+
 function describeAssistantState(events, complete) {
   const latestTaskState = getLatestTaskState(events);
   const lastToolCall = [...events].reverse().find((event) => event?.type === "tool_call");
   const runningStep = [...events].reverse().find((event) => event?.type === "step_start");
   if (complete) {
-    return { title: "Thought process", subtitle: latestTaskState?.title || "Completed" };
+    const completedLabel = latestTaskState?.title || latestTaskState?.state || "Completed";
+    return { title: "Thought process", subtitle: completedLabel };
   }
   if (latestTaskState) {
-    return {
-      title: latestTaskState.title || "Working",
-      subtitle: latestTaskState.detail || "Preparing the next action",
-    };
+    // Support both old format (.title/.detail) and V1 format (.state/.summary)
+    const title = latestTaskState.title || TASK_STATE_LABELS[latestTaskState.state] || "Working";
+    const subtitle = latestTaskState.detail || latestTaskState.summary || "Preparing the next action";
+    return { title, subtitle };
   }
   if (lastToolCall?.summary) {
     return {
@@ -1630,7 +1645,7 @@ function handleV1QueryEvent(event) {
     updateApprovalCard();
     return;
   }
-  if (event.type === "permission.resolved" || event.type === "permission.cancelled") {
+  if (event.type === "permission.resolved" || event.type === "permission.cancelled" || event.type === "permission.timeout") {
     state.pendingApproval = null;
     updateApprovalCard();
     return;
@@ -1663,10 +1678,14 @@ function handleV1QueryEvent(event) {
   }
 
   // Task lifecycle
+  if (event.type === "task.created") {
+    if (event.taskId) state.activeTaskId = event.taskId;
+    return;
+  }
   if (event.type === "task.completed") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
-    assistant.events.push({ type: "task_state", state: "completed", durationMs: p.durationMs });
+    assistant.events.push({ type: "task_state", state: "completed", summary: `Done in ${Math.round((p.durationMs || 0) / 1000)}s` });
     renderMessages();
     updateModeHint();
     updateActivityStrip();
@@ -1675,6 +1694,7 @@ function handleV1QueryEvent(event) {
   if (event.type === "task.failed") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
+    assistant.events.push({ type: "task_state", state: "failed", summary: p.message || "Unknown error" });
     assistant.events.push({ kind: "error", title: "Task failed", detail: p.message || "Unknown error" });
     renderMessages();
     updateActivityStrip();
@@ -1683,7 +1703,7 @@ function handleV1QueryEvent(event) {
   if (event.type === "task.cancelled") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
-    assistant.events.push({ type: "task_state", state: "cancelled" });
+    assistant.events.push({ type: "task_state", state: "cancelled", summary: `Cancelled by ${p.by || "user"}` });
     renderMessages();
     updateActivityStrip();
     return;
@@ -1691,20 +1711,28 @@ function handleV1QueryEvent(event) {
   if (event.type === "task.state") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
-    assistant.events.push({ type: "task_state", state: p.to, summary: p.summary });
+    assistant.events.push({ type: "task_state", state: p.to, summary: p.summary || p.reason });
+    updateActivityStrip();
+    return;
+  }
+  if (event.type === "task.progress") {
     updateActivityStrip();
     return;
   }
 
-  // Tool events → activity strip
+  // Tool events → activity strip + per-message log
   if (event.type === "tool.call") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
+    // id: callId allows tool.result to match; _ts enables duration computation
     assistant.events.push({
       type: "tool_call",
+      id: p.callId,
       tool: p.toolName,
+      name: p.toolName,
       summary: p.intent || p.toolName,
-      args: p.arguments || {}
+      args: p.arguments || {},
+      _ts: event.timestamp ? new Date(event.timestamp).getTime() : Date.now(),
     });
     updateActivityStrip();
     renderMessages();
@@ -1713,18 +1741,53 @@ function handleV1QueryEvent(event) {
   if (event.type === "tool.result") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
+    // Find the matching call to compute duration from timestamps
+    const callEvent = (assistant.events || []).find((e) => e.type === "tool_call" && e.id === p.callId);
+    const callTs = callEvent?._ts;
+    const resultTs = event.timestamp ? new Date(event.timestamp).getTime() : Date.now();
+    const duration_ms = callTs ? resultTs - callTs : undefined;
     assistant.events.push({
       type: "tool_result",
+      id: p.callId,
       tool: p.toolName,
       status: p.status,
-      summary: p.summary
+      summary: p.summary,
+      duration_ms
+    });
+    updateActivityStrip();
+    renderMessages();
+    return;
+  }
+  if (event.type === "tool.failed") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({
+      type: "tool_result",
+      id: p.callId,
+      tool: p.toolName,
+      status: "failed",
+      summary: p.message || "Tool failed",
     });
     updateActivityStrip();
     renderMessages();
     return;
   }
 
-  // Errors and warnings
+  // Audit log (debug overlay)
+  if (event.type === "audit.entry") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({
+      type: "audit_log",
+      kind: p.kind || "tool",
+      tool: p.kind || "",
+      source_type: p.sourceType || "",
+      result_preview: p.message || "",
+    });
+    return;
+  }
+
+  // Errors, warnings, notices
   if (event.type === "system.error") {
     const assistant = ensureAssistantMessage();
     assistant.events = assistant.events || [];
@@ -1737,6 +1800,10 @@ function handleV1QueryEvent(event) {
     assistant.events = assistant.events || [];
     assistant.events.push({ kind: "warn", title: "Warning", detail: p.message || "" });
     renderMessages();
+    return;
+  }
+  if (event.type === "system.notice") {
+    addEvent({ kind: "note", title: p.message || "" });
     return;
   }
 }
