@@ -351,6 +351,8 @@ export async function probeRuntimeModel(
 
 // 5 minutes — generous for slow local inference hardware.
 const LOCAL_INFERENCE_TIMEOUT_MS = 300_000;
+// If no token arrives within this window, consider the stream hung and abort.
+const STREAM_IDLE_TIMEOUT_MS = 45_000;
 
 // Strip <think>...</think> blocks emitted by reasoning models (Qwen3, DeepSeek-R1, etc.).
 // Returns only the text that falls outside those blocks.
@@ -405,6 +407,7 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), LOCAL_INFERENCE_TIMEOUT_MS);
       const thinkFilter = makeThinkFilter();
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
       try {
         const response = await fetch(`${baseUrl}/chat/completions`, {
@@ -427,12 +430,23 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
         const reader = response.body?.getReader();
         if (!reader) throw new Error("Stream body is null.");
 
+        // Per-token idle watchdog: abort if no chunk arrives for STREAM_IDLE_TIMEOUT_MS.
+        const resetIdle = (): void => {
+          if (idleTimer !== undefined) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => {
+            controller.abort(new Error(`Stream idle for ${STREAM_IDLE_TIMEOUT_MS / 1000}s — model may be hung.`));
+            void reader.cancel();
+          }, STREAM_IDLE_TIMEOUT_MS);
+        };
+        resetIdle();
+
         const decoder = new TextDecoder();
         let buffer = "";
 
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) { clearTimeout(idleTimer); break; }
+          resetIdle();
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
@@ -465,6 +479,7 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
         }
       } finally {
         clearTimeout(timeoutId);
+        if (typeof idleTimer !== "undefined") clearTimeout(idleTimer);
       }
     },
     async complete(request: ModelRequest): Promise<ModelResponse> {

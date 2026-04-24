@@ -1,4 +1,4 @@
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import React from "react";
 import { glyphs, theme } from "@nexus-v1/design-system";
 import type { AppState, MessageState, ToolCallEntry } from "@nexus-v1/state-store";
@@ -116,17 +116,24 @@ function ToolCard({ entry }: { entry: ToolCallEntry }): React.JSX.Element {
   );
 }
 
+const TOOL_PANE_WIDTH = 42;
+
 type Props = {
   state: AppState;
   maxMessages?: number;
 };
 
 export function MessagesPane({ state, maxMessages = 8 }: Props): React.JSX.Element {
-  const messages = state.messages.slice(-maxMessages);
+  const { stdout } = useStdout();
+  const termWidth = stdout.columns ?? 80;
   const toolCalls = state.toolCalls;
+  const hasTools = toolCalls.length > 0;
+  const leftWidth = hasTools ? termWidth - TOOL_PANE_WIDTH - 2 : termWidth;
+
+  const messages = state.messages.slice(-maxMessages);
   const totalVisible = messages.length;
 
-  if (messages.length === 0 && toolCalls.length === 0) {
+  if (messages.length === 0 && !hasTools) {
     return (
       <Box paddingX={1} paddingY={1}>
         <Text color={theme.fgDim}>No messages yet. Send a prompt to begin.</Text>
@@ -134,21 +141,35 @@ export function MessagesPane({ state, maxMessages = 8 }: Props): React.JSX.Eleme
     );
   }
 
-  return (
-    <Box flexDirection="column" paddingX={1} paddingY={1}>
+  const messageList = (
+    <Box flexDirection="column" paddingX={1} paddingY={1} width={leftWidth}>
       {messages.map((message, idx) => {
         const isRecent = idx >= totalVisible - FULL_SHOW_RECENT;
         if (message.role === "user") return <UserTurn key={message.id} message={message} />;
         if (message.role === "assistant") return <AssistantTurn key={message.id} message={message} collapse={!isRecent} />;
         return <SystemMessage key={message.id} message={message} />;
       })}
-      {toolCalls.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          {toolCalls.map((tc) => (
-            <ToolCard key={tc.callId} entry={tc} />
-          ))}
-        </Box>
-      )}
+    </Box>
+  );
+
+  if (!hasTools) return messageList;
+
+  return (
+    <Box flexDirection="row">
+      {messageList}
+      <Box
+        flexDirection="column"
+        width={TOOL_PANE_WIDTH}
+        borderStyle="single"
+        borderColor={theme.borderDim}
+        paddingX={1}
+        paddingY={0}
+      >
+        <Text color={theme.fgDim} bold>tools</Text>
+        {toolCalls.map((tc) => (
+          <ToolCard key={tc.callId} entry={tc} />
+        ))}
+      </Box>
     </Box>
   );
 }
