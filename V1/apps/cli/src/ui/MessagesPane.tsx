@@ -2,6 +2,7 @@ import { Box, Text } from "ink";
 import React from "react";
 import { glyphs, theme } from "@nexus-v1/design-system";
 import type { AppState, MessageState, ToolCallEntry } from "@nexus-v1/state-store";
+import { useBlink, useSpinner } from "./hooks.js";
 
 function UserTurn({ message }: { message: MessageState }): React.JSX.Element {
   return (
@@ -16,14 +17,18 @@ function UserTurn({ message }: { message: MessageState }): React.JSX.Element {
 }
 
 function AssistantTurn({ message }: { message: MessageState }): React.JSX.Element {
-  const textColor = message.completed ? theme.fg : theme.fgMuted;
+  const streaming = !message.completed;
+  const cursorVisible = useBlink(streaming);
+  const textColor = streaming ? theme.fgMuted : theme.fg;
   return (
     <Box marginBottom={1}>
       <Text color={theme.accentDim}>{glyphs.assistant} </Text>
       <Box flexDirection="column" flexGrow={1}>
         <Text color={textColor}>
-          {message.text || (message.completed ? "" : "thinking…")}
-          {!message.completed && <Text color={theme.accent}>{glyphs.cursor}</Text>}
+          {message.text || (streaming ? "thinking…" : "")}
+          {streaming && (
+            <Text color={theme.accent}>{cursorVisible ? glyphs.cursor : " "}</Text>
+          )}
         </Text>
       </Box>
     </Box>
@@ -39,15 +44,17 @@ function SystemMessage({ message }: { message: MessageState }): React.JSX.Elemen
 }
 
 function ToolCard({ entry }: { entry: ToolCallEntry }): React.JSX.Element {
+  const pending = entry.status === "pending";
+  const spinner = useSpinner(pending);
+
   const statusColor =
     entry.status === "ok" ? theme.success
     : entry.status === "failed" ? theme.danger
     : theme.accent;
 
-  const statusGlyph =
-    entry.status === "ok" ? glyphs.ok
-    : entry.status === "failed" ? glyphs.fail
-    : glyphs.running;
+  const statusGlyph = pending ? spinner
+    : entry.status === "ok" ? glyphs.ok
+    : glyphs.fail;
 
   return (
     <Box marginBottom={1}>

@@ -1158,6 +1158,15 @@ async function main(): Promise<void> {
       })
     );
 
+    let currentGenerator: AsyncGenerator<import("@nexus-v1/event-protocol").QueryEvent> | null = null;
+
+    const onInterrupt = (): void => {
+      if (currentGenerator) {
+        void currentGenerator.return(undefined);
+        currentGenerator = null;
+      }
+    };
+
     const onSubmit = async (text: string, mode: QueryMode): Promise<void> => {
       const activeRouting = await selectBestRouting();
       if (!activeRouting) return;
@@ -1174,13 +1183,12 @@ async function main(): Promise<void> {
         resolvePermission: (request, initial) => approvalController.request(request, initial)
       });
 
-      for await (const event of engine.run({
-        text,
-        mode,
-        title: text.slice(0, 80)
-      })) {
+      const gen = engine.run({ text, mode, title: text.slice(0, 80) });
+      currentGenerator = gen;
+      for await (const event of gen) {
         store.dispatch(event);
       }
+      currentGenerator = null;
     };
 
     const modelId = routing?.modelId;
@@ -1188,6 +1196,7 @@ async function main(): Promise<void> {
     render(createElement(App, {
       store,
       onSubmit,
+      onInterrupt,
       onClear,
       onResolvePermission,
       onPreviewReview,

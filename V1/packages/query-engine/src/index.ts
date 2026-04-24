@@ -167,11 +167,12 @@ function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@
 ${modeHint}${roundsHint}
 
 CRITICAL RULES — follow these exactly:
-1. After EVERY tool result, you MUST either: (a) write your final text answer to the user, OR (b) call ONE different tool if more information is genuinely needed.
-2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT — write your answer.
-3. If you have enough information to answer, STOP calling tools and write your answer immediately.
+1. After EVERY [tool-result], decide: do you need one more tool to complete the task, or can you answer now? Act accordingly — never stop in the middle of a multi-step task.
+2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT.
+3. For file editing tasks: you MUST read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
 4. One tool call per response. The /tool line must be alone on its own line, not inside code blocks.
 5. Use \\n inside JSON strings for newlines in file content.
+6. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
 
 To call a tool:
   /tool <toolname> {"param": "value"}
@@ -801,7 +802,7 @@ export function createQueryEngine(
         if (prevCount >= 1) {
           // Same tool + same args called again. Inject a hard stop and force a text answer.
           conversation.push({
-            role: "tool",
+            role: "user",
             content: `[loop-detected] You already called "${generatedToolInvocation.toolName}" with these exact arguments and received the result. Do NOT call it again. You have all the information you need. Write your final answer to the user NOW — do not call any more tools.`
           });
           continue;
@@ -810,13 +811,13 @@ export function createQueryEngine(
         const toolRun = yield* runToolInvocation(generatedToolInvocation);
         if (!toolRun.ok) {
           const errorContext = toolRun.errorMessage ?? `Tool "${generatedToolInvocation.toolName}" could not be executed.`;
-          conversation.push({ role: "tool", content: `[tool-error] ${errorContext}` });
+          conversation.push({ role: "user", content: `[tool-error] ${errorContext}` });
           continue;
         }
 
         conversation.push({
-          role: "tool",
-          content: toolRun.toolSummary ?? ""
+          role: "user",
+          content: `[tool-result: ${generatedToolInvocation.toolName}]\n${toolRun.toolSummary ?? ""}`
         });
       }
 

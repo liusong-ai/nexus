@@ -343,28 +343,128 @@ export async function probeRuntimeModel(
   }
 }
 
+// 5 minutes — generous for slow local inference hardware.
+const LOCAL_INFERENCE_TIMEOUT_MS = 300_000;
+
+// Strip <think>...</think> blocks emitted by reasoning models (Qwen3, DeepSeek-R1, etc.).
+// Returns only the text that falls outside those blocks.
+function stripThinkBlocks(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/g, "").trimStart();
+}
+
+// Streaming think-block filter: maintains state across chunks so the tag boundary
+// can fall in the middle of a chunk without leaking thinking text.
+function makeThinkFilter() {
+  let inThink = false;
+  let pending = ""; // partial tag accumulation
+
+  return function filter(chunk: string): string {
+    let out = "";
+    let i = 0;
+    while (i < chunk.length) {
+      if (inThink) {
+        pending += chunk[i];
+        if (pending.endsWith("</think>")) {
+          inThink = false;
+          pending = "";
+        }
+        i++;
+      } else {
+        pending += chunk[i];
+        if ("<think>".startsWith(pending)) {
+          if (pending === "<think>") {
+            inThink = true;
+            pending = "";
+          }
+          // else still accumulating a potential opening tag
+        } else {
+          // pending did not match — flush it as visible text
+          out += pending;
+          pending = "";
+        }
+        i++;
+      }
+    }
+    return out;
+  };
+}
+
 export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): ModelGateway {
   const baseUrl = stripTrailingSlash(runtime.baseUrl);
 
   return {
     runtime,
     async *stream(request: ModelRequest): AsyncGenerator<ModelChunk> {
-      const response = await this.complete(request);
-      yield {
-        type: "text-delta",
-        requestId: request.requestId,
-        text: response.text,
-        receivedAt: response.completedAt
-      };
-      yield {
-        type: "done",
-        requestId: request.requestId,
-        receivedAt: response.completedAt
-      };
+      const now = () => new Date().toISOString() as TimestampIso;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), LOCAL_INFERENCE_TIMEOUT_MS);
+      const thinkFilter = makeThinkFilter();
+
+      try {
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "content-type": "application/json", ...authHeaders(runtime) },
+          body: JSON.stringify({
+            model: request.modelId,
+            messages: request.messages,
+            temperature: request.temperature,
+            max_tokens: request.maxOutputTokens,
+            stream: true
+          })
+        });
+
+        if (!response.ok) {
+          throw new Error(`OpenAI-compatible stream failed: ${response.status} ${response.statusText}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) throw new Error("Stream body is null.");
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const data = trimmed.slice(5).trim();
+            if (data === "[DONE]") {
+              yield { type: "done", requestId: request.requestId, receivedAt: now() };
+              return;
+            }
+            try {
+              const chunk = JSON.parse(data) as {
+                choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
+              };
+              const raw = chunk.choices?.[0]?.delta?.content ?? "";
+              if (raw) {
+                const visible = thinkFilter(raw);
+                if (visible) {
+                  yield { type: "text-delta", requestId: request.requestId, text: visible, receivedAt: now() };
+                }
+              }
+              if (chunk.choices?.[0]?.finish_reason != null) {
+                yield { type: "done", requestId: request.requestId, receivedAt: now() };
+                return;
+              }
+            } catch { /* skip malformed SSE lines */ }
+          }
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
     },
     async complete(request: ModelRequest): Promise<ModelResponse> {
       const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
+        signal: AbortSignal.timeout(LOCAL_INFERENCE_TIMEOUT_MS),
         headers: {
           "content-type": "application/json",
           ...authHeaders(runtime)
@@ -386,7 +486,7 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
         choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
       };
       const content = payload.choices?.[0]?.message?.content;
-      const text =
+      const rawText =
         typeof content === "string"
           ? content
           : Array.isArray(content)
@@ -397,7 +497,7 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
         requestId: request.requestId,
         runtime: request.runtime,
         modelId: request.modelId,
-        text,
+        text: stripThinkBlocks(rawText),
         completedAt: new Date().toISOString() as TimestampIso
       };
     },

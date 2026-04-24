@@ -10,8 +10,8 @@ import { MessagesPane } from "./ui/MessagesPane.js";
 import { PermissionGate } from "./ui/PermissionGate.js";
 import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
-import { SubtaskStrip } from "./ui/SubtaskStrip.js";
 import { HelpPane } from "./ui/HelpPane.js";
+import { TaskPanel } from "./ui/TaskPanel.js";
 
 export type QueryMode = "chat" | "plan" | "agent";
 
@@ -20,6 +20,7 @@ type AppProps = {
   modelId?: string;
   runtimeLabel?: string;
   onSubmit(text: string, mode: QueryMode): Promise<void>;
+  onInterrupt(): void;
   onClear(): void;
   onResolvePermission(decision: "allow" | "deny", scope?: PermissionScope): void;
   onPreviewReview(reviewId: string, itemId: string): void;
@@ -40,6 +41,7 @@ export function App({
   modelId,
   runtimeLabel,
   onSubmit,
+  onInterrupt,
   onClear,
   onResolvePermission,
   onPreviewReview,
@@ -113,6 +115,12 @@ export function App({
       }
     }
 
+    if (key.escape) {
+      if (submitting) { onInterrupt(); setSubmitting(false); }
+      setInput("");
+      return;
+    }
+
     if (submitting) return;
 
     if (key.return) {
@@ -136,7 +144,6 @@ export function App({
     }
 
     if (key.backspace || key.delete) { setInput((prev) => prev.slice(0, -1)); return; }
-    if (key.escape) { setInput(""); return; }
     if (!key.ctrl && !key.meta && value) { setInput((prev) => prev + value); }
   });
 
@@ -147,21 +154,23 @@ export function App({
     <Box flexDirection="column">
       <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} />
 
-      <Box flexDirection="column" flexGrow={1}>
+      <Box flexGrow={1}>
         {showHelp ? (
           <HelpPane />
         ) : (
           <>
-            {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
-            {!showIdle && !showPermission && <MessagesPane state={state} />}
-            {!showIdle && !showPermission && state.subtasks.length > 0 && (
-              <SubtaskStrip subtasks={state.subtasks} />
+            <Box flexDirection="column" flexGrow={1}>
+              {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
+              {!showIdle && !showPermission && <MessagesPane state={state} />}
+              {!showIdle && !showPermission && state.activityLog.length > 0 && (
+                <ActivityStrip entries={state.activityLog} submitting={submitting} />
+              )}
+              {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
+              {activeReview && !showPermission && <ReviewPane review={state.review} />}
+            </Box>
+            {!showIdle && (
+              <TaskPanel state={state} submitting={submitting} />
             )}
-            {!showIdle && !showPermission && state.activityLog.length > 0 && (
-              <ActivityStrip entries={state.activityLog} />
-            )}
-            {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
-            {activeReview && !showPermission && <ReviewPane review={state.review} />}
           </>
         )}
       </Box>

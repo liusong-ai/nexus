@@ -7,6 +7,54 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.0] - 2026-04-23
+
+### Fixed
+
+#### 工具调用对话格式修复（关键）
+
+- Query Engine 工具结果注入方式从 `role: "tool"` 改为 `role: "user"` + `[tool-result: toolname]` 前缀
+- 原因：OpenAI 格式的 `role: "tool"` 必须配合 `tool_calls` 数组使用，本地模型（LM Studio / Ollama）收到无 `tool_call_id` 的 tool 消息时会静默丢弃，导致模型在第 2 轮生成空响应、任务提前结束
+- loop-detected / tool-error 注入同步修改为 `role: "user"`
+- System Prompt CRITICAL RULES 重写：明确"有任务未完成时继续调工具"、"文件编辑必须先 read 再 write"的工作流
+
+#### OpenAI-compatible 网关修复
+
+- `stream()` 原先调用 `complete(stream: false)` 等待完整响应，改为真正的 SSE 流式解析（`stream: true`）
+- 新增 5 分钟 fetch 超时（`AbortController`），解决本地大模型推理慢时 LM Studio 服务端超时断连问题
+- `complete()` 同步新增 `AbortSignal.timeout(300_000)`
+
+### Added
+
+#### TUI 动画
+
+- 新增 `apps/cli/src/ui/hooks.ts`：`useSpinner(active, fps)` + `useBlink(active, ms)` 两个动画 hook
+- `AssistantTurn`：流式输出时光标 `▋` 以 530ms 周期闪烁
+- `ToolCard`：工具执行中时静态 `●` 替换为 braille spinner（`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`，12fps）
+- `ActivityStrip`：提交期间最新条目前追加 braille spinner 旋转前缀
+
+#### 右侧 Task Panel
+
+- 新增 `apps/cli/src/ui/TaskPanel.tsx`：固定 28 字符宽右侧面板
+- 显示当前任务 lifecycle（active 时 spinner，completed/failed 时 glyph）和任务标题
+- subtask 列表移入 Task Panel（running 子任务同样有 spinner）
+- 主布局从纯垂直改为左右双栏（主列 `flexGrow=1` + 右侧 `TaskPanel`），有消息时显示
+- 移除内联 `SubtaskStrip`，统一由 Task Panel 承载
+
+#### Esc 中断流式输出
+
+- `App.tsx` 新增 `onInterrupt()` prop，Esc 键检测提到 `if (submitting) return` 之前
+- 流式输出期间按 Esc：调用 `generator.return()` 优雅终止 AsyncGenerator，`setSubmitting(false)` 恢复输入
+- `index.ts` 用 `currentGenerator` ref 跟踪当前运行的 generator
+
+#### `<think>` 推理链过滤
+
+- `createOpenAICompatibleGateway` 新增 `makeThinkFilter()`：SSE 流式状态机过滤 `<think>...</think>` 块
+- Qwen3 / DeepSeek-R1 等推理模型的思维链内容不再出现在消息面板，"thinking…" 动画期间正好对应模型思考阶段
+- `complete()` 的非流式路径同步新增 `stripThinkBlocks()` 正则过滤
+
+---
+
 ## [1.3.0] - 2026-04-23
 
 ### Added
