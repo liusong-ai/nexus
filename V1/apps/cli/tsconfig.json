@@ -11,6 +11,7 @@
     { "path": "../../packages/event-protocol" },
     { "path": "../../packages/task-state" },
     { "path": "../../packages/state-store" },
+    { "path": "../../packages/model-routing" },
     { "path": "../../packages/query-engine" },
     { "path": "../../packages/review-model" },
     { "path": "../../packages/tool-runtime" },

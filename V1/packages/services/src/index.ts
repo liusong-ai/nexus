@@ -75,10 +75,16 @@ export type RuntimeConfigItem = {
   enabled?: boolean;
 };
 
+export type ProfileBinding = {
+  runtimeId: string;
+  modelId: string;
+};
+
 export type RuntimeConfigDocument = {
   profile?: string;
   defaultRuntimeId?: string;
   runtimes: readonly RuntimeConfigItem[];
+  profiles?: Partial<Record<import("@nexus-v1/model-routing").ModelProfile, ProfileBinding>>;
 };
 
 export type ListedModel = {

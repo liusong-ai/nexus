@@ -59,6 +59,12 @@ const capabilityMatch = (
   return true;
 };
 
+export function modeToProfile(mode: "chat" | "agent" | "plan"): ModelProfile {
+  if (mode === "plan") return "planner";
+  if (mode === "agent") return "coder";
+  return "fallback-general";
+}
+
 export function pickModelBinding(
   bindings: readonly ModelBinding[],
   input: RoutingInput,

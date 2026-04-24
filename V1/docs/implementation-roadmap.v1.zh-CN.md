@@ -418,9 +418,12 @@ V1 的重要特色之一是：
    - `bun run install-local` → 一键编译安装到 `~/.local/bin/nexus`
    - `stubs/react-devtools-core` workspace 包解决 ink 开发依赖打包问题
 
-### 11.4 当前剩余（Phase 5 起）
+### 11.4 当前剩余
 
-1. **IDE bridge / VS Code adapter skeleton** — Phase 5，未启动
+1. ~~**IDE bridge / VS Code adapter skeleton** — Phase 5~~ — 已完成
+   - `apps/api` Bun HTTP 服务器，暴露 REST+SSE 端点（`/v1/nexus/chat|agent|plan|cancel|approve|review/apply|revert`）
+   - VS Code extension `media/main.js` 新增 `handleV1QueryEvent()` 适配器，处理 `version:"v1"` 事件格式
+   - `bun run serve` 启动 bridge（默认 `http://localhost:7860`）
 2. **model-routing 深化** — 能力画像绑定（planner/coder/summarizer → 特定 runtime/model）
 3. **真实环境测试** — Ollama 与 MLX adapter 需在真实服务器上验证
 

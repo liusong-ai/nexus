@@ -11,10 +11,32 @@
       "defaultModelId": "qwen/qwen3.6-35b-a3b"
     },
     {
+      "id": "local-coder",
+      "kind": "lmstudio",
+      "baseUrl": "http://localhost:1234/v1",
+      "role": "primary",
+      "apiKey": "1234",
+      "defaultModelId": "qwen/qwen3-coder-30b"
+    },
+    {
       "id": "fallback-openai-compatible",
       "kind": "openai-compatible",
       "baseUrl": "http://127.0.0.1:8001/v1",
       "role": "fallback"
     }
-  ]
+  ],
+  "profiles": {
+    "planner": {
+      "runtimeId": "local-lmstudio",
+      "modelId": "qwen/qwen3.6-35b-a3b"
+    },
+    "coder": {
+      "runtimeId": "local-coder",
+      "modelId": "qwen/qwen3-coder-30b"
+    },
+    "summarizer": {
+      "runtimeId": "local-lmstudio",
+      "modelId": "qwen/qwen3.6-35b-a3b"
+    }
+  }
 }

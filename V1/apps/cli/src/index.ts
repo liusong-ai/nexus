@@ -35,6 +35,7 @@ import {
 import { App, type QueryMode } from "./App.js";
 import { runInit } from "./init.js";
 import { APP_VERSION } from "./version.js";
+import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -1049,6 +1050,27 @@ async function main(): Promise<void> {
       return routing;
     }
 
+    async function selectProfileRouting(profile: ModelProfile): Promise<import("@nexus-v1/model-routing").RoutingDecision | null> {
+      const binding = (loaded.document.profiles ?? {})[profile];
+      if (!binding) return selectBestRouting();
+      const rt = kernel.container.config.runtimes.find((r) => r.id === binding.runtimeId);
+      if (!rt) return selectBestRouting();
+      const gateway = kernel.container.services.gateways.get(rt.id);
+      if (!gateway) return selectBestRouting();
+      try {
+        const probe = await probeRuntimeModel(gateway, binding.modelId);
+        if (!probe.reachable || probe.error) return selectBestRouting();
+      } catch { return selectBestRouting(); }
+      return {
+        taskId: `task_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
+        profile,
+        modelId: binding.modelId,
+        runtime: rt.kind,
+        reason: "profile-binding",
+        decidedAt: asTimestampIso(new Date().toISOString())
+      };
+    }
+
     // Child tool registry: same as toolRegistry but without agent.delegate (prevents recursive delegation).
     const childToolRegistry = new ToolRegistry();
     for (const def of toolRegistry.list()) {
@@ -1059,7 +1081,7 @@ async function main(): Promise<void> {
       defineTool({
         name: "agent.delegate",
         domain: "agent",
-        description: "Delegate a sub-task to a specialized agent with optional model selection. Returns the sub-agent's final response.",
+        description: "Delegate a sub-task to a specialized agent with optional model or profile selection. Returns the sub-agent's final response.",
         riskProfile: {
           riskLevel: "medium",
           readOnly: false,
@@ -1078,12 +1100,18 @@ async function main(): Promise<void> {
             typeof input === "object" && input && "model" in input && typeof input.model === "string"
               ? input.model.trim()
               : undefined;
+          const requestedProfile =
+            typeof input === "object" && input && "profile" in input && typeof input.profile === "string"
+              ? (input.profile as ModelProfile)
+              : undefined;
 
           if (!taskText) {
             return { status: "failed", summary: "agent.delegate requires a non-empty 'task' string." };
           }
 
-          let delegateRouting = await selectBestRouting();
+          let delegateRouting = requestedProfile
+            ? await selectProfileRouting(requestedProfile)
+            : await selectBestRouting();
 
           if (requestedModelId && delegateRouting) {
             const matchingRuntime = kernel.container.config.runtimes.find(
@@ -1169,7 +1197,7 @@ async function main(): Promise<void> {
     };
 
     const onSubmit = async (text: string, mode: QueryMode): Promise<void> => {
-      const activeRouting = await selectBestRouting();
+      const activeRouting = await selectProfileRouting(modeToProfile(mode));
       if (!activeRouting) return;
       const submittedAt = asTimestampIso(new Date().toISOString());
       for (const event of createSurfaceUserMessageEvents(text, submittedAt, 1)) {

@@ -10,6 +10,7 @@
     { "path": "../../packages/types" },
     { "path": "../../packages/bootstrap-runtime" },
     { "path": "../../packages/event-protocol" },
+    { "path": "../../packages/model-routing" },
     { "path": "../../packages/permission-pipeline" },
     { "path": "../../packages/query-engine" },
     { "path": "../../packages/review-model" },

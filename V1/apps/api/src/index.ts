@@ -1,5 +1,6 @@
 import { createBootstrapRequest, createRuntimeKernel, type RuntimeContainer } from "@nexus-v1/bootstrap-runtime";
 import type { QueryEvent } from "@nexus-v1/event-protocol";
+import { modeToProfile } from "@nexus-v1/model-routing";
 import {
   createPermissionOverrideKey,
   createPermissionResolution,
@@ -478,18 +479,27 @@ async function main(): Promise<void> {
     }));
   }
 
-  function resolveRouting(modelHint?: string) {
-    const defaultId = container.config.defaultRuntimeId;
-    const rt = (modelHint
+  function resolveRouting(mode: "chat" | "agent" | "plan" = "chat", modelHint?: string) {
+    const profile = modeToProfile(mode);
+    const profileBinding = (loaded.document.profiles ?? {})[profile];
+
+    let rt = modelHint
       ? runtimes.find((r) => r.defaultModelId === modelHint)
-      : runtimes.find((r) => r.id === defaultId)) ?? runtimes[0];
+      : profileBinding
+        ? runtimes.find((r) => r.id === profileBinding.runtimeId)
+        : runtimes.find((r) => r.id === container.config.defaultRuntimeId);
+    rt ??= runtimes[0];
     if (!rt) return null;
+
+    const modelId = modelHint ?? profileBinding?.modelId ?? rt.defaultModelId ?? "mock/local";
+    const reason = modelHint ? "explicit-model" : profileBinding ? "profile-binding" : "api-default-routing";
+
     return {
       taskId: `task_api_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
-      profile: "fallback-general" as const,
-      modelId: rt.defaultModelId ?? "mock/local",
+      profile,
+      modelId,
       runtime: rt.kind,
-      reason: "api-default-routing",
+      reason,
       decidedAt: asTimestampIso(new Date().toISOString())
     };
   }
@@ -563,7 +573,7 @@ async function main(): Promise<void> {
         const modelHint = typeof body.model === "string" && body.model ? body.model : undefined;
         const requireApproval = body.require_approval !== false;
 
-        const routing = resolveRouting(modelHint);
+        const routing = resolveRouting(mode, modelHint);
         if (!routing) return errorResponse("No model runtime configured.", 503);
 
         const kernel = makeKernel(workspaceRoot);
