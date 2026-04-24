@@ -907,6 +907,7 @@ async function main(): Promise<void> {
   // Run init wizard before loading config so the written file is picked up below.
   if (command === "init") {
     await runInit();
+    process.stdout.write("\x1b[2J\x1b[H");
     // Fall through: load fresh config and start TUI.
   }
 
