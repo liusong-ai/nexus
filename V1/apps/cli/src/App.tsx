@@ -23,6 +23,7 @@ type AppProps = {
   runtimeLabel?: string;
   version?: string;
   availableModels?: ModelOption[];
+  contextLengthTokens?: number;
   onSubmit(text: string, mode: QueryMode): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
@@ -62,6 +63,7 @@ export function App({
   runtimeLabel,
   version,
   availableModels = [],
+  contextLengthTokens,
   onSubmit,
   onInterrupt,
   onClear,
@@ -291,7 +293,7 @@ export function App({
       </Box>
 
       <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} />
-      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} />
+      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} />
     </Box>
   );
 }

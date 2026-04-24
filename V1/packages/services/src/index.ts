@@ -63,6 +63,7 @@ export type RuntimeDescriptor = {
   apiKeyEnv?: string;
   defaultModelId?: string;
   streamIdleTimeoutMs?: number;
+  contextLengthTokens?: number;
 };
 
 export type RuntimeConfigItem = {
@@ -87,6 +88,7 @@ export type RuntimeConfigDocument = {
   runtimes: readonly RuntimeConfigItem[];
   profiles?: Partial<Record<import("@nexus-v1/model-routing").ModelProfile, ProfileBinding>>;
   streamIdleTimeoutSec?: number;
+  contextLengthTokens?: number;
 };
 
 export type ListedModel = {
@@ -293,6 +295,9 @@ export function createRuntimeDescriptors(document: RuntimeConfigDocument): reado
       if (runtime.defaultModelId) descriptor.defaultModelId = runtime.defaultModelId;
       if (document.streamIdleTimeoutSec !== undefined) {
         descriptor.streamIdleTimeoutMs = document.streamIdleTimeoutSec * 1000;
+      }
+      if (document.contextLengthTokens !== undefined) {
+        descriptor.contextLengthTokens = document.contextLengthTokens;
       }
       return descriptor;
     });

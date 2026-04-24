@@ -472,6 +472,59 @@ function StepTimeoutSelect({ cursor, onCursorChange, onConfirm, onSkip }: StepTi
   );
 }
 
+// ─── Context length selection step ───────────────────────────────────────────
+
+const CTX_OPTIONS: Array<{ tokens: number; label: string }> = [
+  { tokens: 2_048,   label: "2k   — tiny, fastest, minimal VRAM" },
+  { tokens: 4_096,   label: "4k   — common default for 7B models" },
+  { tokens: 8_192,   label: "8k   — balanced (recommended for most)" },
+  { tokens: 16_384,  label: "16k  — extended, needs more VRAM" },
+  { tokens: 32_768,  label: "32k  — large context window" },
+  { tokens: 65_536,  label: "64k  — very large (≥16 GB VRAM)" },
+  { tokens: 131_072, label: "128k — max, for capable frontier models" },
+];
+const DEFAULT_CTX_IDX = 2; // 8k
+
+type StepCtxProps = {
+  cursor: number;
+  onCursorChange(idx: number): void;
+  onConfirm(tokens: number): void;
+  onSkip(): void;
+};
+
+function StepCtxSelect({ cursor, onCursorChange, onConfirm, onSkip }: StepCtxProps): React.JSX.Element {
+  useInput((_ch, key) => {
+    if (key.tab || key.escape) { onSkip(); return; }
+    if (key.upArrow) { onCursorChange(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onCursorChange(Math.min(CTX_OPTIONS.length - 1, cursor + 1)); return; }
+    if (key.return) {
+      const opt = CTX_OPTIONS[cursor];
+      if (opt) onConfirm(opt.tokens);
+    }
+  });
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={6} total={8} subtitle="Context window size" />
+      <Box marginBottom={1}>
+        <Text color={theme.fgDim}>Match the context length loaded in your inference server for accurate ctx% tracking.</Text>
+      </Box>
+      <Box flexDirection="column">
+        {CTX_OPTIONS.map((opt, i) => {
+          const sel = i === cursor;
+          return (
+            <Box key={opt.tokens} gap={1}>
+              <Text color={sel ? theme.accent : theme.fgDim}>{sel ? glyphs.prompt : " "}</Text>
+              <Text bold={sel} color={sel ? theme.fg : theme.fgMuted}>{opt.label}</Text>
+            </Box>
+          );
+        })}
+      </Box>
+      <NavHint extra="Tab skip (use 8k default)" />
+    </Box>
+  );
+}
+
 // ─── Wizard state machine ─────────────────────────────────────────────────────
 
 const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
@@ -533,10 +586,11 @@ type WizardStep =
   | { id: "probing"; option: RuntimeOption; baseUrl: string; apiKey: string }
   | { id: "probe-error"; option: RuntimeOption; baseUrl: string; apiKey: string; error: string }
   | { id: "model-select"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }> }
-  | { id: "profile-assign"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }>; primaryModelId: string; themeName: ThemeName }
-  | { id: "timeout-select"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[] }
+  | { id: "ctx-select"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; models: ReadonlyArray<{ id: string }> }
+  | { id: "profile-assign"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }>; primaryModelId: string; themeName: ThemeName; contextLengthTokens?: number }
+  | { id: "timeout-select"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[]; contextLengthTokens?: number }
   | { id: "model-input"; option: RuntimeOption; baseUrl: string; apiKey: string }
-  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[]; streamIdleTimeoutSec?: number }
+  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[]; streamIdleTimeoutSec?: number; contextLengthTokens?: number }
   | { id: "done"; configPath: string; runtimeLabel: string; baseUrl: string; modelId: string; themeName: ThemeName };
 
 type InitProps = {
@@ -555,6 +609,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   const [profileRows, setProfileRows] = useState<ProfileRow[]>([]);
   const [profileRowCursor, setProfileRowCursor] = useState(0);
   const [timeoutCursor, setTimeoutCursor] = useState(DEFAULT_TIMEOUT_IDX);
+  const [ctxCursor, setCtxCursor] = useState(DEFAULT_CTX_IDX);
 
   // Handle Ctrl+C globally
   useInput((_ch, key) => {
@@ -564,7 +619,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   // Saving step: async write
   useEffect(() => {
     if (step.id !== "saving") return;
-    const { option, baseUrl, apiKey, modelId, themeName, profileRows: pRows, streamIdleTimeoutSec } = step;
+    const { option, baseUrl, apiKey, modelId, themeName, profileRows: pRows, streamIdleTimeoutSec, contextLengthTokens } = step;
     const id = runtimeId(option.kind);
     const entry: RuntimeConfigDocument["runtimes"][number] = {
       id,
@@ -591,6 +646,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
       runtimes: [entry],
       ...(Object.keys(profiles).length > 0 ? { profiles } : {}),
       ...(streamIdleTimeoutSec !== undefined ? { streamIdleTimeoutSec } : {}),
+      ...(contextLengthTokens !== undefined ? { contextLengthTokens } : {}),
     };
     setTheme(themeName);
     fs.mkdir(CONFIG_DIR, { recursive: true })
@@ -727,7 +783,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
           value={modelInput}
           onChange={setModelInput}
           onConfirm={(modelId) => {
-            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+            setStep({ id: "ctx-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme, models: [] });
           }}
         />
       </Box>
@@ -742,14 +798,35 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         cursor={modelCursor}
         onCursorChange={setModelCursor}
         onSelect={(modelId) => {
-          // Only offer profile assignment when there are 2+ models to choose from
+          setStep({ id: "ctx-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme, models: step.models });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "ctx-select") {
+    return (
+      <StepCtxSelect
+        cursor={ctxCursor}
+        onCursorChange={setCtxCursor}
+        onConfirm={(tokens) => {
           if (step.models.length >= 2) {
-            const initialRows: ProfileRow[] = PROFILE_ROWS_TEMPLATE.map((t) => ({ ...t, modelId }));
+            const initialRows: ProfileRow[] = PROFILE_ROWS_TEMPLATE.map((t) => ({ ...t, modelId: step.modelId }));
             setProfileRows(initialRows);
             setProfileRowCursor(0);
-            setStep({ id: "profile-assign", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models: step.models, primaryModelId: modelId, themeName: chosenTheme });
+            setStep({ id: "profile-assign", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models: step.models, primaryModelId: step.modelId, themeName: step.themeName, contextLengthTokens: tokens });
           } else {
-            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName, contextLengthTokens: tokens });
+          }
+        }}
+        onSkip={() => {
+          if (step.models.length >= 2) {
+            const initialRows: ProfileRow[] = PROFILE_ROWS_TEMPLATE.map((t) => ({ ...t, modelId: step.modelId }));
+            setProfileRows(initialRows);
+            setProfileRowCursor(0);
+            setStep({ id: "profile-assign", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models: step.models, primaryModelId: step.modelId, themeName: step.themeName });
+          } else {
+            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName });
           }
         }}
       />
@@ -774,10 +851,12 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         onConfirm={(rows) => {
           const primaryRow = rows.find((r) => r.profile === "fallback-general");
           const modelId = primaryRow?.modelId ?? step.primaryModelId;
-          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: step.themeName, profileRows: rows });
+          const base = { id: "timeout-select" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: step.themeName, profileRows: rows };
+          setStep(step.contextLengthTokens !== undefined ? { ...base, contextLengthTokens: step.contextLengthTokens } : base);
         }}
         onSkip={() => {
-          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.primaryModelId, themeName: step.themeName });
+          const base = { id: "timeout-select" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.primaryModelId, themeName: step.themeName };
+          setStep(step.contextLengthTokens !== undefined ? { ...base, contextLengthTokens: step.contextLengthTokens } : base);
         }}
       />
     );
@@ -790,11 +869,13 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         onCursorChange={setTimeoutCursor}
         onConfirm={(sec) => {
           const base = { id: "saving" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName, streamIdleTimeoutSec: sec };
-          setStep(step.profileRows !== undefined ? { ...base, profileRows: step.profileRows } : base);
+          const withCtx = step.contextLengthTokens !== undefined ? { ...base, contextLengthTokens: step.contextLengthTokens } : base;
+          setStep(step.profileRows !== undefined ? { ...withCtx, profileRows: step.profileRows } : withCtx);
         }}
         onSkip={() => {
           const base = { id: "saving" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName };
-          setStep(step.profileRows !== undefined ? { ...base, profileRows: step.profileRows } : base);
+          const withCtx = step.contextLengthTokens !== undefined ? { ...base, contextLengthTokens: step.contextLengthTokens } : base;
+          setStep(step.profileRows !== undefined ? { ...withCtx, profileRows: step.profileRows } : withCtx);
         }}
       />
     );
@@ -811,7 +892,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         value={modelInput}
         onChange={setModelInput}
         onConfirm={(modelId) => {
-          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+          setStep({ id: "ctx-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme, models: [] });
         }}
       />
     );

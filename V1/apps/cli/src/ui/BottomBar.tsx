@@ -67,12 +67,13 @@ type Props = {
   state: AppState;
   submitting: boolean;
   messageCount: number;
+  contextLengthTokens?: number;
 };
 
-// Rough local model context window estimate: 8k tokens ≈ 32k chars.
-// The system prompt (~1.5k chars) is added as a fixed overhead.
-const CTX_WINDOW_CHARS = 32_000;
-const CTX_SYSTEM_OVERHEAD = 1_500;
+// ~4 chars per token average for mixed Chinese/English/code content.
+const CHARS_PER_TOKEN = 4;
+const DEFAULT_CTX_TOKENS = 8_192;
+const CTX_SYSTEM_OVERHEAD_CHARS = 1_500;
 const CTX_BAR_WIDTH = 12;
 
 function barColor(pct: number): string {
@@ -81,13 +82,14 @@ function barColor(pct: number): string {
   return theme.accent;
 }
 
-function CtxBar({ pct }: { pct: number }): React.JSX.Element {
+function CtxBar({ pct, tokens }: { pct: number; tokens: number }): React.JSX.Element {
   const filled = Math.round((pct / 100) * CTX_BAR_WIDTH);
   const empty = CTX_BAR_WIDTH - filled;
   const color = barColor(pct);
+  const label = tokens >= 1024 ? `${Math.round(tokens / 1024)}k` : String(tokens);
   return (
     <Box gap={1}>
-      <Text color={theme.fgDim}>ctx</Text>
+      <Text color={theme.fgDim}>ctx/{label}</Text>
       <Text>
         <Text color={color}>{"█".repeat(filled)}</Text>
         <Text color={theme.borderDim}>{"░".repeat(empty)}</Text>
@@ -97,14 +99,15 @@ function CtxBar({ pct }: { pct: number }): React.JSX.Element {
   );
 }
 
-export function BottomBar({ state, submitting, messageCount }: Props): React.JSX.Element {
+export function BottomBar({ state, submitting, messageCount, contextLengthTokens }: Props): React.JSX.Element {
   const { stdout } = useStdout();
   const width = stdout.columns ?? 80;
   const mode = deriveMode(state, submitting);
 
-  // Sum actual message text lengths for a realistic ctx estimate.
+  const ctxTokens = contextLengthTokens ?? DEFAULT_CTX_TOKENS;
+  const ctxWindowChars = ctxTokens * CHARS_PER_TOKEN;
   const messageChars = state.messages.reduce((sum, m) => sum + m.text.length, 0);
-  const ctxPct = Math.min(100, Math.round(((messageChars + CTX_SYSTEM_OVERHEAD) / CTX_WINDOW_CHARS) * 100));
+  const ctxPct = Math.min(100, Math.round(((messageChars + CTX_SYSTEM_OVERHEAD_CHARS) / ctxWindowChars) * 100));
 
   return (
     <Box flexDirection="column">
@@ -116,7 +119,7 @@ export function BottomBar({ state, submitting, messageCount }: Props): React.JSX
           {mode === "approval" && <ApprovalKeys />}
           {mode === "review" && <ReviewKeys />}
         </Box>
-        <CtxBar pct={ctxPct} />
+        <CtxBar pct={ctxPct} tokens={ctxTokens} />
       </Box>
     </Box>
   );

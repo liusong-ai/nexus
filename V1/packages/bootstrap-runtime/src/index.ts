@@ -16,6 +16,7 @@ export type ResolvedConfig = {
   defaultRuntimeId?: string | undefined;
   defaultModelId?: string | undefined;
   runtimes: readonly RuntimeDescriptor[];
+  contextLengthTokens?: number | undefined;
 };
 
 export type RuntimeEnvironment = {

@@ -943,7 +943,8 @@ async function main(): Promise<void> {
       defaultRuntimeId: loaded.document.defaultRuntimeId,
       defaultModelId: runtimes.find((runtime) => runtime.id === loaded.document.defaultRuntimeId)?.defaultModelId,
       runtimeConfigPath: loaded.source,
-      runtimes
+      runtimes,
+      ...(loaded.document.contextLengthTokens !== undefined ? { contextLengthTokens: loaded.document.contextLengthTokens } : {})
     },
     environment: {
       platform: process.platform,
@@ -1385,7 +1386,8 @@ async function main(): Promise<void> {
       availableModels,
       runtimeLabel,
       version: APP_VERSION,
-      ...(modelId !== undefined ? { modelId } : {})
+      ...(modelId !== undefined ? { modelId } : {}),
+      ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
     }));
     return;
   }
