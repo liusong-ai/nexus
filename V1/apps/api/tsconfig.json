@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["bun-types"]
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../../packages/types" },
+    { "path": "../../packages/bootstrap-runtime" },
+    { "path": "../../packages/event-protocol" },
+    { "path": "../../packages/permission-pipeline" },
+    { "path": "../../packages/query-engine" },
+    { "path": "../../packages/review-model" },
+    { "path": "../../packages/services" },
+    { "path": "../../packages/tool-runtime" }
+  ]
+}

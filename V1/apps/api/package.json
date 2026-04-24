@@ -1,0 +1,18 @@
+{
+  "name": "@nexus-v1/api",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@nexus-v1/bootstrap-runtime": "workspace:*",
+    "@nexus-v1/event-protocol": "workspace:*",
+    "@nexus-v1/permission-pipeline": "workspace:*",
+    "@nexus-v1/query-engine": "workspace:*",
+    "@nexus-v1/review-model": "workspace:*",
+    "@nexus-v1/services": "workspace:*",
+    "@nexus-v1/tool-runtime": "workspace:*",
+    "@nexus-v1/types": "workspace:*"
+  }
+}

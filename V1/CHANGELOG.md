@@ -7,6 +7,42 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.5.0] - 2026-04-23
+
+### Added
+
+#### IDE Bridge / API Server（Phase 5）
+
+- 新增 `apps/api` 包：Bun HTTP 服务器，将 V1 查询引擎封装为 VS Code 扩展兼容的 REST+SSE API
+- 默认监听 `http://localhost:7860`，可通过 `NEXUS_API_PORT` 环境变量覆盖
+- 新增 `bun run serve` 根脚本启动 API 桥接服务
+
+**HTTP 端点**
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/v1/health` | 服务健康检查，返回版本、运行时配置 |
+| GET | `/v1/models` | 列出已配置运行时中可用的模型 |
+| GET | `/v1/nexus/probe` | 探测所有运行时模型的可达性 |
+| POST | `/v1/nexus/chat` | Chat 模式：SSE 流，OpenAI-compatible delta 格式 |
+| POST | `/v1/nexus/agent` | Agent 模式：SSE 流，V1 QueryEvent 格式 |
+| POST | `/v1/nexus/plan` | Plan 模式：SSE 流，V1 QueryEvent 格式 |
+| POST | `/v1/nexus/cancel` | 中止当前任务 |
+| POST | `/v1/nexus/approve` | 批准/拒绝待审批工具调用 |
+| POST | `/v1/nexus/review/apply` | 应用最近一次 review 的文件变更 |
+| POST | `/v1/nexus/review/revert` | 撤销最近一次 review 的文件变更 |
+| GET | `/v1/projects/health` | 项目路径健康检查（旧版 VS Code 扩展兼容） |
+
+**设计要点**
+
+- `workspace_root` 从请求体中读取，用于构建每请求的内核，工具操作限制在该目录内
+- `require_approval: true` 时使用 `interactive` 权限策略，等待 `/v1/nexus/approve`；否则使用 `auto`
+- Chat 模式 SSE 格式与旧版 VS Code 扩展兼容（`choices[0].delta.content`）
+- Agent/Plan 模式直接发送 V1 QueryEvent JSON，VS Code 扩展需升级以处理新事件类型
+- 所有响应附加 CORS 头，支持 VS Code webview 直接请求
+
+---
+
 ## [1.4.0] - 2026-04-23
 
 ### Fixed
