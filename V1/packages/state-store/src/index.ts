@@ -5,6 +5,32 @@ import type { MessageId, SessionId, TaskId } from "@nexus-v1/types";
 
 export type FocusTarget = "composer" | "messages" | "review" | "history" | "palette" | "approval";
 
+export type ActivityKind = "task" | "tool" | "error" | "info";
+
+export type ActivityEntry = {
+  timestamp: string;
+  kind: ActivityKind;
+  text: string;
+};
+
+export type SubtaskState = {
+  id: string;
+  parentTaskId: string;
+  title: string;
+  status: "pending" | "running" | "completed" | "failed";
+  modelId?: string;
+  result?: string;
+};
+
+export type ToolCallEntry = {
+  callId: string;
+  toolName: string;
+  intent: string;
+  riskLevel: string;
+  status: "pending" | "ok" | "failed";
+  summary?: string;
+};
+
 export type SessionState = {
   id: SessionId | null;
   projectId: string | null;
@@ -48,6 +74,9 @@ export type AppState = {
   session: SessionState;
   task: TaskStateSnapshot;
   messages: readonly MessageState[];
+  toolCalls: readonly ToolCallEntry[];
+  activityLog: readonly ActivityEntry[];
+  subtasks: readonly SubtaskState[];
   history: readonly HistoryEntry[];
   approval: ApprovalState;
   review: ReviewState;
@@ -80,6 +109,9 @@ export function createInitialState(): AppState {
       mode: null
     },
     messages: [],
+    toolCalls: [],
+    activityLog: [],
+    subtasks: [],
     history: [],
     approval: {
       pending: null,
@@ -90,6 +122,16 @@ export function createInitialState(): AppState {
       selectedItemId: null
     },
     debugEnabled: false
+  };
+}
+
+const ACTIVITY_LOG_MAX = 30;
+
+function appendActivity(state: AppState, entry: ActivityEntry): AppState {
+  const next = [...state.activityLog, entry];
+  return {
+    ...state,
+    activityLog: next.length > ACTIVITY_LOG_MAX ? next.slice(-ACTIVITY_LOG_MAX) : (next as readonly ActivityEntry[])
   };
 }
 
@@ -160,6 +202,9 @@ function reduce(state: AppState, event: QueryEvent): AppState {
     case "task.created":
       return {
         ...state,
+        toolCalls: [],
+        activityLog: [],
+        subtasks: [],
         task: {
           id: event.payload.taskId,
           lifecycle: "pending",
@@ -176,8 +221,8 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           }
         ]
       };
-    case "task.state":
-      return {
+    case "task.state": {
+      const withTask = {
         ...state,
         task: {
           ...state.task,
@@ -185,39 +230,42 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           summary: event.payload.summary ?? state.task.summary
         }
       };
-    case "task.completed":
-      return {
+      return appendActivity(withTask, {
+        timestamp: event.timestamp,
+        kind: "task",
+        text: event.payload.summary ? `${event.payload.to} · ${event.payload.summary}` : event.payload.to
+      });
+    }
+    case "task.completed": {
+      const withCompleted = {
         ...state,
-        task: {
-          ...state.task,
-          lifecycle: "completed"
-        },
+        task: { ...state.task, lifecycle: "completed" as const },
         history: [
           ...state.history,
-          {
-            kind: "task",
-            label: "Task completed",
-            detail: state.task.title ?? "Untitled task"
-          }
+          { kind: "task" as const, label: "Task completed", detail: state.task.title ?? "Untitled task" }
         ]
       };
-    case "task.failed":
-      return {
+      return appendActivity(withCompleted, {
+        timestamp: event.timestamp,
+        kind: "info",
+        text: `completed · ${state.task.title ?? "task"}`
+      });
+    }
+    case "task.failed": {
+      const withFailed = {
         ...state,
-        task: {
-          ...state.task,
-          lifecycle: "failed",
-          summary: event.payload.message
-        },
+        task: { ...state.task, lifecycle: "failed" as const, summary: event.payload.message },
         history: [
           ...state.history,
-          {
-            kind: "task",
-            label: "Task failed",
-            detail: event.payload.message
-          }
+          { kind: "task" as const, label: "Task failed", detail: event.payload.message }
         ]
       };
+      return appendActivity(withFailed, {
+        timestamp: event.timestamp,
+        kind: "error",
+        text: event.payload.message.slice(0, 120)
+      });
+    }
     case "permission.request":
       return {
         ...state,
@@ -272,6 +320,56 @@ function reduce(state: AppState, event: QueryEvent): AppState {
           }
         ]
       };
+    case "tool.call": {
+      const withCall = {
+        ...state,
+        toolCalls: [
+          ...state.toolCalls,
+          {
+            callId: event.payload.callId,
+            toolName: event.payload.toolName,
+            intent: event.payload.intent,
+            riskLevel: event.payload.riskLevel,
+            status: "pending" as const
+          }
+        ]
+      };
+      return appendActivity(withCall, {
+        timestamp: event.timestamp,
+        kind: "tool",
+        text: `▶ ${event.payload.toolName} · ${event.payload.intent.slice(0, 80)}`
+      });
+    }
+    case "tool.result": {
+      const withResult = {
+        ...state,
+        toolCalls: state.toolCalls.map((tc) =>
+          tc.callId === event.payload.callId
+            ? { ...tc, status: event.payload.status === "success" ? ("ok" as const) : ("failed" as const), summary: event.payload.summary }
+            : tc
+        )
+      };
+      return appendActivity(withResult, {
+        timestamp: event.timestamp,
+        kind: "tool",
+        text: `✓ ${event.payload.toolName} · ${event.payload.summary.slice(0, 80)}`
+      });
+    }
+    case "tool.failed": {
+      const withToolFailed = {
+        ...state,
+        toolCalls: state.toolCalls.map((tc) =>
+          tc.callId === event.payload.callId
+            ? { ...tc, status: "failed" as const, summary: event.payload.message }
+            : tc
+        )
+      };
+      return appendActivity(withToolFailed, {
+        timestamp: event.timestamp,
+        kind: "error",
+        text: `✗ ${event.payload.toolName} · ${event.payload.message.slice(0, 80)}`
+      });
+    }
     case "message.started":
       return {
         ...state,

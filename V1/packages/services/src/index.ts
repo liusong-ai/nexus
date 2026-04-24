@@ -288,16 +288,15 @@ export function createRuntimeDescriptors(document: RuntimeConfigDocument): reado
 }
 
 export async function listRuntimeModels(runtime: RuntimeDescriptor): Promise<readonly ListedModel[]> {
+  if (runtime.kind === "ollama") {
+    return listOllamaModels(runtime);
+  }
   const response = await fetch(`${stripTrailingSlash(runtime.baseUrl)}/models`, {
-    headers: {
-      ...authHeaders(runtime)
-    }
+    headers: authHeaders(runtime)
   });
-
   if (!response.ok) {
     throw new Error(`OpenAI-compatible model list failed: ${response.status} ${response.statusText}`);
   }
-
   const payload = (await response.json()) as { data?: Array<{ id?: string }> };
   return (payload.data ?? [])
     .map((item) => item.id?.trim())
@@ -431,6 +430,129 @@ export function createOpenAICompatibleAdapter(kind: Extract<ModelRuntimeKind, "l
     kind,
     createGateway(runtime: RuntimeDescriptor): ModelGateway {
       return createOpenAICompatibleGateway(runtime);
+    }
+  };
+}
+
+export function createMLXAdapter(): ProviderAdapter {
+  return {
+    kind: "mlx",
+    createGateway(runtime: RuntimeDescriptor): ModelGateway {
+      const oaiGateway = createOpenAICompatibleGateway(runtime);
+      return {
+        ...oaiGateway,
+        async probe(modelId: string): Promise<ModelCapabilitySet> {
+          const listedModels = await listRuntimeModels(runtime);
+          const hasModel = listedModels.some((m) => m.id === modelId);
+          if (!hasModel) throw new Error(`Model '${modelId}' not found on MLX runtime '${runtime.id}'.`);
+          return {
+            streaming: true,
+            nativeToolCalling: false,
+            textToolFallback: true,
+            longContext: false,
+            codeEditing: true,
+            fastLocalInference: true,
+            structuredOutput: false,
+            imageInput: false,
+            multiToolRoundtrip: false
+          };
+        }
+      };
+    }
+  };
+}
+
+async function listOllamaModels(runtime: RuntimeDescriptor): Promise<readonly ListedModel[]> {
+  const base = stripTrailingSlash(runtime.baseUrl);
+  const ollamaRoot = base.endsWith("/v1") ? base.slice(0, -3) : base;
+  const response = await fetch(`${ollamaRoot}/api/tags`, { headers: authHeaders(runtime) });
+  if (!response.ok) {
+    throw new Error(`Ollama model list failed: ${response.status} ${response.statusText}`);
+  }
+  const payload = (await response.json()) as { models?: Array<{ name?: string }> };
+  return (payload.models ?? [])
+    .map((m) => m.name?.trim())
+    .filter((name): name is string => Boolean(name))
+    .map((id) => ({ id }));
+}
+
+export function createOllamaAdapter(): ProviderAdapter {
+  return {
+    kind: "ollama",
+    createGateway(runtime: RuntimeDescriptor): ModelGateway {
+      const base = stripTrailingSlash(runtime.baseUrl);
+      const ollamaRoot = base.endsWith("/v1") ? base.slice(0, -3) : base;
+
+      return {
+        runtime,
+        async *stream(request: ModelRequest): AsyncGenerator<ModelChunk> {
+          const response = await fetch(`${ollamaRoot}/api/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...authHeaders(runtime) },
+            body: JSON.stringify({ model: request.modelId, messages: request.messages, stream: true })
+          });
+          if (!response.ok) {
+            throw new Error(`Ollama stream failed: ${response.status} ${response.statusText}`);
+          }
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("Ollama stream body is null.");
+          const decoder = new TextDecoder();
+          let buffer = "";
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              try {
+                const chunk = JSON.parse(line) as { message?: { content?: string }; done?: boolean };
+                if (chunk.message?.content) {
+                  yield { type: "text-delta", requestId: request.requestId, text: chunk.message.content, receivedAt: new Date().toISOString() as TimestampIso };
+                }
+                if (chunk.done) {
+                  yield { type: "done", requestId: request.requestId, receivedAt: new Date().toISOString() as TimestampIso };
+                }
+              } catch { /* skip malformed lines */ }
+            }
+          }
+        },
+        async complete(request: ModelRequest): Promise<ModelResponse> {
+          const response = await fetch(`${ollamaRoot}/api/chat`, {
+            method: "POST",
+            headers: { "content-type": "application/json", ...authHeaders(runtime) },
+            body: JSON.stringify({ model: request.modelId, messages: request.messages, stream: false })
+          });
+          if (!response.ok) {
+            throw new Error(`Ollama completion failed: ${response.status} ${response.statusText}`);
+          }
+          const payload = (await response.json()) as { message?: { content?: string } };
+          return {
+            requestId: request.requestId,
+            runtime: request.runtime,
+            modelId: request.modelId,
+            text: payload.message?.content ?? "",
+            completedAt: new Date().toISOString() as TimestampIso
+          };
+        },
+        async probe(modelId: string): Promise<ModelCapabilitySet> {
+          const models = await listOllamaModels(runtime);
+          const hasModel = models.some((m) => m.id === modelId || m.id.startsWith(`${modelId}:`));
+          if (!hasModel) throw new Error(`Model '${modelId}' not found in Ollama.`);
+          return {
+            streaming: true,
+            nativeToolCalling: false,
+            textToolFallback: true,
+            longContext: true,
+            codeEditing: true,
+            fastLocalInference: true,
+            structuredOutput: false,
+            imageInput: false,
+            multiToolRoundtrip: false
+          };
+        }
+      };
     }
   };
 }

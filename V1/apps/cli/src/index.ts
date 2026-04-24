@@ -8,7 +8,9 @@ import { applyReviewGroup, revertReviewGroup } from "@nexus-v1/review-model";
 import {
   RuntimeRegistry,
   createGatewayMap,
+  createMLXAdapter,
   createMockModelGateway,
+  createOllamaAdapter,
   createOpenAICompatibleAdapter,
   createRuntimeDescriptors,
   createServiceContainer,
@@ -30,7 +32,7 @@ import {
   type PermissionRequest,
   type PermissionResolution
 } from "@nexus-v1/permission-pipeline";
-import { App } from "./App.js";
+import { App, type QueryMode } from "./App.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -809,6 +811,8 @@ async function main(): Promise<void> {
   registry.register(mockLmStudioAdapter);
   registry.register(createOpenAICompatibleAdapter("lmstudio"));
   registry.register(createOpenAICompatibleAdapter("openai-compatible"));
+  registry.register(createOllamaAdapter());
+  registry.register(createMLXAdapter());
 
   const loaded = await loadRuntimeConfig();
   const runtimes = createRuntimeDescriptors(loaded.document);
@@ -980,15 +984,147 @@ async function main(): Promise<void> {
       );
     };
 
-    const onSubmit = async (text: string): Promise<void> => {
-      if (!routing) return;
+    const onClear = (): void => {
+      store.setState(createInitialState());
+    };
+
+    // Per-runtime availability cache: probe result is reused for 30 s before re-probing.
+    const availabilityCache = new Map<string, { available: boolean; checkedAt: number }>();
+    const AVAILABILITY_TTL_MS = 30_000;
+
+    async function selectBestRouting(): Promise<import("@nexus-v1/model-routing").RoutingDecision | null> {
+      const defaultId = kernel.container.config.defaultRuntimeId;
+      const runtimes = [...kernel.container.config.runtimes].sort((a, b) =>
+        a.id === defaultId ? -1 : b.id === defaultId ? 1 : 0
+      );
+
+      for (const rt of runtimes) {
+        const gateway = kernel.container.services.gateways.get(rt.id);
+        if (!gateway || !rt.defaultModelId) continue;
+
+        const cached = availabilityCache.get(rt.id);
+        let available = false;
+        if (cached && Date.now() - cached.checkedAt < AVAILABILITY_TTL_MS) {
+          available = cached.available;
+        } else {
+          try {
+            const report = await probeRuntimeModel(gateway, rt.defaultModelId);
+            available = report.reachable && !report.error;
+            availabilityCache.set(rt.id, { available, checkedAt: Date.now() });
+          } catch {
+            availabilityCache.set(rt.id, { available: false, checkedAt: Date.now() });
+          }
+        }
+
+        if (available) {
+          const isFallback = rt.id !== defaultId;
+          return {
+            taskId: `task_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
+            profile: "fallback-general" as const,
+            modelId: rt.defaultModelId,
+            runtime: rt.kind,
+            reason: isFallback ? "fallback-runtime-selected" : "default-runtime",
+            ...(isFallback && defaultId ? { fallbackFrom: defaultId } : {}),
+            decidedAt: asTimestampIso(new Date().toISOString())
+          };
+        }
+      }
+
+      // No probe succeeded — fall back to static config routing so the engine can emit its own error.
+      return routing;
+    }
+
+    // Child tool registry: same as toolRegistry but without agent.delegate (prevents recursive delegation).
+    const childToolRegistry = new ToolRegistry();
+    for (const def of toolRegistry.list()) {
+      childToolRegistry.register(def);
+    }
+
+    toolRegistry.register(
+      defineTool({
+        name: "agent.delegate",
+        domain: "agent",
+        description: "Delegate a sub-task to a specialized agent with optional model selection. Returns the sub-agent's final response.",
+        riskProfile: {
+          riskLevel: "medium",
+          readOnly: false,
+          writesData: true,
+          networkAccess: false,
+          processAccess: false,
+          reversible: false,
+          workspaceBound: true
+        },
+        handler: async (input, _context) => {
+          const taskText =
+            typeof input === "object" && input && "task" in input && typeof input.task === "string"
+              ? input.task.trim()
+              : "";
+          const requestedModelId =
+            typeof input === "object" && input && "model" in input && typeof input.model === "string"
+              ? input.model.trim()
+              : undefined;
+
+          if (!taskText) {
+            return { status: "failed", summary: "agent.delegate requires a non-empty 'task' string." };
+          }
+
+          let delegateRouting = await selectBestRouting();
+
+          if (requestedModelId && delegateRouting) {
+            const matchingRuntime = kernel.container.config.runtimes.find(
+              (rt) => rt.defaultModelId === requestedModelId
+            );
+            if (matchingRuntime && kernel.container.services.gateways.has(matchingRuntime.id)) {
+              delegateRouting = {
+                ...delegateRouting,
+                modelId: requestedModelId,
+                runtime: matchingRuntime.kind,
+                reason: "explicit-model-delegation"
+              };
+            }
+          }
+
+          if (!delegateRouting) {
+            return { status: "failed", summary: "No routing available for sub-agent delegation." };
+          }
+
+          const childEngine = createQueryEngine({
+            kernel,
+            routing: delegateRouting,
+            tools: childToolRegistry,
+            policyMode: "auto"
+          });
+
+          let finalText = "";
+          for await (const event of childEngine.run({
+            text: taskText,
+            mode: "agent",
+            title: taskText.slice(0, 80)
+          })) {
+            if (event.type === "message.delta") {
+              finalText += event.payload.text;
+            }
+          }
+
+          const result = finalText.trim() || "(sub-agent produced no output)";
+          return {
+            status: "success",
+            summary: result.slice(0, 500)
+          };
+        }
+      })
+    );
+
+    const onSubmit = async (text: string, mode: QueryMode): Promise<void> => {
+      const activeRouting = await selectBestRouting();
+      if (!activeRouting) return;
       const submittedAt = asTimestampIso(new Date().toISOString());
       for (const event of createSurfaceUserMessageEvents(text, submittedAt, 1)) {
         store.dispatch(event);
       }
       const engine = createQueryEngine({
         kernel,
-        routing,
+        routing: activeRouting,
         tools: toolRegistry,
         policyMode: "interactive",
         permissionOverrides: approvalController.listOverrides(),
@@ -997,14 +1133,26 @@ async function main(): Promise<void> {
 
       for await (const event of engine.run({
         text,
-        mode: "chat",
+        mode,
         title: text.slice(0, 80)
       })) {
         store.dispatch(event);
       }
     };
 
-    render(createElement(App, { store, onSubmit, onResolvePermission, onPreviewReview, onApplyReview, onRevertReview }));
+    const modelId = routing?.modelId;
+    const runtimeLabel = routing?.runtime ?? "local";
+    render(createElement(App, {
+      store,
+      onSubmit,
+      onClear,
+      onResolvePermission,
+      onPreviewReview,
+      onApplyReview,
+      onRevertReview,
+      runtimeLabel,
+      ...(modelId !== undefined ? { modelId } : {})
+    }));
     return;
   }
 

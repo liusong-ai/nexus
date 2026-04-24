@@ -291,9 +291,8 @@ V1 的重要特色之一是：
 - CLI 已具备 `run` 入口用于无 TUI 的底层链路验证
 - 尚未完成：
   - 完整 capability probe
-  - 非 OpenAI-compatible runtime adapter（如 Ollama / MLX）
-  - 多工具循环
-  - 更完整的 review apply / revert 工作流
+  - MLX runtime adapter
+  - `model-routing` 运行时 fallback 与 availability 检测
 
 ---
 
@@ -331,60 +330,72 @@ V1 的重要特色之一是：
 
 ### 7.5 当前进度
 
-- 已启动（从骨架进入第一轮可交互阶段）
-- `state-store` 包已建立
-- 已有：
-  - `AppState`
-  - `SessionState`
-  - `TaskStateSnapshot`
-  - `ReviewState`
-  - `ApprovalState`
-  - `FocusTarget`
-  - 基于事件流的最小 reducer
-- `apps/cli` 已出现第一版 React + Ink TUI shell
-- 已进入第一轮可交互状态：
-  - composer 本地输入缓冲
-  - Enter 提交 query
-  - `query-engine` 事件流驱动 `state-store`
-  - 消息区可随事件流实时刷新
-- TUI 已具备最小可见工作流：
-  - `Task strip`
-  - `Messages`
-  - `History`
-  - `Review changes`
-  - `Approval`
-- 第一轮交互动作已接通：
-  - `Y / N` 处理审批
-  - `A / R` 处理 review
-- 尚未完成：
-  - 焦点管理实现
-  - 键盘路由
-  - 更丰富的 task/activity 面板
-  - 更完整的 Review pane / Approval modal
+- **已完成**
+- `state-store` 完整实现：
+  - `AppState` / `SessionState` / `TaskStateSnapshot` / `ReviewState` / `ApprovalState`
+  - `ToolCallEntry` — 工具调用状态追踪
+  - `ActivityEntry` / `activityLog` — 滚动事件日志（最多 30 条）
+  - `SubtaskState` — 多 Agent 子任务状态（字段已就绪）
+  - 基于 `QueryEvent` 的完整 reducer
+- TUI 全部屏幕组件完成：
+  - `TopBar` — NEXUS 标题栏、版本、项目路径、模型 ID、任务状态、会话 ID
+  - `BottomBar` — 上下文自适应快捷键提示
+  - `Prompt` — 模式色彩（chat/plan/agent）、流式状态
+  - `IdleScreen` — ASCII 欢迎界面 + 快速命令
+  - `MessagesPane` — 用户/助手消息 + ToolCard 工具调用卡片
+  - `PermissionGate` — 权限审批双边框弹窗（Y/T/S/W/N）
+  - `ReviewPane` — 文件列表 + diff 预览（j/k 导航，a/r/A/R 应用）
+  - `ActivityStrip` — 任务运行时实时显示最近活动条目
+- 模式切换全部接通：`/chat` `/plan` `/agent` 斜线命令 + 键盘输入回调
+- model ID 动态显示，runtimeLabel 从实际路由取值
+- 尚待完成：
+  - 子任务（SubtaskState）在 TUI 中的可视化展示
+  - 焦点管理精细化
 
 ---
 
 ## 11. 当前剩余高优先级任务
 
-### 11.1 第一优先级
+### 11.1 第一优先级（已完成）
 
-1. `query-engine` 多轮 tool loop
-2. `tool-runtime` 继续扩展真实工具（grep / glob / shell / workspace）
-3. `permission-pipeline` 补 scoped approval override 的 UI 动作与取消流
-4. `review-model` 补 multi-item apply / revert 与 patch/snippet 处理
-5. `review-model` 增补 diff preview 与更细粒度 action result
+1. ~~`query-engine` 多轮 tool loop~~ — 已完成
+   - tool loop maxRounds 按 mode 动态调整（agent=8, 其余=5）
+   - 工具失败/权限拒绝/工具不存在时，将错误上下文回传给模型（`role: "tool"`），继续对话而非直接终止
+   - 只有达到 maxRounds 上限时才发出最终 `task.failed`
+2. ~~`tool-runtime` 继续扩展真实工具~~ — 已完成
+   - `file.read` / `file.write` / `file.str_replace` / `file.grep`
+   - `workspace.list` / `workspace.describe` / `workspace.write-note`
+   - `shell.run`
+3. ~~`permission-pipeline` scoped approval 的 UI 动作~~ — 已完成（Y/T/S/W/N）
+4. ~~`review-model` multi-item apply / revert~~ — 已完成（单项 a/r，全组 A/R）
+5. ~~`review-model` diff preview~~ — 已完成（ReviewPane 12行 diff 预览）
 
-### 11.2 第二优先级
+### 11.2 第二优先级（已完成）
 
-1. `services-layer` 补 Ollama / MLX skeleton 与更完整 probe
-2. `model-routing` 接配置、fallback 与 runtime availability
-3. `state-store` 扩 activity/debug/subtask
+1. ~~`services-layer` Ollama adapter~~ — 已完成
+   - 实现 `createOllamaAdapter()`，使用 Ollama 原生 `/api/chat` + `/api/tags`
+   - `listRuntimeModels` 对 Ollama 使用 `/api/tags`，其余使用 `/v1/models`
+   - 已在 CLI 注册
+2. ~~`services-layer` MLX adapter~~ — 已完成
+   - `createMLXAdapter()` 复用 OpenAI-compat 网关，覆盖 probe capabilities
+   - 已在 CLI 注册
+3. ~~`model-routing` 接配置、fallback 与 runtime availability~~ — 已完成
+   - `selectBestRouting()` 按 default → 其余顺序探测可用 runtime
+   - 探测结果缓存 30 秒，失败自动 fallback，`fallbackFrom` 记录来源
+4. ~~`state-store` 扩 activity/debug/subtask~~ — 已完成
+   - `ActivityEntry` / `activityLog`（max 30）追踪任务与工具事件
+   - `SubtaskState` 类型就绪（供多 Agent 阶段使用）
+   - `ActivityStrip` TUI 组件实时展示最近 2 条活动
 
 ### 11.3 第三优先级
 
-1. TUI review diff / better approval UX
-2. multi-agent 最小版
-3. IDE bridge / VS Code adapter
+1. ~~multi-agent 最小版~~ — 已完成（最小闭环）
+   - `agent.delegate` 工具：主 Agent 可将子任务派给子 Agent
+   - 子引擎隔离 tool registry（不含 `agent.delegate`，防止递归）
+   - 子引擎运行在 `policyMode: "auto"`，支持指定模型
+2. TUI 子任务可视化（SubtaskState → TUI 展示）
+3. IDE bridge / VS Code adapter skeleton
+4. model-routing 深化：能力画像绑定（planner/coder/summarizer → 特定模型）
 
 ---
 
@@ -399,19 +410,19 @@ V1 的重要特色之一是：
 
 ### 8.2 开发顺序
 
-1. model capability probe
-2. model profile binding
-3. routing decision engine
-4. single subagent delegation
-5. structured result collection
-6. fallback / degrade
+1. ~~model capability probe~~ — 完成（probe + 30s cache）
+2. model profile binding — 待完善（planner/coder/summarizer 画像绑定）
+3. ~~routing decision engine~~ — 完成（`selectBestRouting` + fallback）
+4. ~~single subagent delegation~~ — 完成（`agent.delegate` 工具）
+5. ~~structured result collection~~ — 完成（子 Agent 文本结果回传给父 Agent）
+6. fallback / degrade — 部分完成（runtime 不可用时降级到下一个）
 
 ### 8.3 首阶段要求
 
-- 至少支持 2 个本地模型
-- 至少支持 1 个 Main Agent + 1 个 SubAgent
-- 子任务能按画像路由到不同模型
-- 子任务结果可结构化回收
+- ~~至少支持 2 个本地模型~~ — 已支持（LM Studio / Ollama / MLX 可同时配置）
+- ~~至少支持 1 个 Main Agent + 1 个 SubAgent~~ — 已支持（`agent.delegate`）
+- 子任务能按画像路由到不同模型 — 部分（支持按 model ID 指定，画像匹配待完善）
+- ~~子任务结果可结构化回收~~ — 已支持（文本结果注入父对话）
 
 ### 8.4 首阶段不做
 
@@ -421,9 +432,14 @@ V1 的重要特色之一是：
 
 ### 8.5 完成标准
 
-- 单任务可由多个本地模型协同完成
-- 回退路径稳定
-- 模型不可用时可降级
+- ~~单任务可由多个本地模型协同完成~~ — 最小闭环已通
+- 回退路径稳定 — 基本完成，仍需实测
+- ~~模型不可用时可降级~~ — 已实现（`selectBestRouting` fallback）
+
+### 8.6 当前进度
+
+- 已进入 Phase 4 最小可用状态
+- 下一步：将模型画像（profile）与具体 runtime binding 挂钩，使主 Agent 可按 profile 而非 modelId 调度子 Agent
 
 ---
 

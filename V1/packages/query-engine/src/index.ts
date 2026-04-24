@@ -106,98 +106,82 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
 
   const rest = commandLine.slice("/tool ".length).trim();
   if (!rest) return null;
-  const [toolName, ...args] = rest.split(/\s+/);
+
+  const wsIdx = rest.search(/\s/);
+  const toolName = wsIdx >= 0 ? rest.slice(0, wsIdx) : rest;
+  const argStr = wsIdx >= 0 ? rest.slice(wsIdx).trim() : "";
+
   if (!toolName) return null;
 
-  if (toolName === "workspace.describe") {
-    return {
-      toolName,
-      input: {},
-      summary: "Describe the current workspace root."
-    };
+  // JSON argument format: /tool toolname {"key": "value"}
+  if (argStr.startsWith("{")) {
+    try {
+      const input = JSON.parse(argStr) as Record<string, unknown>;
+      const firstVal = Object.values(input)[0];
+      const summary = `${toolName}${firstVal !== undefined ? `: ${String(firstVal).slice(0, 60)}` : ""}`;
+      return { toolName, input, summary };
+    } catch {
+      // fall through to legacy format
+    }
   }
 
-  if (toolName === "workspace.list") {
-    return {
-      toolName,
-      input: {
-        path: args[0] ?? "."
-      },
-      summary: `List entries under '${args[0] ?? "."}' in the current workspace.`
-    };
+  // Legacy whitespace-split format
+  const args = argStr.split(/\s+/).filter(Boolean);
+  switch (toolName) {
+    case "workspace.describe":
+      return { toolName, input: {}, summary: "Describe the current workspace." };
+    case "workspace.list":
+      return { toolName, input: { path: args[0] ?? "." }, summary: `List '${args[0] ?? "."}'.` };
+    case "workspace.write-note":
+      return { toolName, input: { text: args.join(" ") }, summary: "Write a note." };
+    case "file.read":
+      return { toolName, input: { path: args[0] ?? "" }, summary: `Read '${args[0] ?? ""}' .` };
+    case "file.grep":
+      return { toolName, input: { pattern: args[0] ?? "", path: args[1] ?? "." }, summary: `Search '${args[0] ?? ""}' in '${args[1] ?? "."}'.` };
+    case "file.str_replace":
+      return { toolName, input: { path: args[0] ?? "", find: args[1] ?? "", replace: args.slice(2).join(" ") }, summary: `Replace in '${args[0] ?? ""}' .` };
+    case "file.write":
+      return { toolName, input: { path: args[0] ?? "", text: args.slice(1).join(" ") }, summary: `Write '${args[0] ?? ""}' .` };
+    case "shell.run":
+      return { toolName, input: { command: args.join(" ") }, summary: `Run: ${args.join(" ").slice(0, 60)}` };
+    default:
+      return { toolName, input: Object.fromEntries(args.map((a, i) => [String(i), a])), summary: `Execute '${toolName}'.` };
   }
+}
 
-  if (toolName === "workspace.write-note") {
-    return {
-      toolName,
-      input: {
-        text: args.join(" ").trim()
-      },
-      summary: "Write a note file into the current workspace."
-    };
-  }
+function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined): string {
+  const toolLines = tools
+    ? tools.list().map((t) => `  /tool ${t.name} {...}  — ${t.description}`).join("\n")
+    : "  (no tools registered)";
 
-  if (toolName === "file.read") {
-    return {
-      toolName,
-      input: {
-        path: args[0] ?? ""
-      },
-      summary: `Read file '${args[0] ?? ""}' from the current workspace.`
-    };
-  }
+  const modeHint =
+    mode === "plan" ? "You are in PLAN mode. Outline a step-by-step plan before executing any tools."
+    : mode === "agent" ? "You are in AGENT mode. Use tools autonomously to complete the task."
+    : "You are in CHAT mode. Answer questions and use tools when needed.";
 
-  if (toolName === "file.grep") {
-    return {
-      toolName,
-      input: {
-        pattern: args[0] ?? "",
-        path: args[1] ?? "."
-      },
-      summary: `Search for '${args[0] ?? ""}' under '${args[1] ?? "."}' in the current workspace.`
-    };
-  }
+  return `You are Nexus, a local AI coding agent. Workspace: ${workspaceRoot}
+${modeHint}
 
-  if (toolName === "file.str_replace") {
-    return {
-      toolName,
-      input: {
-        path: args[0] ?? "",
-        find: args[1] ?? "",
-        replace: args.slice(2).join(" ").trim()
-      },
-      summary: `Replace text in '${args[0] ?? ""}' inside the current workspace.`
-    };
-  }
+To call a tool, output a single line in this exact format (JSON arguments):
+  /tool <toolname> {"param": "value"}
 
-  if (toolName === "file.write") {
-    return {
-      toolName,
-      input: {
-        path: args[0] ?? "",
-        text: args.slice(1).join(" ").trim()
-      },
-      summary: `Write file '${args[0] ?? ""}' into the current workspace.`
-    };
-  }
+Examples:
+  /tool workspace.list {"path": "."}
+  /tool file.read {"path": "src/index.ts"}
+  /tool file.write {"path": "out.txt", "text": "hello\\nworld"}
+  /tool shell.run {"command": "ls -la"}
+  /tool agent.delegate {"task": "Summarize the key API endpoints in this codebase"}
+  /tool agent.delegate {"task": "Write unit tests for src/utils.ts", "model": "other-model-id"}
 
-  if (toolName === "shell.run") {
-    return {
-      toolName,
-      input: {
-        command: args.join(" ").trim()
-      },
-      summary: `Run shell command '${args.join(" ").trim()}' in the current workspace.`
-    };
-  }
+Available tools:
+${toolLines}
 
-  return {
-    toolName,
-    input: {
-      args
-    },
-    summary: `Execute tool '${toolName}'.`
-  };
+Rules:
+- The /tool line must appear alone on its own line, not inside code blocks
+- One tool call per response
+- After a tool result arrives, continue your analysis or call another tool
+- Use \\n inside JSON strings for newlines in file content
+- Use agent.delegate when a sub-task would benefit from a focused, separate agent run (e.g., code generation, summarization, analysis). The delegate runs with the same workspace access.`;
 }
 
 export function createQueryEngine(
@@ -228,7 +212,7 @@ export function createQueryEngine(
 
       const runToolInvocation = async function* (
         toolInvocation: ParsedToolInvocation,
-      ): AsyncGenerator<QueryEvent, { ok: boolean; toolSummary?: string }, void> {
+      ): AsyncGenerator<QueryEvent, { ok: boolean; toolSummary?: string; errorMessage?: string }, void> {
         const callId = `call_${Date.now().toString(36)}_${(++toolCallCounter).toString(36)}` as import("@nexus-v1/types").CallId;
         const toolRequestId = toRequestId(`${toolRequestBase}_${toolCallCounter.toString(36)}`);
         yield emitState(meta, now, next, lastState, "acting", `Preparing tool ${toolInvocation.toolName}`);
@@ -257,23 +241,27 @@ export function createQueryEngine(
         if (!tool || !context.tools) {
           const availableTools = context.tools?.list().map((item) => item.name).join(", ") ?? "none";
           yield createEvent(
-            "task.failed",
+            "tool.failed",
             {
               timestamp: now(),
               traceId,
               sessionId,
               taskId,
               sequence: next(),
-              source: "query-engine"
+              source: "tool-runtime"
             },
             {
+              callId,
+              toolName: toolInvocation.toolName,
               errorCode: "tool-not-found",
-              message: `Tool "${toolInvocation.toolName}" is not registered. Available tools: ${availableTools}.`,
-              recoverable: true,
-              suggestedAction: "retry"
+              message: `Tool "${toolInvocation.toolName}" is not registered.`,
+              recoverable: true
             }
           );
-          return { ok: false };
+          return {
+            ok: false,
+            errorMessage: `Tool "${toolInvocation.toolName}" is not registered. Available tools: ${availableTools}. Use one of these tools instead.`
+          };
         }
 
         const initialPermissionRequest = createPermissionRequest(tool, {
@@ -371,45 +359,17 @@ export function createQueryEngine(
         );
 
         if (execution.permission.decision !== "allow") {
-          yield createEvent(
-            "task.failed",
-            {
-              timestamp: now(),
-              traceId,
-              sessionId,
-              taskId,
-              sequence: next(),
-              source: "query-engine"
-            },
-            {
-              errorCode: "tool-permission-blocked",
-              message: execution.permission.reason,
-              recoverable: true,
-              suggestedAction: "retry"
-            }
-          );
-          return { ok: false };
+          return {
+            ok: false,
+            errorMessage: `The action "${toolInvocation.toolName}" was not permitted. Reason: ${execution.permission.reason}. Please suggest an alternative approach that does not require this action.`
+          };
         }
 
         if (!execution.result) {
-          yield createEvent(
-            "task.failed",
-            {
-              timestamp: now(),
-              traceId,
-              sessionId,
-              taskId,
-              sequence: next(),
-              source: "query-engine"
-            },
-            {
-              errorCode: "tool-result-missing",
-              message: `Tool "${toolInvocation.toolName}" completed without a result payload.`,
-              recoverable: true,
-              suggestedAction: "retry"
-            }
-          );
-          return { ok: false };
+          return {
+            ok: false,
+            errorMessage: `Tool "${toolInvocation.toolName}" completed without a result. Please try a different approach.`
+          };
         }
 
         if (execution.result.status === "failed") {
@@ -431,25 +391,10 @@ export function createQueryEngine(
               recoverable: true
             }
           );
-
-          yield createEvent(
-            "task.failed",
-            {
-              timestamp: now(),
-              traceId,
-              sessionId,
-              taskId,
-              sequence: next(),
-              source: "query-engine"
-            },
-            {
-              errorCode: "tool-result-failed",
-              message: execution.result.summary,
-              recoverable: true,
-              suggestedAction: "retry"
-            }
-          );
-          return { ok: false };
+          return {
+            ok: false,
+            errorMessage: `Tool "${toolInvocation.toolName}" failed: ${execution.result.summary}. Please try a different approach.`
+          };
         }
 
         yield createEvent(
@@ -656,10 +601,12 @@ export function createQueryEngine(
         return;
       }
 
+      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
+        { role: "system", content: systemPrompt },
         { role: "user", content: input.text }
       ];
-      const maxRounds = 3;
+      const maxRounds = input.mode === "agent" ? 8 : 5;
 
       for (let round = 0; round < maxRounds; round += 1) {
         const roundMessageId = round === 0 ? initialMessageId : nextMessageId();
@@ -784,7 +731,9 @@ export function createQueryEngine(
 
         const toolRun = yield* runToolInvocation(generatedToolInvocation);
         if (!toolRun.ok) {
-          return;
+          const errorContext = toolRun.errorMessage ?? `Tool "${generatedToolInvocation.toolName}" could not be executed.`;
+          conversation.push({ role: "tool", content: `[tool-error] ${errorContext}` });
+          continue;
         }
 
         conversation.push({

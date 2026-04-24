@@ -7,6 +7,69 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.2.0] - 2026-04-23
+
+### Added
+
+#### TUI 完整界面还原
+- 新增 `packages/design-system`：midnight 主题完整 token（bg/fg/accent/success/warn/danger/addition/deletion 等）+ glyph 词汇表（❯ ◌ ◇ ● ✓ ✗ ▲ ⎇ ▋）
+- 新增 `apps/cli/src/ui/TopBar`：NEXUS 标题栏 + 版本 + 项目路径 + ⎇ branch + 模型 ID + 任务状态 + 会话 ID
+- 新增 `apps/cli/src/ui/BottomBar`：上下文自适应快捷键（idle/streaming/approval/review 四态）
+- 新增 `apps/cli/src/ui/Prompt`：模式色彩输入框（chat=cyan / plan=yellow / agent=green）+ 流式占位
+- 新增 `apps/cli/src/ui/IdleScreen`：ASCII NEXUS 欢迎界面 + 快速命令网格
+- 新增 `apps/cli/src/ui/MessagesPane`：用户 / 助手消息 + ToolCard 工具调用卡片（●/✓/✗ 状态）
+- 新增 `apps/cli/src/ui/PermissionGate`：权限审批双边框弹窗（Y/T/S/W/N 五种选项）
+- 新增 `apps/cli/src/ui/ReviewPane`：文件列表 + 12 行 diff 预览（+/- 颜色区分）
+- 新增 `apps/cli/src/ui/ActivityStrip`：任务运行时实时显示最近 2 条 activity 条目
+
+#### Query Engine 增强
+- 新增系统 prompt 动态生成（`buildSystemPrompt`）：包含可用工具列表、调用格式、示例
+- 支持 JSON 格式工具调用：`/tool name {"key": "value"}`，兼容旧空格分隔格式
+- **工具错误恢复**：工具不存在 / 权限拒绝 / 执行失败时，将错误上下文作为 `role: "tool"` 消息回传给模型，继续对话而非直接终止
+- `maxRounds` 按 mode 动态调整：`agent` 模式 8 轮，其余 5 轮
+- 系统 prompt 中加入 `agent.delegate` 示例和使用说明
+
+#### 工具扩展
+- `workspace.list`：列出工作区目录条目
+- `file.grep`：跨工作区文件文本搜索
+- 补全已有工具集：`file.read` / `file.write` / `file.str_replace` / `shell.run`
+
+#### Model Routing 与 Runtime 可用性
+- `selectBestRouting()`：每次 submit 前按 default → 其余顺序探测可用 runtime，结果缓存 30 秒
+- 探测失败时自动 fallback 到下一个可用 runtime，`RoutingDecision.fallbackFrom` 记录来源
+- `runtimeLabel` 动态从实际路由取值
+
+#### 新 Runtime Adapter
+- `createOllamaAdapter()`：使用 Ollama 原生 `/api/chat` 流式 NDJSON + `/api/tags` 模型列表
+- `createMLXAdapter()`：`mlx_lm.server` OpenAI-compat 端点，带 MLX 能力声明（Apple Silicon）
+- `listRuntimeModels` 自动按 runtime kind 分流（Ollama → `/api/tags`，其余 → `/v1/models`）
+
+#### State Store 扩展
+- `ActivityEntry` 类型 + `activityLog`（max 30）：记录 task 状态转换、工具调用、工具结果、错误
+- `SubtaskState` 类型：子任务状态字段就绪（为多 Agent 阶段准备）
+- `ToolCallEntry` 追踪工具调用全生命周期（pending / ok / failed）
+- `task.created` 时重置 `activityLog` 和 `subtasks`
+
+#### Multi-Agent SubAgent 最小闭环
+- `agent.delegate` 工具：主 Agent 可调用 `{"task": "...", "model": "optional-id"}` 将子任务派给子 Agent
+- 子引擎使用隔离 tool registry（不含 `agent.delegate`，防止无限递归）
+- 子引擎运行在 `policyMode: "auto"`（无交互审批）
+- 子 Agent 结果（最多 500 字符）注入主对话继续推进
+
+#### TUI 交互增强
+- 模式切换：`/chat` `/plan` `/agent` 斜线命令
+- 权限审批 scoped allow：`Y`（once）/ `T`（task）/ `S`（session）/ `W`（workspace）/ `N`（deny）
+- Review 逐项操作：`j/k` 导航，`a/r` 处理选中项，`A/R` 处理全组
+- `onClear` 回调重置 store 到初始状态
+
+### Changed
+
+- `App.tsx` 完整重写：`modelId` / `runtimeLabel` / `onClear` prop 接入，模式状态完整线路
+- `query-engine` tool loop：失败路径从"直接 `task.failed`"改为"回传错误上下文，继续轮次"
+- CLI 入口：统一注册 LM Studio / OpenAI-compat / Ollama / MLX 四种 adapter
+
+---
+
 ## [1.0.0] - 2026-04-22
 
 ### Added
