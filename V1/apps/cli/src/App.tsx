@@ -10,8 +10,8 @@ import { MessagesPane } from "./ui/MessagesPane.js";
 import { PermissionGate } from "./ui/PermissionGate.js";
 import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
+import { SubtaskStrip } from "./ui/SubtaskStrip.js";
 import { HelpPane } from "./ui/HelpPane.js";
-import { TaskPanel } from "./ui/TaskPanel.js";
 
 export type QueryMode = "chat" | "plan" | "agent";
 
@@ -154,23 +154,21 @@ export function App({
     <Box flexDirection="column">
       <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} />
 
-      <Box flexGrow={1}>
+      <Box flexDirection="column" flexGrow={1}>
         {showHelp ? (
           <HelpPane />
         ) : (
           <>
-            <Box flexDirection="column" flexGrow={1}>
-              {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
-              {!showIdle && !showPermission && <MessagesPane state={state} />}
-              {!showIdle && !showPermission && state.activityLog.length > 0 && (
-                <ActivityStrip entries={state.activityLog} submitting={submitting} />
-              )}
-              {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
-              {activeReview && !showPermission && <ReviewPane review={state.review} />}
-            </Box>
-            {!showIdle && (
-              <TaskPanel state={state} submitting={submitting} />
+            {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
+            {!showIdle && !showPermission && <MessagesPane state={state} />}
+            {!showIdle && !showPermission && state.subtasks.length > 0 && (
+              <SubtaskStrip subtasks={state.subtasks} />
             )}
+            {!showIdle && !showPermission && state.activityLog.length > 0 && (
+              <ActivityStrip entries={state.activityLog} submitting={submitting} />
+            )}
+            {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
+            {activeReview && !showPermission && <ReviewPane review={state.review} />}
           </>
         )}
       </Box>
