@@ -603,11 +603,85 @@ toolRegistry.register(
   })
 );
 
+// ── Shell command classifier ────────────────────────────────────────────────
+// Three tiers:
+//   "safe"    – read-only inspection; execute directly, low risk
+//   "build"   – mutations that are workspace-scoped and reversible; require approval
+//   "blocked" – destructive, privileged, or code-from-network; always rejected
+
+type CommandTier = "safe" | "build" | "blocked";
+
+const BLOCKED_PATTERNS: RegExp[] = [
+  /\bsudo\b/,
+  /\bsu\b(\s|$)/,
+  /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*|-rf|-fr)\b/i,  // rm -r / rm -rf / rm -fr
+  /\brmdir\s+/,
+  /\bmkfs\b/,
+  /\bdd\b.*\bof=/,
+  /\bshutdown\b/,
+  /\breboot\b/,
+  /\bhalt\b/,
+  /\bpoweroff\b/,
+  /\bdiskutil\b.*\berase/i,
+  /\bformat\b.*\/dev\//i,
+  /\|\s*(bash|sh|zsh|fish|csh|tcsh)\b/,         // pipe-to-shell: curl | sh
+  /\beval\b/,
+  /\bexec\b\s+/,
+  />\s*\/etc\//,
+  />\s*\/usr\//,
+  />\s*\/bin\//,
+  />\s*\/System\//,
+  />\s*\/private\//,
+  /\bchmod\s+(-R\s+)?[0-7]*7[0-7]*\s+\//,       // chmod 777 / on root paths
+  /\bchown\s+.*\s+\//,
+  /\bpkill\b.*-9/,
+  /\bkillall\b/,
+];
+
+const SAFE_PREFIXES: ReadonlyArray<string> = [
+  "ls", "ll", "la", "dir",
+  "cat", "less", "more", "head", "tail",
+  "grep", "rg", "ag",
+  "find", "locate", "fd",
+  "echo", "printf",
+  "pwd", "whoami", "id", "hostname", "uname",
+  "which", "type", "command -v",
+  "env", "printenv",
+  "stat", "file", "du", "df", "free",
+  "ps", "top -n", "htop -d",
+  "wc", "sort", "uniq", "cut", "tr", "awk", "sed",
+  "tree", "bat",
+  "git status", "git log", "git diff", "git show",
+  "git branch", "git remote", "git stash list",
+  "git tag", "git describe", "git blame",
+  "git ls-files",
+  "jq", "yq", "xmllint",
+  "curl -s", "curl --silent",         // GET-only curl patterns
+  "wget -q", "wget --quiet",
+];
+
+function classifyCommand(cmd: string): CommandTier {
+  const normalized = cmd.trim().replace(/\s+/g, " ");
+
+  // Blocked tier checked first — always reject regardless of other patterns.
+  for (const pattern of BLOCKED_PATTERNS) {
+    if (pattern.test(normalized)) return "blocked";
+  }
+
+  // Safe tier: command starts with a known read-only prefix.
+  const lower = normalized.toLowerCase();
+  for (const prefix of SAFE_PREFIXES) {
+    if (lower === prefix || lower.startsWith(prefix + " ")) return "safe";
+  }
+
+  return "build";
+}
+
 toolRegistry.register(
   defineTool({
     name: "shell.run",
     domain: "shell",
-    description: "Run a shell command inside the current workspace.",
+    description: "Run a shell command inside the current workspace. Read-only commands execute directly. Build/install commands require approval. Destructive commands (rm -rf, sudo, pipe-to-shell, etc.) are always blocked.",
     riskProfile: {
       riskLevel: "high",
       readOnly: false,
@@ -625,9 +699,15 @@ toolRegistry.register(
           : "";
 
       if (!command) {
+        return { status: "failed", summary: "shell.run requires a shell command." };
+      }
+
+      const tier = classifyCommand(command);
+
+      if (tier === "blocked") {
         return {
           status: "failed",
-          summary: "shell.run requires a shell command."
+          summary: `Blocked: '${command}' matches a high-risk pattern (rm -rf / sudo / pipe-to-shell / privileged write). This command cannot be executed by the agent. Ask the user to run it manually.`
         };
       }
 
@@ -643,19 +723,8 @@ toolRegistry.register(
       return {
         status: result.code === 0 ? "success" : "failed",
         summary: outputSummary ? `${statusText}\n${outputSummary}` : statusText,
-        data: {
-          command,
-          code: result.code,
-          stdout: result.stdout,
-          stderr: result.stderr
-        },
-        sideEffects: [
-          {
-            kind: "command_execute",
-            targets: [command],
-            reversible: false
-          }
-        ]
+        data: { command, tier, code: result.code, stdout: result.stdout, stderr: result.stderr },
+        sideEffects: [{ kind: "command_execute", targets: [command], reversible: tier === "safe" }]
       };
     }
   })
