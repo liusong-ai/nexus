@@ -62,6 +62,7 @@ export type RuntimeDescriptor = {
   apiKey?: string;
   apiKeyEnv?: string;
   defaultModelId?: string;
+  streamIdleTimeoutMs?: number;
 };
 
 export type RuntimeConfigItem = {
@@ -85,6 +86,7 @@ export type RuntimeConfigDocument = {
   defaultRuntimeId?: string;
   runtimes: readonly RuntimeConfigItem[];
   profiles?: Partial<Record<import("@nexus-v1/model-routing").ModelProfile, ProfileBinding>>;
+  streamIdleTimeoutSec?: number;
 };
 
 export type ListedModel = {
@@ -289,6 +291,9 @@ export function createRuntimeDescriptors(document: RuntimeConfigDocument): reado
       if (runtime.apiKey) descriptor.apiKey = runtime.apiKey;
       if (runtime.apiKeyEnv) descriptor.apiKeyEnv = runtime.apiKeyEnv;
       if (runtime.defaultModelId) descriptor.defaultModelId = runtime.defaultModelId;
+      if (document.streamIdleTimeoutSec !== undefined) {
+        descriptor.streamIdleTimeoutMs = document.streamIdleTimeoutSec * 1000;
+      }
       return descriptor;
     });
 }
@@ -430,13 +435,14 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
         const reader = response.body?.getReader();
         if (!reader) throw new Error("Stream body is null.");
 
-        // Per-token idle watchdog: abort if no chunk arrives for STREAM_IDLE_TIMEOUT_MS.
+        // Per-token idle watchdog: abort if no chunk arrives within the configured idle window.
+        const idleMs = runtime.streamIdleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS;
         const resetIdle = (): void => {
           if (idleTimer !== undefined) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
-            controller.abort(new Error(`Stream idle for ${STREAM_IDLE_TIMEOUT_MS / 1000}s — model may be hung.`));
+            controller.abort(new Error(`Stream idle for ${idleMs / 1000}s — model may be hung.`));
             void reader.cancel();
-          }, STREAM_IDLE_TIMEOUT_MS);
+          }, idleMs);
         };
         resetIdle();
 

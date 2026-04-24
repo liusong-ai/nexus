@@ -420,6 +420,58 @@ function StepProfileAssign({ models, rows, rowCursor, onRowCursorChange, onModel
   );
 }
 
+// ─── Timeout selection step ──────────────────────────────────────────────────
+
+const TIMEOUT_OPTIONS: Array<{ sec: number; label: string }> = [
+  { sec: 15,  label: "15 s  — fast local GPU, rarely hangs" },
+  { sec: 30,  label: "30 s  — typical local inference" },
+  { sec: 45,  label: "45 s  — default, safe for most setups" },
+  { sec: 60,  label: "60 s  — slow hardware or large models" },
+  { sec: 90,  label: "90 s  — very large models (>30 B)" },
+  { sec: 120, label: "120 s — offline / CPU-only inference" },
+];
+const DEFAULT_TIMEOUT_IDX = 2; // 45 s
+
+type StepTimeoutProps = {
+  cursor: number;
+  onCursorChange(idx: number): void;
+  onConfirm(sec: number): void;
+  onSkip(): void;
+};
+
+function StepTimeoutSelect({ cursor, onCursorChange, onConfirm, onSkip }: StepTimeoutProps): React.JSX.Element {
+  useInput((_ch, key) => {
+    if (key.tab || key.escape) { onSkip(); return; }
+    if (key.upArrow) { onCursorChange(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onCursorChange(Math.min(TIMEOUT_OPTIONS.length - 1, cursor + 1)); return; }
+    if (key.return) {
+      const opt = TIMEOUT_OPTIONS[cursor];
+      if (opt) onConfirm(opt.sec);
+    }
+  });
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={7} total={7} subtitle="Stream idle timeout" />
+      <Box marginBottom={1}>
+        <Text color={theme.fgDim}>How long to wait if the model stops producing tokens before treating it as hung.</Text>
+      </Box>
+      <Box flexDirection="column">
+        {TIMEOUT_OPTIONS.map((opt, i) => {
+          const sel = i === cursor;
+          return (
+            <Box key={opt.sec} gap={1}>
+              <Text color={sel ? theme.accent : theme.fgDim}>{sel ? glyphs.prompt : " "}</Text>
+              <Text bold={sel} color={sel ? theme.fg : theme.fgMuted}>{opt.label}</Text>
+            </Box>
+          );
+        })}
+      </Box>
+      <NavHint extra="Tab skip (use default)" />
+    </Box>
+  );
+}
+
 // ─── Wizard state machine ─────────────────────────────────────────────────────
 
 const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
@@ -482,8 +534,9 @@ type WizardStep =
   | { id: "probe-error"; option: RuntimeOption; baseUrl: string; apiKey: string; error: string }
   | { id: "model-select"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }> }
   | { id: "profile-assign"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }>; primaryModelId: string; themeName: ThemeName }
+  | { id: "timeout-select"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[] }
   | { id: "model-input"; option: RuntimeOption; baseUrl: string; apiKey: string }
-  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[] }
+  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[]; streamIdleTimeoutSec?: number }
   | { id: "done"; configPath: string; runtimeLabel: string; baseUrl: string; modelId: string; themeName: ThemeName };
 
 type InitProps = {
@@ -501,6 +554,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   const [modelInput, setModelInput] = useState("");
   const [profileRows, setProfileRows] = useState<ProfileRow[]>([]);
   const [profileRowCursor, setProfileRowCursor] = useState(0);
+  const [timeoutCursor, setTimeoutCursor] = useState(DEFAULT_TIMEOUT_IDX);
 
   // Handle Ctrl+C globally
   useInput((_ch, key) => {
@@ -510,7 +564,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   // Saving step: async write
   useEffect(() => {
     if (step.id !== "saving") return;
-    const { option, baseUrl, apiKey, modelId, themeName, profileRows: pRows } = step;
+    const { option, baseUrl, apiKey, modelId, themeName, profileRows: pRows, streamIdleTimeoutSec } = step;
     const id = runtimeId(option.kind);
     const entry: RuntimeConfigDocument["runtimes"][number] = {
       id,
@@ -536,6 +590,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
       defaultRuntimeId: id,
       runtimes: [entry],
       ...(Object.keys(profiles).length > 0 ? { profiles } : {}),
+      ...(streamIdleTimeoutSec !== undefined ? { streamIdleTimeoutSec } : {}),
     };
     setTheme(themeName);
     fs.mkdir(CONFIG_DIR, { recursive: true })
@@ -672,7 +727,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
           value={modelInput}
           onChange={setModelInput}
           onConfirm={(modelId) => {
-            setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
           }}
         />
       </Box>
@@ -694,7 +749,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
             setProfileRowCursor(0);
             setStep({ id: "profile-assign", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models: step.models, primaryModelId: modelId, themeName: chosenTheme });
           } else {
-            setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+            setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
           }
         }}
       />
@@ -719,10 +774,27 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         onConfirm={(rows) => {
           const primaryRow = rows.find((r) => r.profile === "fallback-general");
           const modelId = primaryRow?.modelId ?? step.primaryModelId;
-          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: step.themeName, profileRows: rows });
+          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: step.themeName, profileRows: rows });
         }}
         onSkip={() => {
-          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.primaryModelId, themeName: step.themeName });
+          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.primaryModelId, themeName: step.themeName });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "timeout-select") {
+    return (
+      <StepTimeoutSelect
+        cursor={timeoutCursor}
+        onCursorChange={setTimeoutCursor}
+        onConfirm={(sec) => {
+          const base = { id: "saving" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName, streamIdleTimeoutSec: sec };
+          setStep(step.profileRows !== undefined ? { ...base, profileRows: step.profileRows } : base);
+        }}
+        onSkip={() => {
+          const base = { id: "saving" as const, option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.modelId, themeName: step.themeName };
+          setStep(step.profileRows !== undefined ? { ...base, profileRows: step.profileRows } : base);
         }}
       />
     );
@@ -739,7 +811,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         value={modelInput}
         onChange={setModelInput}
         onConfirm={(modelId) => {
-          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+          setStep({ id: "timeout-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
         }}
       />
     );
