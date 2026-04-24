@@ -617,6 +617,11 @@ export function createQueryEngine(
       const toolCallHistory = new Map<string, number>();
       let loopInjections = 0;
       const MAX_LOOP_INJECTIONS = 3;
+      // Hard cap on total tool executions per task to prevent runaway loops.
+      let totalToolCalls = 0;
+      const MAX_TOTAL_TOOL_CALLS = 25;
+      // Cap how much of a tool result we inject into the conversation context.
+      const MAX_TOOL_SUMMARY_CHARS = 3_000;
       const toolFingerprint = (name: string, input: Record<string, unknown>): string => {
         const sorted = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b)));
         return `${name}:${JSON.stringify(sorted)}`;
@@ -814,6 +819,21 @@ export function createQueryEngine(
           continue;
         }
 
+        totalToolCalls += 1;
+        if (totalToolCalls > MAX_TOTAL_TOOL_CALLS) {
+          yield createEvent(
+            "task.failed",
+            { timestamp: now(), traceId, sessionId, taskId, sequence: next(), source: "query-engine" },
+            {
+              errorCode: "tool-loop-limit",
+              message: `Task aborted: exceeded ${MAX_TOTAL_TOOL_CALLS} total tool calls. The model may be looping.`,
+              recoverable: true,
+              suggestedAction: "retry"
+            }
+          );
+          return;
+        }
+
         const toolRun = yield* runToolInvocation(generatedToolInvocation);
         if (!toolRun.ok) {
           const errorContext = toolRun.errorMessage ?? `Tool "${generatedToolInvocation.toolName}" could not be executed.`;
@@ -821,9 +841,13 @@ export function createQueryEngine(
           continue;
         }
 
+        const rawSummary = toolRun.toolSummary ?? "";
+        const truncatedSummary = rawSummary.length > MAX_TOOL_SUMMARY_CHARS
+          ? rawSummary.slice(0, MAX_TOOL_SUMMARY_CHARS) + `\n[... truncated ${rawSummary.length - MAX_TOOL_SUMMARY_CHARS} chars]`
+          : rawSummary;
         conversation.push({
           role: "user",
-          content: `[tool-result: ${generatedToolInvocation.toolName}]\n${toolRun.toolSummary ?? ""}`
+          content: `[tool-result: ${generatedToolInvocation.toolName}]\n${truncatedSummary}`
         });
       }
 

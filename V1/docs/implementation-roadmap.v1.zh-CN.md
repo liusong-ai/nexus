@@ -214,8 +214,8 @@
 
 | 任务 | 优先级 | 状态 |
 |------|--------|------|
-| TUI 会话保存：对话历史写入 `~/.local/share/nexus-v1/sessions/` | P0 | 📋 待做 |
-| TUI 会话恢复：启动时读取最近会话，`/sessions` 命令列出历史 | P0 | 📋 待做 |
+| TUI 会话保存：对话历史写入 `~/.local/share/nexus-v1/sessions/` | P0 | ✅ 已完成 |
+| TUI 会话恢复：启动时读取最近会话，`/sessions` 命令列出历史 | P0 | ✅ 已完成 |
 | API bridge 会话 ID 透传：`X-Session-Id` header 跨请求复用上下文 | P1 | 📋 待做 |
 
 ### 10.2 VS Code 扩展深化（V1 QueryEvent 完整渲染）
@@ -278,41 +278,49 @@
 
 ---
 
-## 11. 下一步优先级计划（Phase 6 启动顺序）
+## 11. 下一步优先级计划（Phase 6 进行中）
 
-### 第一批（最高价值，独立可完成）
+### 已完成（v1.6.0）
+
+- ✅ **P0-C：TUI 会话持久化** — 自动保存至 `~/.local/share/nexus-v1/sessions/`，启动恢复上次会话，`/sessions` 列出历史
+- ✅ **工具死循环防护** — 25 次总工具调用硬上限；工具结果注入上下文截断至 3000 chars，防止 context 爆炸
+- ✅ **Review pane 全屏重构** — 完整 diff 显示、j/k 按行滚动、`[`/`]` 切换文件、终端行高自适应
+- ✅ **Thinking stream 状态行** — 流式输出时显示 `THINKING — ~N tokens · X.Xs`
+- ✅ **工具执行计时** — pending 时显示实时 elapsed，完成后显示总耗时
+- ✅ **Prompt 简化** — 输入栏去掉模式徽章和边框，改为简洁 `❯ ask, plan, agent, or type /`
+- ✅ **长消息折叠** — 非最近两条的完整消息超过 10 行时折叠，减少代码输出污染消息区
+- ✅ **IdleScreen 命令更新** — 快速命令列表与实际可用 slash 命令同步
+
+### 第一批（当前最高优先级）
 
 **P0-A：Shell 沙箱强化**
 > 当前 `shell.run` 无命令分类，任意命令可执行。这是安全缺口，应先于功能扩展修复。
 
-- 在 `query-engine` system prompt 中注入工具使用约束
 - 在 tool registry 中为 `shell.run` 增加命令预检 hook
-- 高危命令（rm -rf / curl / pip install 等）走 permission 审批而非自动执行
+- 高危命令（rm -rf / curl / sudo 等）走 permission 审批而非自动执行
+- 只读命令（ls / cat / grep / git status）可自动通过
 
 **P0-B：Ollama 真实端到端验证**
 > Ollama adapter 代码完整，但未在真实 Ollama 实例上验证 agent 模式工具循环。需要实测并修复边界问题。
 
-**P0-C：TUI 会话持久化（最小版）**
-> 每次重启 TUI 会话消失是日常使用中最大的痛点。最小版：退出时将消息序列化写入磁盘，下次启动恢复。
-
 ### 第二批（体验提升）
 
 **P1-A：VS Code 扩展 V1 事件完整渲染**
-> `handleV1QueryEvent` 已接入但 webview 的活动条、工具卡片、审批卡尚未完整适配 V1 事件结构。需要更新 `renderActivityStrip()` 和 `renderToolCard()` 以处理 V1 格式。
+> `handleV1QueryEvent` 已接入但 webview 的活动条、工具卡片、审批卡尚未完整适配 V1 事件结构。
 
 **P1-B：Debug 模式（`--debug` 启动参数）**
-> 排查问题时需要看完整工具 input/output、round 计数、loop detection 触发点。当前只能加日志，需要一个正式的 debug overlay。
+> 展开所有工具事件详情，显示 round 计数、loop detection 触发信息。
 
 **P1-C：MessagesPane ToolCard 展开/收起**
-> 工具调用结果目前在消息列中固定展示。改为可折叠的 disclosure 组件，减少噪音，需要时展开。
+> 工具调用 input/output 改为可折叠 disclosure 组件，减少噪音。
 
 ### 第三批（测试与健壮性）
 
 **P2-A：核心包单元测试**
-> `query-engine` tool loop、`permission-pipeline` 策略决策、`review-model` apply/revert 是核心链路，任何回归都会影响全部功能。需要基础测试覆盖防止退化。
+> `query-engine` tool loop、`permission-pipeline` 策略决策、`review-model` apply/revert 基础覆盖。
 
 **P2-B：API bridge 端点集成测试**
-> `apps/api` 是 IDE 集成的稳定基础，`/v1/health` / `/v1/nexus/approve` / `/v1/nexus/cancel` 需要可重复执行的集成测试。
+> `/v1/health` / `/v1/nexus/approve` / `/v1/nexus/cancel` 可重复执行的集成测试。
 
 ---
 

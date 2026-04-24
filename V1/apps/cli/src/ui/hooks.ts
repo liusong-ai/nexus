@@ -21,3 +21,14 @@ export function useBlink(active: boolean, ms = 530): boolean {
   }, [active, ms]);
   return visible;
 }
+
+export function useElapsed(active: boolean): number {
+  const [ms, setMs] = useState(0);
+  useEffect(() => {
+    if (!active) { setMs(0); return; }
+    const start = Date.now();
+    const id = setInterval(() => setMs(Date.now() - start), 100);
+    return () => clearInterval(id);
+  }, [active]);
+  return ms;
+}

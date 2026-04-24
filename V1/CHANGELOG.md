@@ -7,6 +7,60 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] - 2026-04-24
+
+### Added
+
+#### TUI 会话持久化（Phase 6 P0-C）
+
+- 新增 `apps/cli/src/sessions.ts`：会话序列化/反序列化模块
+  - `generateSessionId()` — 每次 TUI 启动生成唯一会话 ID
+  - `saveSession(id, messages)` — 序列化写入 `~/.local/share/nexus-v1/sessions/{id}.json`，从首条用户消息提取标题
+  - `loadLastSession()` — 读取最近修改的会话文件
+  - `listSessions(limit)` — 按 `updatedAt` 降序返回最多 N 条历史
+- TUI 启动时自动恢复上次会话内容（所有消息标记 `completed: true`）
+- 每次 `onSubmit` 完成后自动保存（不阻塞流式输出）
+- 新增 `/sessions` 斜线命令：将最近 10 条会话以系统消息形式注入消息区
+
+#### Review Pane 全屏重构
+
+- `ReviewPane` 完整重写：
+  - 使用 `useStdout()` 获取终端实际行数，diff 视口动态适应终端高度
+  - 显示文件完整 diff（不再截断），无 unified diff 时退回 afterText 以 `+` 前缀展示
+  - 新增虚拟滚动：`j`/`k` 按行滚动 diff 内容，右上角显示滚动百分比
+  - `[`/`]` 切换文件并重置滚动偏移
+  - diff 视图内显示完整文件路径
+- `BottomBar` 审阅模式快捷键更新为 `j/k scroll · [/] file · a/r selected · A/R all`
+
+#### Thinking Stream 状态行
+
+- `AssistantTurn` 流式输出时顶部显示 `THINKING — ~N tokens · X.Xs`（token 数以 4 chars/token 估算）
+- 流式完成后状态行消失，显示完整消息文本
+
+#### 工具执行计时
+
+- `ToolCallEntry` 新增 `startedAt: string`（来自 `tool.call` 事件时间戳）和 `completedAt?: string`（来自 `tool.result` / `tool.failed`）
+- `ToolCard` pending 期间实时显示 elapsed 秒数；完成后显示总耗时（`Xms` 或 `X.Xs`）
+- 新增 `useElapsed(active)` hook（100ms 精度）
+
+#### IdleScreen & Prompt 优化
+
+- `IdleScreen` 快速命令列表更新为实际可用命令：`/chat` `/agent` `/plan` `/theme` `/sessions` `/clear` `/help`
+- `Prompt` 简化：去掉模式徽章和 round 边框，改为无边框 `❯ ask, plan, agent, or type /`
+
+### Fixed
+
+#### 工具死循环防护
+
+- `query-engine` 新增 `MAX_TOTAL_TOOL_CALLS = 25` 硬上限：任务内累计工具调用超过 25 次直接终止，避免 LM Studio token 数飙升至数万导致 TUI 卡死
+- 工具结果注入对话上下文前截断至 `MAX_TOOL_SUMMARY_CHARS = 3000`，附加 `[... truncated N chars]` 提示，防止大文件读取撑爆 context window
+
+#### 长消息折叠
+
+- `AssistantTurn` 对非最近 2 条的已完成消息超过 10 行时折叠，显示前 10 行 + `··· N more lines ···`，解决代码输出污染消息区问题
+
+---
+
 ## [1.5.0] - 2026-04-23
 
 ### Added

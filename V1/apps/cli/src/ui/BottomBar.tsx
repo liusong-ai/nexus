@@ -55,7 +55,8 @@ function ApprovalKeys(): React.JSX.Element {
 function ReviewKeys(): React.JSX.Element {
   return (
     <Box gap={2}>
-      <KeyHint k="j/k" desc="select" />
+      <KeyHint k="j/k" desc="scroll" />
+      <KeyHint k="[/]" desc="file" />
       <KeyHint k="a/r" desc="selected" />
       <KeyHint k="A/R" desc="all" />
     </Box>

@@ -36,6 +36,7 @@ import { App, type QueryMode } from "./App.js";
 import { runInit } from "./init.js";
 import { APP_VERSION } from "./version.js";
 import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
+import { generateSessionId, loadLastSession, listSessions, saveSession } from "./sessions.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -921,7 +922,15 @@ async function main(): Promise<void> {
   }
 
   if (command === "tui") {
-    const store = createStore(createInitialState());
+    const sessionId = generateSessionId();
+    const lastSession = await loadLastSession();
+
+    const initialState = createInitialState();
+    if (lastSession && lastSession.messages.length > 0) {
+      initialState.messages = lastSession.messages.map((m) => ({ ...m, completed: true }));
+    }
+
+    const store = createStore(initialState);
     const approvalController = createInteractiveApprovalController();
 
     const onResolvePermission = (decision: "allow" | "deny", scope?: PermissionScope): void => {
@@ -1187,6 +1196,31 @@ async function main(): Promise<void> {
       })
     );
 
+    const onListSessions = async (): Promise<void> => {
+      const sessions = await listSessions(10);
+      const now = asTimestampIso(new Date().toISOString());
+      const traceId = `trace_sessions_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId;
+      const sid = (store.getState().session.id ?? sessionId) as import("@nexus-v1/types").SessionId;
+
+      if (sessions.length === 0) {
+        const msgId = `msg_system_sessions_empty_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
+        store.dispatch(createEvent("message.started", { timestamp: now, traceId, sessionId: sid, sequence: 1, source: "surface" }, { messageId: msgId, role: "system" }));
+        store.dispatch(createEvent("message.delta", { timestamp: now, traceId, sessionId: sid, sequence: 2, source: "surface" }, { messageId: msgId, text: "No saved sessions found." }));
+        store.dispatch(createEvent("message.completed", { timestamp: now, traceId, sessionId: sid, sequence: 3, source: "surface" }, { messageId: msgId, finalTextLength: 23 }));
+        return;
+      }
+
+      const lines = ["Recent sessions:", ...sessions.map((s, i) => {
+        const date = s.updatedAt.slice(0, 16).replace("T", " ");
+        return `  ${i + 1}. [${date}] ${s.title}`;
+      })];
+      const text = lines.join("\n");
+      const msgId = `msg_system_sessions_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
+      store.dispatch(createEvent("message.started", { timestamp: now, traceId, sessionId: sid, sequence: 1, source: "surface" }, { messageId: msgId, role: "system" }));
+      store.dispatch(createEvent("message.delta", { timestamp: now, traceId, sessionId: sid, sequence: 2, source: "surface" }, { messageId: msgId, text }));
+      store.dispatch(createEvent("message.completed", { timestamp: now, traceId, sessionId: sid, sequence: 3, source: "surface" }, { messageId: msgId, finalTextLength: text.length }));
+    };
+
     let currentGenerator: AsyncGenerator<import("@nexus-v1/event-protocol").QueryEvent> | null = null;
 
     const onInterrupt = (): void => {
@@ -1218,6 +1252,7 @@ async function main(): Promise<void> {
         store.dispatch(event);
       }
       currentGenerator = null;
+      void saveSession(sessionId, store.getState().messages);
     };
 
     const modelId = routing?.modelId;
@@ -1227,6 +1262,7 @@ async function main(): Promise<void> {
       onSubmit,
       onInterrupt,
       onClear,
+      onListSessions,
       onResolvePermission,
       onPreviewReview,
       onApplyReview,

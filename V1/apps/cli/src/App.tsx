@@ -24,6 +24,7 @@ type AppProps = {
   onSubmit(text: string, mode: QueryMode): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
+  onListSessions(): Promise<void>;
   onResolvePermission(decision: "allow" | "deny", scope?: PermissionScope): void;
   onPreviewReview(reviewId: string, itemId: string): void;
   onApplyReview(reviewId: string, itemIds?: string[]): Promise<void>;
@@ -31,12 +32,13 @@ type AppProps = {
 };
 
 const SLASH_CMDS: Record<string, string> = {
-  "/help":  "Commands: /plan /chat /agent /clear /theme /help",
-  "/plan":  "Switched to plan mode.",
-  "/chat":  "Switched to chat mode.",
-  "/agent": "Switched to agent mode.",
-  "/clear": "",
-  "/theme": "",
+  "/help":     "Commands: /plan /chat /agent /clear /theme /sessions /help",
+  "/plan":     "Switched to plan mode.",
+  "/chat":     "Switched to chat mode.",
+  "/agent":    "Switched to agent mode.",
+  "/clear":    "",
+  "/theme":    "",
+  "/sessions": "",
 };
 
 export function App({
@@ -47,6 +49,7 @@ export function App({
   onSubmit,
   onInterrupt,
   onClear,
+  onListSessions,
   onResolvePermission,
   onPreviewReview,
   onApplyReview,
@@ -59,6 +62,7 @@ export function App({
   const [mode, setMode] = useState<QueryMode>("chat");
   const [showHelp, setShowHelp] = useState(false);
   const [, setThemeTick] = useState(0);
+  const [reviewScroll, setReviewScroll] = useState(0);
 
   useEffect(() => store.subscribe(setState), [store]);
 
@@ -75,6 +79,7 @@ export function App({
     if (cmd === "/agent") { setMode("agent"); return true; }
     if (cmd === "/clear") { onClear(); return true; }
     if (cmd === "/help") { setShowHelp(true); return true; }
+    if (cmd === "/sessions") { void onListSessions(); return true; }
     if (cmd === "/theme") {
       const arg = text.split(/\s+/)[1]?.toLowerCase();
       if (arg && (THEME_NAMES as readonly string[]).includes(arg)) {
@@ -105,18 +110,28 @@ export function App({
     }
 
     if (activeReview && !submitting) {
+      // j/k and arrow keys scroll the diff content
       if (value === "j" || key.downArrow) {
-        const items = activeReview.items;
-        const cur = items.findIndex((item) => item.id === state.review.selectedItemId);
-        const next = items[(cur >= 0 ? cur + 1 : 0) % items.length];
-        if (next) onPreviewReview(activeReview.reviewId, next.id);
+        setReviewScroll((prev) => prev + 3);
         return;
       }
       if (value === "k" || key.upArrow) {
+        setReviewScroll((prev) => Math.max(0, prev - 3));
+        return;
+      }
+      // [ and ] navigate between files
+      if (value === "]") {
+        const items = activeReview.items;
+        const cur = items.findIndex((item) => item.id === state.review.selectedItemId);
+        const next = items[(cur >= 0 ? cur + 1 : 0) % items.length];
+        if (next) { onPreviewReview(activeReview.reviewId, next.id); setReviewScroll(0); }
+        return;
+      }
+      if (value === "[") {
         const items = activeReview.items;
         const cur = items.findIndex((item) => item.id === state.review.selectedItemId);
         const next = items[(cur >= 0 ? (cur - 1 + items.length) % items.length : 0)];
-        if (next) onPreviewReview(activeReview.reviewId, next.id);
+        if (next) { onPreviewReview(activeReview.reviewId, next.id); setReviewScroll(0); }
         return;
       }
       if (value === "A") { void onApplyReview(activeReview.reviewId); return; }
@@ -184,12 +199,12 @@ export function App({
               <ActivityStrip entries={state.activityLog} submitting={submitting} />
             )}
             {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
-            {activeReview && !showPermission && <ReviewPane review={state.review} />}
+            {activeReview && !showPermission && <ReviewPane review={state.review} scrollOffset={reviewScroll} />}
           </>
         )}
       </Box>
 
-      <Prompt input={input} submitting={submitting} mode={mode} />
+      <Prompt input={input} submitting={submitting} />
       <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} />
     </Box>
   );

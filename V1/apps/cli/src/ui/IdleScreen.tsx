@@ -13,12 +13,13 @@ const BANNER = [
 ];
 
 const COMMANDS: Array<{ cmd: string; desc: string }> = [
-  { cmd: "/help", desc: "show available commands" },
-  { cmd: "/model", desc: "switch reasoning model" },
-  { cmd: "/plan", desc: "generate a todo list from a goal" },
-  { cmd: "/run", desc: "execute a shell command" },
-  { cmd: "/diff", desc: "review pending file changes" },
-  { cmd: "/clear", desc: "clear conversation history" },
+  { cmd: "/chat",     desc: "switch to chat mode (default)" },
+  { cmd: "/agent",    desc: "switch to agent mode (tool use)" },
+  { cmd: "/plan",     desc: "switch to plan mode (step-by-step)" },
+  { cmd: "/theme",    desc: "cycle theme — midnight, nord, ember, smoke" },
+  { cmd: "/sessions", desc: "list recent saved sessions" },
+  { cmd: "/clear",    desc: "clear conversation history" },
+  { cmd: "/help",     desc: "show this command list" },
 ];
 
 type Props = {

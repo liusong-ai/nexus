@@ -29,6 +29,8 @@ export type ToolCallEntry = {
   riskLevel: string;
   status: "pending" | "ok" | "failed";
   summary?: string;
+  startedAt: string;
+  completedAt?: string;
 };
 
 export type SessionState = {
@@ -330,7 +332,8 @@ function reduce(state: AppState, event: QueryEvent): AppState {
             toolName: event.payload.toolName,
             intent: event.payload.intent,
             riskLevel: event.payload.riskLevel,
-            status: "pending" as const
+            status: "pending" as const,
+            startedAt: event.timestamp
           }
         ]
       };
@@ -345,7 +348,7 @@ function reduce(state: AppState, event: QueryEvent): AppState {
         ...state,
         toolCalls: state.toolCalls.map((tc) =>
           tc.callId === event.payload.callId
-            ? { ...tc, status: event.payload.status === "success" ? ("ok" as const) : ("failed" as const), summary: event.payload.summary }
+            ? { ...tc, status: event.payload.status === "success" ? ("ok" as const) : ("failed" as const), summary: event.payload.summary, completedAt: event.timestamp }
             : tc
         )
       };
@@ -360,7 +363,7 @@ function reduce(state: AppState, event: QueryEvent): AppState {
         ...state,
         toolCalls: state.toolCalls.map((tc) =>
           tc.callId === event.payload.callId
-            ? { ...tc, status: "failed" as const, summary: event.payload.message }
+            ? { ...tc, status: "failed" as const, summary: event.payload.message, completedAt: event.timestamp }
             : tc
         )
       };
