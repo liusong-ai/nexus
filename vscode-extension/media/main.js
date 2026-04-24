@@ -23,6 +23,7 @@ const state = {
   taskGitSha: null,      // ED-5: git HEAD at task start for rollback
   pendingApproval: null, // SEC-5: {request_id, tool, summary, args}
   showDebugOverlay: false,
+  isV1Bridge: false,    // true when server sends V1 QueryEvents
 };
 
 const els = {
@@ -1604,7 +1605,149 @@ window.addEventListener("message", (event) => {
   }
 });
 
+function handleV1QueryEvent(event) {
+  state.isV1Bridge = true;
+  const p = event.payload || {};
+
+  // Text streaming
+  if (event.type === "message.delta") {
+    const assistant = ensureAssistantMessage();
+    assistant.content = (assistant.content || "") + (p.text || "");
+    renderMessages();
+    updateModeHint();
+    updateActivityStrip();
+    return;
+  }
+
+  // Permission gate
+  if (event.type === "permission.request") {
+    state.pendingApproval = {
+      request_id: p.requestId,
+      tool: p.toolName,
+      summary: p.summary || p.toolName,
+      args: {}
+    };
+    updateApprovalCard();
+    return;
+  }
+  if (event.type === "permission.resolved" || event.type === "permission.cancelled") {
+    state.pendingApproval = null;
+    updateApprovalCard();
+    return;
+  }
+
+  // Review changes → changeset panel
+  if (event.type === "review.changes") {
+    const items = Array.isArray(p.items) ? p.items : [];
+    const assistant = ensureAssistantMessage();
+    assistant.fileChanges = assistant.fileChanges || [];
+    for (const item of items) {
+      if (item.kind !== "file_change") continue;
+      const fc = {
+        path: item.path,
+        diff: item.diff || "",
+        insertions: item.insertions || 0,
+        deletions: item.deletions || 0,
+        isNewFile: Boolean(item.isNewFile),
+      };
+      const aIdx = assistant.fileChanges.findIndex((f) => f.path === fc.path);
+      if (aIdx >= 0) assistant.fileChanges[aIdx] = fc;
+      else assistant.fileChanges.push(fc);
+      const sIdx = state.sessionFileChanges.findIndex((f) => f.path === fc.path);
+      if (sIdx >= 0) state.sessionFileChanges[sIdx] = fc;
+      else state.sessionFileChanges.push(fc);
+    }
+    updateChangesetPanel();
+    renderMessages();
+    return;
+  }
+
+  // Task lifecycle
+  if (event.type === "task.completed") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ type: "task_state", state: "completed", durationMs: p.durationMs });
+    renderMessages();
+    updateModeHint();
+    updateActivityStrip();
+    return;
+  }
+  if (event.type === "task.failed") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ kind: "error", title: "Task failed", detail: p.message || "Unknown error" });
+    renderMessages();
+    updateActivityStrip();
+    return;
+  }
+  if (event.type === "task.cancelled") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ type: "task_state", state: "cancelled" });
+    renderMessages();
+    updateActivityStrip();
+    return;
+  }
+  if (event.type === "task.state") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ type: "task_state", state: p.to, summary: p.summary });
+    updateActivityStrip();
+    return;
+  }
+
+  // Tool events → activity strip
+  if (event.type === "tool.call") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({
+      type: "tool_call",
+      tool: p.toolName,
+      summary: p.intent || p.toolName,
+      args: p.arguments || {}
+    });
+    updateActivityStrip();
+    renderMessages();
+    return;
+  }
+  if (event.type === "tool.result") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({
+      type: "tool_result",
+      tool: p.toolName,
+      status: p.status,
+      summary: p.summary
+    });
+    updateActivityStrip();
+    renderMessages();
+    return;
+  }
+
+  // Errors and warnings
+  if (event.type === "system.error") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ kind: "error", title: "Error", detail: p.message || "Unknown error" });
+    renderMessages();
+    return;
+  }
+  if (event.type === "system.warning") {
+    const assistant = ensureAssistantMessage();
+    assistant.events = assistant.events || [];
+    assistant.events.push({ kind: "warn", title: "Warning", detail: p.message || "" });
+    renderMessages();
+    return;
+  }
+}
+
 function handleAgentEvent(event) {
+  // V1 QueryEvents carry version: "v1"
+  if (event.version === "v1") {
+    handleV1QueryEvent(event);
+    return;
+  }
+
   const assistant = ensureAssistantMessage();
   assistant.events = assistant.events || [];
   assistant.fileChanges = assistant.fileChanges || [];
