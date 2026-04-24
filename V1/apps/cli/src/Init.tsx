@@ -475,13 +475,15 @@ function StepTimeoutSelect({ cursor, onCursorChange, onConfirm, onSkip }: StepTi
 // ─── Context length selection step ───────────────────────────────────────────
 
 const CTX_OPTIONS: Array<{ tokens: number; label: string }> = [
-  { tokens: 2_048,   label: "2k   — tiny, fastest, minimal VRAM" },
-  { tokens: 4_096,   label: "4k   — common default for 7B models" },
-  { tokens: 8_192,   label: "8k   — balanced (recommended for most)" },
-  { tokens: 16_384,  label: "16k  — extended, needs more VRAM" },
-  { tokens: 32_768,  label: "32k  — large context window" },
-  { tokens: 65_536,  label: "64k  — very large (≥16 GB VRAM)" },
-  { tokens: 131_072, label: "128k — max, for capable frontier models" },
+  { tokens: 2_048,   label: "2k    — tiny, fastest, minimal VRAM" },
+  { tokens: 4_096,   label: "4k    — common default for 7B models" },
+  { tokens: 8_192,   label: "8k    — balanced (recommended for most)" },
+  { tokens: 16_384,  label: "16k   — extended, needs more VRAM" },
+  { tokens: 32_768,  label: "32k   — large context window" },
+  { tokens: 65_536,  label: "64k   — very large (≥16 GB VRAM)" },
+  { tokens: 131_072, label: "128k  — frontier-class models" },
+  { tokens: 196_608, label: "192k  — extended frontier (≥48 GB VRAM)" },
+  { tokens: 262_144, label: "256k  — maximum, capable local models" },
 ];
 const DEFAULT_CTX_IDX = 2; // 8k
 
