@@ -16,6 +16,7 @@ const COMMANDS: Array<{ cmd: string; desc: string }> = [
   { cmd: "/chat",     desc: "switch to chat mode (default)" },
   { cmd: "/agent",    desc: "switch to agent mode (tool use)" },
   { cmd: "/plan",     desc: "switch to plan mode (step-by-step)" },
+  { cmd: "/model",    desc: "switch active model at runtime" },
   { cmd: "/theme",    desc: "cycle theme — midnight, nord, ember, smoke" },
   { cmd: "/sessions", desc: "list recent saved sessions" },
   { cmd: "/clear",    desc: "clear conversation history" },

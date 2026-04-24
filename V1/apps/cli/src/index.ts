@@ -1305,6 +1305,18 @@ async function main(): Promise<void> {
 
     let currentGenerator: AsyncGenerator<import("@nexus-v1/event-protocol").QueryEvent> | null = null;
 
+    // Runtime model override: set by /model command, bypasses profile routing for the current session.
+    let modelOverride: { runtimeId: string; modelId: string } | null = null;
+
+    // Derive available models from all configured runtimes that have a defaultModelId.
+    const availableModels: import("./ui/ModelPicker.js").ModelOption[] = kernel.container.config.runtimes
+      .filter((rt) => Boolean(rt.defaultModelId))
+      .map((rt) => ({
+        runtimeId: rt.id,
+        runtimeKind: rt.kind,
+        modelId: rt.defaultModelId!,
+      }));
+
     const onInterrupt = (): void => {
       if (currentGenerator) {
         void currentGenerator.return(undefined);
@@ -1312,8 +1324,31 @@ async function main(): Promise<void> {
       }
     };
 
+    const onModelSwitch = (opt: import("./ui/ModelPicker.js").ModelOption): void => {
+      modelOverride = { runtimeId: opt.runtimeId, modelId: opt.modelId };
+      availabilityCache.clear();
+    };
+
     const onSubmit = async (text: string, mode: QueryMode): Promise<void> => {
-      const activeRouting = await selectProfileRouting(modeToProfile(mode));
+      let activeRouting: import("@nexus-v1/model-routing").RoutingDecision | null;
+
+      if (modelOverride) {
+        // User explicitly picked a model — use it directly, ignoring profile routing.
+        const rt = kernel.container.config.runtimes.find((r) => r.id === modelOverride!.runtimeId);
+        activeRouting = rt
+          ? {
+              taskId: `task_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
+              profile: modeToProfile(mode),
+              modelId: modelOverride.modelId,
+              runtime: rt.kind,
+              reason: "user-model-override",
+              decidedAt: asTimestampIso(new Date().toISOString()),
+            }
+          : await selectProfileRouting(modeToProfile(mode));
+      } else {
+        activeRouting = await selectProfileRouting(modeToProfile(mode));
+      }
+
       if (!activeRouting) return;
       const submittedAt = asTimestampIso(new Date().toISOString());
       for (const event of createSurfaceUserMessageEvents(text, submittedAt, 1)) {
@@ -1345,10 +1380,12 @@ async function main(): Promise<void> {
       onInterrupt,
       onClear,
       onListSessions,
+      onModelSwitch,
       onResolvePermission,
       onPreviewReview,
       onApplyReview,
       onRevertReview,
+      availableModels,
       runtimeLabel,
       version: APP_VERSION,
       ...(modelId !== undefined ? { modelId } : {})

@@ -1,6 +1,7 @@
 import { Box, Text, useApp, useInput, useStdout } from "ink";
 import { createElement, useEffect, useState } from "react";
 import { render } from "ink";
+import type { ModelProfile } from "@nexus-v1/model-routing";
 import { glyphs, setTheme, THEME_NAMES, theme, type ThemeName } from "@nexus-v1/design-system";
 import {
   createMLXAdapter,
@@ -310,16 +311,9 @@ type StepDoneProps = {
 };
 
 function StepDone({ configPath, runtimeLabel, baseUrl, modelId, themeName }: StepDoneProps): React.JSX.Element {
-  const { exit } = useApp();
-
-  useEffect(() => {
-    const id = setTimeout(() => exit(), 1200);
-    return () => clearTimeout(id);
-  }, [exit]);
-
   return (
     <Box flexDirection="column" paddingX={1}>
-      <Header step={4} total={4} subtitle="Setup complete" />
+      <Header step={6} total={6} subtitle="Setup complete" />
       <Box flexDirection="column" gap={0}>
         <Box gap={2}>
           <Text color={theme.success}>{glyphs.ok}</Text>
@@ -346,6 +340,81 @@ function StepDone({ configPath, runtimeLabel, baseUrl, modelId, themeName }: Ste
       </Box>
       <Box marginTop={1}>
         <Text color={theme.fgDim}>Starting TUI…</Text>
+      </Box>
+    </Box>
+  );
+}
+
+// ─── Profile assignment step ──────────────────────────────────────────────────
+
+export type ProfileRow = {
+  profile: ModelProfile;
+  label: string;
+  hint: string;
+  modelId: string;
+};
+
+const PROFILE_ROWS_TEMPLATE: Omit<ProfileRow, "modelId">[] = [
+  { profile: "fallback-general", label: "default",  hint: "Used for /chat mode and as fallback" },
+  { profile: "planner",          label: "planner",  hint: "Used for /plan mode — complex reasoning" },
+  { profile: "coder",            label: "coder",    hint: "Used for /agent mode — code & tools" },
+];
+
+type StepProfileAssignProps = {
+  models: ReadonlyArray<{ id: string }>;
+  rows: ProfileRow[];
+  rowCursor: number;
+  onRowCursorChange(idx: number): void;
+  onModelCycle(rowIdx: number, dir: 1 | -1): void;
+  onConfirm(rows: ProfileRow[]): void;
+  onSkip(): void;
+};
+
+function StepProfileAssign({ models, rows, rowCursor, onRowCursorChange, onModelCycle, onConfirm, onSkip }: StepProfileAssignProps): React.JSX.Element {
+  useInput((_ch, key) => {
+    if (key.tab || key.escape) { onSkip(); return; }
+    if (key.upArrow) { onRowCursorChange(Math.max(0, rowCursor - 1)); return; }
+    if (key.downArrow) { onRowCursorChange(Math.min(rows.length - 1, rowCursor + 1)); return; }
+    if (key.leftArrow) { onModelCycle(rowCursor, -1); return; }
+    if (key.rightArrow) { onModelCycle(rowCursor, 1); return; }
+    if (key.return) { onConfirm(rows); return; }
+  });
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={6} total={6} subtitle="Assign models to profiles (optional)" />
+      <Box marginBottom={1}>
+        <Text color={theme.fgDim}>↑↓ row · ←/→ cycle model · Enter confirm · Tab skip</Text>
+      </Box>
+      <Box flexDirection="column">
+        {rows.map((row, i) => {
+          const sel = i === rowCursor;
+          const modelIdx = models.findIndex((m) => m.id === row.modelId);
+          const total = models.length;
+          return (
+            <Box key={row.profile} flexDirection="column" marginBottom={0}>
+              <Box gap={1}>
+                <Text color={sel ? theme.accent : theme.fgDim}>{sel ? glyphs.prompt : " "}</Text>
+                <Box width={9}>
+                  <Text bold={sel} color={sel ? theme.fg : theme.fgMuted}>{row.label}</Text>
+                </Box>
+                <Text color={sel ? theme.fg : theme.fgDim}>{row.modelId}</Text>
+                {sel && total > 1 && (
+                  <Text color={theme.fgDim}> ← {modelIdx + 1}/{total} →</Text>
+                )}
+              </Box>
+              <Box paddingLeft={3}>
+                <Text color={theme.fgDim}>{row.hint}</Text>
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+      <Box marginTop={1}>
+        <Text color={theme.fgDim}>
+          All profiles default to the primary model.
+          {" "}<Text color={theme.fgMuted}>Assign different models for specialized tasks.</Text>
+        </Text>
       </Box>
     </Box>
   );
@@ -412,8 +481,9 @@ type WizardStep =
   | { id: "probing"; option: RuntimeOption; baseUrl: string; apiKey: string }
   | { id: "probe-error"; option: RuntimeOption; baseUrl: string; apiKey: string; error: string }
   | { id: "model-select"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }> }
+  | { id: "profile-assign"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }>; primaryModelId: string; themeName: ThemeName }
   | { id: "model-input"; option: RuntimeOption; baseUrl: string; apiKey: string }
-  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName }
+  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName; profileRows?: ProfileRow[] }
   | { id: "done"; configPath: string; runtimeLabel: string; baseUrl: string; modelId: string; themeName: ThemeName };
 
 type InitProps = {
@@ -429,6 +499,8 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   const [themeCursor, setThemeCursor] = useState(0);
   const [modelCursor, setModelCursor] = useState(0);
   const [modelInput, setModelInput] = useState("");
+  const [profileRows, setProfileRows] = useState<ProfileRow[]>([]);
+  const [profileRowCursor, setProfileRowCursor] = useState(0);
 
   // Handle Ctrl+C globally
   useInput((_ch, key) => {
@@ -438,7 +510,7 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   // Saving step: async write
   useEffect(() => {
     if (step.id !== "saving") return;
-    const { option, baseUrl, apiKey, modelId, themeName } = step;
+    const { option, baseUrl, apiKey, modelId, themeName, profileRows: pRows } = step;
     const id = runtimeId(option.kind);
     const entry: RuntimeConfigDocument["runtimes"][number] = {
       id,
@@ -448,10 +520,22 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
       ...(apiKey ? { apiKey } : {}),
       ...(modelId ? { defaultModelId: modelId } : {}),
     };
+
+    // Build profiles section only when user assigned non-default models
+    const profiles: RuntimeConfigDocument["profiles"] = {};
+    if (pRows && pRows.length > 0) {
+      for (const row of pRows) {
+        if (row.profile !== "fallback-general") {
+          profiles[row.profile] = { runtimeId: id, modelId: row.modelId };
+        }
+      }
+    }
+
     const doc: RuntimeConfigDocument = {
       profile: "user-setup",
       defaultRuntimeId: id,
       runtimes: [entry],
+      ...(Object.keys(profiles).length > 0 ? { profiles } : {}),
     };
     setTheme(themeName);
     fs.mkdir(CONFIG_DIR, { recursive: true })
@@ -465,10 +549,10 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.id]);
 
-  // Done step: after timeout, transition to TUI
+  // Done step: short delay so the user sees the success screen, then hand off to TUI.
   useEffect(() => {
     if (step.id !== "done") return;
-    const id = setTimeout(() => { onComplete(); }, 1200);
+    const id = setTimeout(() => { onComplete(); }, 900);
     return () => clearTimeout(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step.id]);
@@ -603,7 +687,42 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
         cursor={modelCursor}
         onCursorChange={setModelCursor}
         onSelect={(modelId) => {
-          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+          // Only offer profile assignment when there are 2+ models to choose from
+          if (step.models.length >= 2) {
+            const initialRows: ProfileRow[] = PROFILE_ROWS_TEMPLATE.map((t) => ({ ...t, modelId }));
+            setProfileRows(initialRows);
+            setProfileRowCursor(0);
+            setStep({ id: "profile-assign", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models: step.models, primaryModelId: modelId, themeName: chosenTheme });
+          } else {
+            setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+          }
+        }}
+      />
+    );
+  }
+
+  if (step.id === "profile-assign") {
+    return (
+      <StepProfileAssign
+        models={step.models}
+        rows={profileRows}
+        rowCursor={profileRowCursor}
+        onRowCursorChange={setProfileRowCursor}
+        onModelCycle={(rowIdx, dir) => {
+          setProfileRows((prev) => prev.map((row, i) => {
+            if (i !== rowIdx) return row;
+            const idx = step.models.findIndex((m) => m.id === row.modelId);
+            const next = (idx + dir + step.models.length) % step.models.length;
+            return { ...row, modelId: step.models[next]?.id ?? row.modelId };
+          }));
+        }}
+        onConfirm={(rows) => {
+          const primaryRow = rows.find((r) => r.profile === "fallback-general");
+          const modelId = primaryRow?.modelId ?? step.primaryModelId;
+          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: step.themeName, profileRows: rows });
+        }}
+        onSkip={() => {
+          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId: step.primaryModelId, themeName: step.themeName });
         }}
       />
     );

@@ -13,6 +13,7 @@ import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
 import { SubtaskStrip } from "./ui/SubtaskStrip.js";
 import { HelpPane } from "./ui/HelpPane.js";
+import { ModelPicker, type ModelOption } from "./ui/ModelPicker.js";
 
 export type QueryMode = "chat" | "plan" | "agent";
 
@@ -21,10 +22,12 @@ type AppProps = {
   modelId?: string;
   runtimeLabel?: string;
   version?: string;
+  availableModels?: ModelOption[];
   onSubmit(text: string, mode: QueryMode): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
   onListSessions(): Promise<void>;
+  onModelSwitch?(option: ModelOption): void;
   onResolvePermission(decision: "allow" | "deny", scope?: PermissionScope): void;
   onPreviewReview(reviewId: string, itemId: string): void;
   onApplyReview(reviewId: string, itemIds?: string[]): Promise<void>;
@@ -32,24 +35,27 @@ type AppProps = {
 };
 
 const SLASH_CMDS: Record<string, string> = {
-  "/help":     "Commands: /plan /chat /agent /clear /theme /sessions /help",
+  "/help":     "Commands: /plan /chat /agent /clear /theme /model /sessions /help",
   "/plan":     "Switched to plan mode.",
   "/chat":     "Switched to chat mode.",
   "/agent":    "Switched to agent mode.",
   "/clear":    "",
   "/theme":    "",
+  "/model":    "",
   "/sessions": "",
 };
 
 export function App({
   store,
-  modelId,
+  modelId: initialModelId,
   runtimeLabel,
   version,
+  availableModels = [],
   onSubmit,
   onInterrupt,
   onClear,
   onListSessions,
+  onModelSwitch,
   onResolvePermission,
   onPreviewReview,
   onApplyReview,
@@ -63,6 +69,9 @@ export function App({
   const [showHelp, setShowHelp] = useState(false);
   const [, setThemeTick] = useState(0);
   const [reviewScroll, setReviewScroll] = useState(0);
+  const [activeModelId, setActiveModelId] = useState(initialModelId);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [modelPickerCursor, setModelPickerCursor] = useState(0);
 
   useEffect(() => store.subscribe(setState), [store]);
 
@@ -91,11 +100,25 @@ export function App({
       setThemeTick((n) => n + 1);
       return true;
     }
+    if (cmd === "/model") {
+      if (availableModels.length > 0) {
+        const currentIdx = availableModels.findIndex((m) => m.modelId === activeModelId);
+        setModelPickerCursor(currentIdx >= 0 ? currentIdx : 0);
+        setShowModelPicker(true);
+      }
+      return true;
+    }
     return false;
   };
 
   useInput((value, key) => {
     if (key.ctrl && value === "c") { exit(); return; }
+
+    if (showModelPicker) {
+      // ModelPicker handles its own useInput; just let Escape bubble for safety
+      if (key.escape) { setShowModelPicker(false); }
+      return;
+    }
 
     if (showHelp) { setShowHelp(false); return; }
 
@@ -183,10 +206,23 @@ export function App({
 
   return (
     <Box flexDirection="column">
-      <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} {...(version !== undefined ? { version } : {})} />
+      <TopBar state={state} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
 
       <Box flexDirection="column" flexGrow={1}>
-        {showHelp ? (
+        {showModelPicker ? (
+          <ModelPicker
+            options={availableModels}
+            currentModelId={activeModelId}
+            cursor={modelPickerCursor}
+            onCursorChange={setModelPickerCursor}
+            onSelect={(opt) => {
+              setActiveModelId(opt.modelId);
+              onModelSwitch?.(opt);
+              setShowModelPicker(false);
+            }}
+            onCancel={() => setShowModelPicker(false)}
+          />
+        ) : showHelp ? (
           <HelpPane />
         ) : (
           <>
