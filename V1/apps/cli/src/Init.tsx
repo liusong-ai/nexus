@@ -1,0 +1,656 @@
+import { Box, Text, useApp, useInput, useStdout } from "ink";
+import { createElement, useEffect, useState } from "react";
+import { render } from "ink";
+import { glyphs, setTheme, THEME_NAMES, theme, type ThemeName } from "@nexus-v1/design-system";
+import {
+  createMLXAdapter,
+  createOllamaAdapter,
+  createOpenAICompatibleAdapter,
+  listRuntimeModels,
+  RuntimeRegistry,
+  type RuntimeConfigDocument,
+} from "@nexus-v1/services";
+import fs from "node:fs/promises";
+import path from "node:path";
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+
+const HOME = process.env.HOME ?? process.env.USERPROFILE ?? "~";
+const CONFIG_DIR = path.join(HOME, ".config", "nexus-v1");
+const CONFIG_PATH = path.join(CONFIG_DIR, "runtime.json");
+
+type RuntimeOption = {
+  label: string;
+  kind: "lmstudio" | "openai-compatible" | "ollama" | "mlx";
+  defaultUrl: string;
+  defaultKey: string;
+  requiresKey: boolean;
+  hint: string;
+};
+
+const RUNTIME_OPTIONS: RuntimeOption[] = [
+  {
+    label: "LM Studio",
+    kind: "lmstudio",
+    defaultUrl: "http://localhost:1234/v1",
+    defaultKey: "lm-studio",
+    requiresKey: false,
+    hint: "Local · Start LM Studio and load a model first",
+  },
+  {
+    label: "Ollama",
+    kind: "ollama",
+    defaultUrl: "http://localhost:11434",
+    defaultKey: "",
+    requiresKey: false,
+    hint: "Local · Run `ollama serve` and pull a model first",
+  },
+  {
+    label: "OpenAI",
+    kind: "openai-compatible",
+    defaultUrl: "https://api.openai.com/v1",
+    defaultKey: "",
+    requiresKey: true,
+    hint: "Cloud · Requires an OpenAI API key (sk-...)",
+  },
+  {
+    label: "OpenAI-compatible",
+    kind: "openai-compatible",
+    defaultUrl: "",
+    defaultKey: "",
+    requiresKey: false,
+    hint: "Any server implementing the OpenAI chat completions API",
+  },
+  {
+    label: "MLX  (Apple Silicon)",
+    kind: "mlx",
+    defaultUrl: "http://localhost:8080/v1",
+    defaultKey: "",
+    requiresKey: false,
+    hint: "Local · Run `mlx_lm.server --model <id>` first",
+  },
+];
+
+function runtimeId(kind: string): string {
+  if (kind === "ollama") return "ollama";
+  if (kind === "mlx") return "mlx";
+  if (kind === "openai-compatible") return "openai-compatible";
+  return kind;
+}
+
+// ─── Sub-components ──────────────────────────────────────────────────────────
+
+function Header({ step, total, subtitle }: { step: number; total: number; subtitle: string }): React.JSX.Element {
+  const { stdout } = useStdout();
+  const width = stdout?.columns ?? 60;
+  return (
+    <Box flexDirection="column" marginBottom={1}>
+      <Box justifyContent="space-between">
+        <Text bold color={theme.accent}>NEXUS  ·  Setup</Text>
+        <Text color={theme.fgDim}>step {step}/{total}</Text>
+      </Box>
+      <Text color={theme.border}>{"─".repeat(Math.min(width - 2, 60))}</Text>
+      <Box marginTop={0}>
+        <Text color={theme.fg}>{subtitle}</Text>
+      </Box>
+    </Box>
+  );
+}
+
+function NavHint({ extra }: { extra?: string }): React.JSX.Element {
+  return (
+    <Box marginTop={1} gap={2}>
+      <Text color={theme.fgDim}>↑↓ navigate</Text>
+      <Text color={theme.fgDim}>·</Text>
+      <Text color={theme.fgDim}>Enter select</Text>
+      {extra && <><Text color={theme.fgDim}>·</Text><Text color={theme.fgDim}>{extra}</Text></>}
+      <Text color={theme.fgDim}>·</Text>
+      <Text color={theme.fgDim}>^C exit</Text>
+    </Box>
+  );
+}
+
+function TextInputHint(): React.JSX.Element {
+  return (
+    <Box marginTop={1} gap={2}>
+      <Text color={theme.fgDim}>Enter confirm</Text>
+      <Text color={theme.fgDim}>·</Text>
+      <Text color={theme.fgDim}>^C exit</Text>
+    </Box>
+  );
+}
+
+// ─── Step components ──────────────────────────────────────────────────────────
+
+type StepRuntimeProps = {
+  cursor: number;
+  onSelect(idx: number): void;
+};
+
+function StepRuntime({ cursor, onSelect }: StepRuntimeProps): React.JSX.Element {
+  useInput((_ch, key) => {
+    if (key.upArrow) { onSelect(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onSelect(Math.min(RUNTIME_OPTIONS.length - 1, cursor + 1)); return; }
+    if (key.return) { onSelect(cursor); }
+  });
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={1} total={4} subtitle="Choose a runtime" />
+      <Box flexDirection="column" gap={0}>
+        {RUNTIME_OPTIONS.map((opt, i) => {
+          const selected = i === cursor;
+          return (
+            <Box key={opt.label} flexDirection="column" marginBottom={0}>
+              <Box gap={1}>
+                <Text color={selected ? theme.accent : theme.fgDim}>{selected ? glyphs.prompt : " "}</Text>
+                <Text bold={selected} color={selected ? theme.fg : theme.fgMuted}>{opt.label}</Text>
+              </Box>
+              <Box paddingLeft={2}>
+                <Text color={theme.fgDim}>{opt.hint}</Text>
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+      <NavHint />
+    </Box>
+  );
+}
+
+type StepTextProps = {
+  step: number;
+  total: number;
+  label: string;
+  subtitle: string;
+  value: string;
+  onChange(v: string): void;
+  onConfirm(v: string): void;
+  required?: boolean;
+  password?: boolean;
+};
+
+function StepText({ step, total, label, subtitle, value, onChange, onConfirm, required = false, password = false }: StepTextProps): React.JSX.Element {
+  const [error, setError] = useState("");
+
+  useInput((char, key) => {
+    if (key.ctrl) return;
+    if (key.return) {
+      if (required && !value.trim()) {
+        setError(`${label} is required.`);
+        return;
+      }
+      setError("");
+      onConfirm(value);
+      return;
+    }
+    if (key.backspace || key.delete) {
+      onChange(value.slice(0, -1));
+      setError("");
+      return;
+    }
+    if (char) {
+      onChange(value + char);
+      setError("");
+    }
+  });
+
+  const display = password ? "•".repeat(value.length) : value;
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={step} total={total} subtitle={subtitle} />
+      <Box gap={1}>
+        <Text color={theme.fgMuted}>{label}:</Text>
+        <Text color={theme.fg}>{display}</Text>
+        <Text color={theme.accent}>▋</Text>
+      </Box>
+      {error && (
+        <Box marginTop={0}>
+          <Text color={theme.danger}>{error}</Text>
+        </Box>
+      )}
+      <TextInputHint />
+    </Box>
+  );
+}
+
+type StepProbingProps = {
+  descriptor: Parameters<typeof listRuntimeModels>[0];
+  onDone(models: ReadonlyArray<{ id: string }>): void;
+  onError(msg: string): void;
+};
+
+function StepProbing({ descriptor, onDone, onError }: StepProbingProps): React.JSX.Element {
+  const [dots, setDots] = useState(".");
+
+  useEffect(() => {
+    const id = setInterval(() => setDots((d) => (d.length >= 3 ? "." : d + ".")), 400);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const registry = new RuntimeRegistry();
+    registry.register(createOpenAICompatibleAdapter("lmstudio"));
+    registry.register(createOpenAICompatibleAdapter("openai-compatible"));
+    registry.register(createOllamaAdapter());
+    registry.register(createMLXAdapter());
+
+    listRuntimeModels(descriptor)
+      .then(onDone)
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        onError(msg);
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={4} total={5} subtitle="Connecting to runtime" />
+      <Box gap={1}>
+        <Text color={theme.accent}>{dots}</Text>
+        <Text color={theme.fgMuted}>Probing {descriptor.baseUrl}</Text>
+      </Box>
+    </Box>
+  );
+}
+
+type StepModelSelectProps = {
+  models: ReadonlyArray<{ id: string }>;
+  cursor: number;
+  onCursorChange(idx: number): void;
+  onSelect(modelId: string): void;
+};
+
+function StepModelSelect({ models, cursor, onCursorChange, onSelect }: StepModelSelectProps): React.JSX.Element {
+  const display = models.slice(0, 12);
+
+  useInput((_ch, key) => {
+    if (key.upArrow) { onCursorChange(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onCursorChange(Math.min(display.length - 1, cursor + 1)); return; }
+    if (key.return) {
+      const m = display[cursor];
+      if (m) onSelect(m.id);
+    }
+  });
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={5} total={5} subtitle="Select default model" />
+      <Box marginBottom={1}>
+        <Text color={theme.success}>{glyphs.ok}  Connected — {models.length} model{models.length !== 1 ? "s" : ""} found</Text>
+      </Box>
+      <Box flexDirection="column">
+        {display.map((m, i) => {
+          const sel = i === cursor;
+          return (
+            <Box key={m.id} gap={1}>
+              <Text color={sel ? theme.accent : theme.fgDim}>{sel ? glyphs.prompt : " "}</Text>
+              <Text color={sel ? theme.fg : theme.fgMuted}>{m.id}</Text>
+            </Box>
+          );
+        })}
+        {models.length > 12 && (
+          <Text color={theme.fgDim}>  ··· {models.length - 12} more</Text>
+        )}
+      </Box>
+      <NavHint />
+    </Box>
+  );
+}
+
+type StepDoneProps = {
+  configPath: string;
+  runtimeLabel: string;
+  baseUrl: string;
+  modelId: string;
+  themeName: ThemeName;
+};
+
+function StepDone({ configPath, runtimeLabel, baseUrl, modelId, themeName }: StepDoneProps): React.JSX.Element {
+  const { exit } = useApp();
+
+  useEffect(() => {
+    const id = setTimeout(() => exit(), 1200);
+    return () => clearTimeout(id);
+  }, [exit]);
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={4} total={4} subtitle="Setup complete" />
+      <Box flexDirection="column" gap={0}>
+        <Box gap={2}>
+          <Text color={theme.success}>{glyphs.ok}</Text>
+          <Text color={theme.fgMuted}>Config saved</Text>
+          <Text color={theme.fg}>{configPath}</Text>
+        </Box>
+        <Box gap={2}>
+          <Text color={theme.success}>{glyphs.ok}</Text>
+          <Text color={theme.fgMuted}>Runtime</Text>
+          <Text color={theme.fg}>{runtimeLabel}  ({baseUrl})</Text>
+        </Box>
+        {modelId && (
+          <Box gap={2}>
+            <Text color={theme.success}>{glyphs.ok}</Text>
+            <Text color={theme.fgMuted}>Default model</Text>
+            <Text color={theme.fg}>{modelId}</Text>
+          </Box>
+        )}
+        <Box gap={2}>
+          <Text color={theme.success}>{glyphs.ok}</Text>
+          <Text color={theme.fgMuted}>Theme</Text>
+          <Text color={theme.fg}>{themeName}</Text>
+        </Box>
+      </Box>
+      <Box marginTop={1}>
+        <Text color={theme.fgDim}>Starting TUI…</Text>
+      </Box>
+    </Box>
+  );
+}
+
+// ─── Wizard state machine ─────────────────────────────────────────────────────
+
+const THEME_DESCRIPTIONS: Record<ThemeName, string> = {
+  midnight: "Dark blue — default, easy on the eyes",
+  nord:     "Arctic blue — cool, muted palette",
+  ember:    "Warm amber — high contrast warm tones",
+  smoke:    "Neutral grey — minimal, distraction-free",
+};
+
+type StepThemeProps = {
+  cursor: number;
+  onCursorChange(idx: number): void;
+  onSelect(name: ThemeName): void;
+};
+
+function StepTheme({ cursor, onCursorChange, onSelect }: StepThemeProps): React.JSX.Element {
+  useInput((_ch, key) => {
+    if (key.upArrow) { onCursorChange(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onCursorChange(Math.min(THEME_NAMES.length - 1, cursor + 1)); return; }
+    if (key.return) {
+      const name = THEME_NAMES[cursor];
+      if (name) onSelect(name);
+    }
+  });
+
+  // Live preview — update theme on cursor change
+  useEffect(() => {
+    const name = THEME_NAMES[cursor];
+    if (name) setTheme(name);
+  }, [cursor]);
+
+  return (
+    <Box flexDirection="column" paddingX={1}>
+      <Header step={3} total={5} subtitle="Choose a theme" />
+      <Box flexDirection="column" gap={0}>
+        {THEME_NAMES.map((name, i) => {
+          const sel = i === cursor;
+          return (
+            <Box key={name} gap={1}>
+              <Text color={sel ? theme.accent : theme.fgDim}>{sel ? glyphs.prompt : " "}</Text>
+              <Box width={10}>
+                <Text bold={sel} color={sel ? theme.fg : theme.fgMuted}>{name}</Text>
+              </Box>
+              <Text color={theme.fgDim}>{THEME_DESCRIPTIONS[name]}</Text>
+            </Box>
+          );
+        })}
+      </Box>
+      <NavHint extra="live preview" />
+    </Box>
+  );
+}
+
+type WizardStep =
+  | { id: "runtime-select" }
+  | { id: "url-input"; option: RuntimeOption }
+  | { id: "key-input"; option: RuntimeOption; baseUrl: string }
+  | { id: "theme-select"; option: RuntimeOption; baseUrl: string; apiKey: string }
+  | { id: "probing"; option: RuntimeOption; baseUrl: string; apiKey: string }
+  | { id: "probe-error"; option: RuntimeOption; baseUrl: string; apiKey: string; error: string }
+  | { id: "model-select"; option: RuntimeOption; baseUrl: string; apiKey: string; models: ReadonlyArray<{ id: string }> }
+  | { id: "model-input"; option: RuntimeOption; baseUrl: string; apiKey: string }
+  | { id: "saving"; option: RuntimeOption; baseUrl: string; apiKey: string; modelId: string; themeName: ThemeName }
+  | { id: "done"; configPath: string; runtimeLabel: string; baseUrl: string; modelId: string; themeName: ThemeName };
+
+type InitProps = {
+  onComplete(): void;
+};
+
+function InitWizard({ onComplete }: InitProps): React.JSX.Element {
+  const { exit } = useApp();
+  const [step, setStep] = useState<WizardStep>({ id: "runtime-select" });
+  const [runtimeCursor, setRuntimeCursor] = useState(0);
+  const [urlInput, setUrlInput] = useState("");
+  const [keyInput, setKeyInput] = useState("");
+  const [themeCursor, setThemeCursor] = useState(0);
+  const [modelCursor, setModelCursor] = useState(0);
+  const [modelInput, setModelInput] = useState("");
+
+  // Handle Ctrl+C globally
+  useInput((_ch, key) => {
+    if (key.ctrl && _ch === "c") exit();
+  });
+
+  // Saving step: async write
+  useEffect(() => {
+    if (step.id !== "saving") return;
+    const { option, baseUrl, apiKey, modelId, themeName } = step;
+    const id = runtimeId(option.kind);
+    const entry: RuntimeConfigDocument["runtimes"][number] = {
+      id,
+      kind: option.kind,
+      baseUrl,
+      role: "primary",
+      ...(apiKey ? { apiKey } : {}),
+      ...(modelId ? { defaultModelId: modelId } : {}),
+    };
+    const doc: RuntimeConfigDocument = {
+      profile: "user-setup",
+      defaultRuntimeId: id,
+      runtimes: [entry],
+    };
+    setTheme(themeName);
+    fs.mkdir(CONFIG_DIR, { recursive: true })
+      .then(() => fs.writeFile(CONFIG_PATH, JSON.stringify(doc, null, 2) + "\n", "utf8"))
+      .then(() => {
+        setStep({ id: "done", configPath: CONFIG_PATH, runtimeLabel: option.label, baseUrl, modelId, themeName });
+      })
+      .catch(() => {
+        setStep({ id: "done", configPath: CONFIG_PATH, runtimeLabel: option.label, baseUrl, modelId, themeName });
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.id]);
+
+  // Done step: after timeout, transition to TUI
+  useEffect(() => {
+    if (step.id !== "done") return;
+    const id = setTimeout(() => { onComplete(); }, 1200);
+    return () => clearTimeout(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.id]);
+
+  if (step.id === "runtime-select") {
+    return (
+      <StepRuntime
+        cursor={runtimeCursor}
+        onSelect={(idx) => {
+          setRuntimeCursor(idx);
+          const opt = RUNTIME_OPTIONS[idx];
+          if (!opt) return;
+          setUrlInput(opt.defaultUrl);
+          setKeyInput(opt.defaultKey);
+          setStep({ id: "url-input", option: opt });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "url-input") {
+    return (
+      <StepText
+        step={2}
+        total={5}
+        label="Base URL"
+        subtitle={`${step.option.label} — Connection`}
+        value={urlInput}
+        onChange={setUrlInput}
+        required
+        onConfirm={(url) => {
+          if (step.option.requiresKey) {
+            setStep({ id: "key-input", option: step.option, baseUrl: url });
+          } else {
+            setThemeCursor(0);
+            setStep({ id: "theme-select", option: step.option, baseUrl: url, apiKey: keyInput });
+          }
+        }}
+      />
+    );
+  }
+
+  if (step.id === "key-input") {
+    return (
+      <StepText
+        step={2}
+        total={5}
+        label="API Key"
+        subtitle={`${step.option.label} — API Key`}
+        value={keyInput}
+        onChange={setKeyInput}
+        required={step.option.requiresKey}
+        password
+        onConfirm={(key) => {
+          setThemeCursor(0);
+          setStep({ id: "theme-select", option: step.option, baseUrl: step.baseUrl, apiKey: key });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "theme-select") {
+    return (
+      <StepTheme
+        cursor={themeCursor}
+        onCursorChange={setThemeCursor}
+        onSelect={(name) => {
+          setStep({ id: "probing", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "probing") {
+    const descriptor = {
+      id: runtimeId(step.option.kind),
+      kind: step.option.kind,
+      baseUrl: step.baseUrl,
+      role: "primary" as const,
+      ...(step.apiKey ? { apiKey: step.apiKey } : {}),
+    };
+    const chosenTheme = (THEME_NAMES[themeCursor] ?? "midnight") as ThemeName;
+    return (
+      <StepProbing
+        descriptor={descriptor}
+        onDone={(models) => {
+          if (models.length > 0) {
+            setModelCursor(0);
+            setStep({ id: "model-select", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, models });
+          } else {
+            setModelInput("");
+            setStep({ id: "model-input", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey });
+          }
+        }}
+        onError={(error) => {
+          setStep({ id: "probe-error", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, error });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "probe-error") {
+    const chosenTheme = (THEME_NAMES[themeCursor] ?? "midnight") as ThemeName;
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Header step={4} total={5} subtitle="Connection failed" />
+        <Box flexDirection="column" gap={1}>
+          <Text color={theme.danger}>✗  {step.error}</Text>
+          <Text color={theme.fgMuted}>Make sure the runtime is running, then enter the model ID manually.</Text>
+        </Box>
+        <Box marginTop={1} />
+        <StepText
+          step={4}
+          total={5}
+          label="Model ID"
+          subtitle="Enter model ID manually"
+          value={modelInput}
+          onChange={setModelInput}
+          onConfirm={(modelId) => {
+            setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+          }}
+        />
+      </Box>
+    );
+  }
+
+  if (step.id === "model-select") {
+    const chosenTheme = (THEME_NAMES[themeCursor] ?? "midnight") as ThemeName;
+    return (
+      <StepModelSelect
+        models={step.models}
+        cursor={modelCursor}
+        onCursorChange={setModelCursor}
+        onSelect={(modelId) => {
+          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "model-input") {
+    const chosenTheme = (THEME_NAMES[themeCursor] ?? "midnight") as ThemeName;
+    return (
+      <StepText
+        step={5}
+        total={5}
+        label="Model ID"
+        subtitle="Enter model ID"
+        value={modelInput}
+        onChange={setModelInput}
+        onConfirm={(modelId) => {
+          setStep({ id: "saving", option: step.option, baseUrl: step.baseUrl, apiKey: step.apiKey, modelId, themeName: chosenTheme });
+        }}
+      />
+    );
+  }
+
+  if (step.id === "saving") {
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Header step={5} total={5} subtitle="Saving configuration" />
+        <Text color={theme.fgMuted}>Writing {CONFIG_PATH}…</Text>
+      </Box>
+    );
+  }
+
+  if (step.id === "done") {
+    return <StepDone {...step} />;
+  }
+
+  return <></>;
+}
+
+// ─── Entry point ──────────────────────────────────────────────────────────────
+
+export async function runInit(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const { unmount, waitUntilExit } = render(
+      createElement(InitWizard, { onComplete: () => { unmount(); resolve(); } })
+    );
+
+    waitUntilExit().catch(() => {
+      resolve();
+    });
+  });
+}

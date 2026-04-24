@@ -33,7 +33,7 @@ import {
   type PermissionResolution
 } from "@nexus-v1/permission-pipeline";
 import { App, type QueryMode } from "./App.js";
-import { runInit } from "./init.js";
+import { runInit } from "./Init.js";
 import { APP_VERSION } from "./version.js";
 import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
 import { generateSessionId, loadLastSession, listSessions, saveSession } from "./sessions.js";
@@ -823,6 +823,24 @@ async function main(): Promise<void> {
   registry.register(createOllamaAdapter());
   registry.register(createMLXAdapter());
 
+  // Parse command before loading config so `init` can write config first.
+  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run", "init", "help", "--help", "-h"]);
+  const argv = process.argv.slice(2);
+  const commandIndex = argv.findIndex((value) => knownCommands.has(value));
+  const command = commandIndex >= 0 ? argv[commandIndex] : "tui";
+  const commandArgs = commandIndex >= 0 ? argv.slice(commandIndex + 1) : argv;
+
+  if (command === "help" || command === "--help" || command === "-h") {
+    printHelp();
+    return;
+  }
+
+  // Run init wizard before loading config so the written file is picked up below.
+  if (command === "init") {
+    await runInit();
+    // Fall through: load fresh config and start TUI.
+  }
+
   const loaded = await loadRuntimeConfig();
   const runtimes = createRuntimeDescriptors(loaded.document);
   const useMockFallback = loaded.source === "in-memory-default";
@@ -867,11 +885,6 @@ async function main(): Promise<void> {
   } as const;
 
   const kernel = createRuntimeKernel(container, request);
-  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run", "init", "help", "--help", "-h"]);
-  const argv = process.argv.slice(2);
-  const commandIndex = argv.findIndex((value) => knownCommands.has(value));
-  const command = commandIndex >= 0 ? argv[commandIndex] : "tui";
-  const commandArgs = commandIndex >= 0 ? argv.slice(commandIndex + 1) : argv;
   const routing = resolveDefaultRouting(kernel.container);
 
   async function runQuery(text: string): Promise<void> {
@@ -921,7 +934,7 @@ async function main(): Promise<void> {
     }
   }
 
-  if (command === "tui") {
+  if (command === "tui" || command === "init") {
     const sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
@@ -1271,16 +1284,6 @@ async function main(): Promise<void> {
       version: APP_VERSION,
       ...(modelId !== undefined ? { modelId } : {})
     }));
-    return;
-  }
-
-  if (command === "init") {
-    await runInit();
-    return;
-  }
-
-  if (command === "help" || command === "--help" || command === "-h") {
-    printHelp();
     return;
   }
 
