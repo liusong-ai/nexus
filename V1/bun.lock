@@ -17,10 +17,27 @@
     "apps/cli": {
       "name": "@nexus-v1/cli",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/bootstrap-runtime": "workspace:*",
+        "@nexus-v1/design-system": "workspace:*",
+        "@nexus-v1/query-engine": "workspace:*",
+        "@nexus-v1/review-model": "workspace:*",
+        "@nexus-v1/services": "workspace:*",
+        "@nexus-v1/state-store": "workspace:*",
+        "@nexus-v1/tool-runtime": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+        "ink": "^7.0.1",
+        "react": "^19.2.5",
+      },
     },
     "packages/bootstrap-runtime": {
       "name": "@nexus-v1/bootstrap-runtime",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/project-routing": "workspace:*",
+        "@nexus-v1/services": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/design-system": {
       "name": "@nexus-v1/design-system",
@@ -29,10 +46,19 @@
     "packages/event-protocol": {
       "name": "@nexus-v1/event-protocol",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/permission-pipeline": "workspace:*",
+        "@nexus-v1/review-model": "workspace:*",
+        "@nexus-v1/task-state": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/model-routing": {
       "name": "@nexus-v1/model-routing",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/permission-pipeline": {
       "name": "@nexus-v1/permission-pipeline",
@@ -41,10 +67,23 @@
     "packages/project-routing": {
       "name": "@nexus-v1/project-routing",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/query-engine": {
       "name": "@nexus-v1/query-engine",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/bootstrap-runtime": "workspace:*",
+        "@nexus-v1/event-protocol": "workspace:*",
+        "@nexus-v1/model-routing": "workspace:*",
+        "@nexus-v1/permission-pipeline": "workspace:*",
+        "@nexus-v1/services": "workspace:*",
+        "@nexus-v1/task-state": "workspace:*",
+        "@nexus-v1/tool-runtime": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/review-model": {
       "name": "@nexus-v1/review-model",
@@ -53,10 +92,20 @@
     "packages/services": {
       "name": "@nexus-v1/services",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/model-routing": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/state-store": {
       "name": "@nexus-v1/state-store",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/event-protocol": "workspace:*",
+        "@nexus-v1/review-model": "workspace:*",
+        "@nexus-v1/task-state": "workspace:*",
+        "@nexus-v1/types": "workspace:*",
+      },
     },
     "packages/task-state": {
       "name": "@nexus-v1/task-state",
@@ -65,10 +114,18 @@
     "packages/tool-runtime": {
       "name": "@nexus-v1/tool-runtime",
       "version": "1.0.0",
+      "dependencies": {
+        "@nexus-v1/permission-pipeline": "workspace:*",
+        "@nexus-v1/review-model": "workspace:*",
+      },
     },
     "packages/types": {
       "name": "@nexus-v1/types",
       "version": "1.0.0",
+    },
+    "stubs/react-devtools-core": {
+      "name": "react-devtools-core",
+      "version": "0.0.1",
     },
   },
   "packages": {
@@ -151,6 +208,8 @@
     "patch-console": ["patch-console@2.0.0", "", {}, "sha512-0YNdUceMdaQwoKce1gatDScmMo5pu/tfABfnzEqeG0gtTmd7mh/WcwgUjtAeOU7N8nFFlbQBnFK2gXW5fGvmMA=="],
 
     "react": ["react@19.2.5", "", {}, "sha512-llUJLzz1zTUBrskt2pwZgLq59AemifIftw4aB7JxOqf1HY2FDaGDxgwpAPVzHU1kdWabH7FauP4i1oEeer2WCA=="],
+
+    "react-devtools-core": ["react-devtools-core@workspace:stubs/react-devtools-core"],
 
     "react-reconciler": ["react-reconciler@0.33.0", "", { "dependencies": { "scheduler": "^0.27.0" }, "peerDependencies": { "react": "^19.2.0" } }, "sha512-KetWRytFv1epdpJc3J4G75I4WrplZE5jOL7Yq0p34+OVOKF4Se7WrdIdVC45XsSSmUTlht2FM/fM1FZb1mfQeA=="],
 

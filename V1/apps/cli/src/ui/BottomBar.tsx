@@ -68,13 +68,42 @@ type Props = {
   messageCount: number;
 };
 
+// Rough local model context window estimate: 8k tokens ≈ 32k chars.
+// The system prompt (~1.5k chars) is added as a fixed overhead.
+const CTX_WINDOW_CHARS = 32_000;
+const CTX_SYSTEM_OVERHEAD = 1_500;
+const CTX_BAR_WIDTH = 12;
+
+function barColor(pct: number): string {
+  if (pct >= 90) return theme.danger;
+  if (pct >= 70) return theme.warn;
+  return theme.accent;
+}
+
+function CtxBar({ pct }: { pct: number }): React.JSX.Element {
+  const filled = Math.round((pct / 100) * CTX_BAR_WIDTH);
+  const empty = CTX_BAR_WIDTH - filled;
+  const color = barColor(pct);
+  return (
+    <Box gap={1}>
+      <Text color={theme.fgDim}>ctx</Text>
+      <Text>
+        <Text color={color}>{"█".repeat(filled)}</Text>
+        <Text color={theme.borderDim}>{"░".repeat(empty)}</Text>
+      </Text>
+      <Text color={color}>{pct}%</Text>
+    </Box>
+  );
+}
+
 export function BottomBar({ state, submitting, messageCount }: Props): React.JSX.Element {
   const { stdout } = useStdout();
   const width = stdout.columns ?? 80;
   const mode = deriveMode(state, submitting);
 
-  const ctxPct = Math.min(100, Math.round((messageCount / 20) * 100));
-  const ctxBar = `ctx ${ctxPct}%`;
+  // Sum actual message text lengths for a realistic ctx estimate.
+  const messageChars = state.messages.reduce((sum, m) => sum + m.text.length, 0);
+  const ctxPct = Math.min(100, Math.round(((messageChars + CTX_SYSTEM_OVERHEAD) / CTX_WINDOW_CHARS) * 100));
 
   return (
     <Box flexDirection="column">
@@ -86,7 +115,7 @@ export function BottomBar({ state, submitting, messageCount }: Props): React.JSX
           {mode === "approval" && <ApprovalKeys />}
           {mode === "review" && <ReviewKeys />}
         </Box>
-        <Text color={theme.fgDim}>{ctxBar}</Text>
+        <CtxBar pct={ctxPct} />
       </Box>
     </Box>
   );

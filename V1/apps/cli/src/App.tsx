@@ -10,6 +10,8 @@ import { MessagesPane } from "./ui/MessagesPane.js";
 import { PermissionGate } from "./ui/PermissionGate.js";
 import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
+import { SubtaskStrip } from "./ui/SubtaskStrip.js";
+import { HelpPane } from "./ui/HelpPane.js";
 
 export type QueryMode = "chat" | "plan" | "agent";
 
@@ -49,6 +51,7 @@ export function App({
   const [input, setInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [mode, setMode] = useState<QueryMode>("chat");
+  const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => store.subscribe(setState), [store]);
 
@@ -64,12 +67,14 @@ export function App({
     if (cmd === "/chat") { setMode("chat"); return true; }
     if (cmd === "/agent") { setMode("agent"); return true; }
     if (cmd === "/clear") { onClear(); return true; }
-    // /help — fall through to engine as a user message so the model can respond
+    if (cmd === "/help") { setShowHelp(true); return true; }
     return false;
   };
 
   useInput((value, key) => {
     if (key.ctrl && value === "c") { exit(); return; }
+
+    if (showHelp) { setShowHelp(false); return; }
 
     if (pendingApproval) {
       const lower = value.toLowerCase();
@@ -143,13 +148,22 @@ export function App({
       <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} />
 
       <Box flexDirection="column" flexGrow={1}>
-        {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
-        {!showIdle && !showPermission && <MessagesPane state={state} />}
-        {!showIdle && !showPermission && state.activityLog.length > 0 && (
-          <ActivityStrip entries={state.activityLog} />
+        {showHelp ? (
+          <HelpPane />
+        ) : (
+          <>
+            {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
+            {!showIdle && !showPermission && <MessagesPane state={state} />}
+            {!showIdle && !showPermission && state.subtasks.length > 0 && (
+              <SubtaskStrip subtasks={state.subtasks} />
+            )}
+            {!showIdle && !showPermission && state.activityLog.length > 0 && (
+              <ActivityStrip entries={state.activityLog} />
+            )}
+            {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
+            {activeReview && !showPermission && <ReviewPane review={state.review} />}
+          </>
         )}
-        {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
-        {activeReview && !showPermission && <ReviewPane review={state.review} />}
       </Box>
 
       <Prompt input={input} submitting={submitting} mode={mode} />

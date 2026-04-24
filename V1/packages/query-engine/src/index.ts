@@ -149,39 +149,43 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
   }
 }
 
-function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined): string {
+function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number): string {
   const toolLines = tools
     ? tools.list().map((t) => `  /tool ${t.name} {...}  — ${t.description}`).join("\n")
     : "  (no tools registered)";
 
   const modeHint =
-    mode === "plan" ? "You are in PLAN mode. Outline a step-by-step plan before executing any tools."
-    : mode === "agent" ? "You are in AGENT mode. Use tools autonomously to complete the task."
-    : "You are in CHAT mode. Answer questions and use tools when needed.";
+    mode === "plan"
+      ? "You are in PLAN mode. Think step-by-step. Use tools to gather information, then write a clear plan or answer."
+      : mode === "agent"
+      ? "You are in AGENT mode. Use tools autonomously to complete the task. After each tool result, decide: do you need another tool, or can you answer now?"
+      : "You are in CHAT mode. Answer questions directly. Use tools only when the answer cannot be known without them.";
+
+  const roundsHint = roundsLeft !== undefined ? `\nRounds remaining: ${roundsLeft}. If this is low, skip further tool calls and write your final answer NOW.` : "";
 
   return `You are Nexus, a local AI coding agent. Workspace: ${workspaceRoot}
-${modeHint}
+${modeHint}${roundsHint}
 
-To call a tool, output a single line in this exact format (JSON arguments):
+CRITICAL RULES — follow these exactly:
+1. After EVERY tool result, you MUST either: (a) write your final text answer to the user, OR (b) call ONE different tool if more information is genuinely needed.
+2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT — write your answer.
+3. If you have enough information to answer, STOP calling tools and write your answer immediately.
+4. One tool call per response. The /tool line must be alone on its own line, not inside code blocks.
+5. Use \\n inside JSON strings for newlines in file content.
+
+To call a tool:
   /tool <toolname> {"param": "value"}
 
 Examples:
   /tool workspace.list {"path": "."}
   /tool file.read {"path": "src/index.ts"}
+  /tool file.grep {"pattern": "TODO", "path": "src"}
   /tool file.write {"path": "out.txt", "text": "hello\\nworld"}
   /tool shell.run {"command": "ls -la"}
   /tool agent.delegate {"task": "Summarize the key API endpoints in this codebase"}
-  /tool agent.delegate {"task": "Write unit tests for src/utils.ts", "model": "other-model-id"}
 
 Available tools:
-${toolLines}
-
-Rules:
-- The /tool line must appear alone on its own line, not inside code blocks
-- One tool call per response
-- After a tool result arrives, continue your analysis or call another tool
-- Use \\n inside JSON strings for newlines in file content
-- Use agent.delegate when a sub-task would benefit from a focused, separate agent run (e.g., code generation, summarization, analysis). The delegate runs with the same workspace access.`;
+${toolLines}`;
 }
 
 export function createQueryEngine(
@@ -601,14 +605,74 @@ export function createQueryEngine(
         return;
       }
 
-      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools);
+      const maxRounds = input.mode === "agent" ? 8 : 5;
+      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
         { role: "user", content: input.text }
       ];
-      const maxRounds = input.mode === "agent" ? 8 : 5;
+
+      // Loop detection: track tool fingerprints to catch repeated identical calls.
+      const toolCallHistory = new Map<string, number>();
+      const toolFingerprint = (name: string, input: Record<string, unknown>): string => {
+        const sorted = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b)));
+        return `${name}:${JSON.stringify(sorted)}`;
+      };
+
+      // Context window management: compress when conversation exceeds 80% of the
+      // estimated local model window (~8k tokens = 32k chars).
+      const CTX_WINDOW_CHARS = 32_000;
+      const CTX_COMPRESS_AT = Math.floor(CTX_WINDOW_CHARS * 0.80);
+      // Keep system prompt + this many recent messages after compression.
+      const CTX_KEEP_RECENT = 4;
+
+      const compressConversation = async (): Promise<void> => {
+        const systemMsg = conversation[0]!;
+        const recentMsgs = conversation.slice(-CTX_KEEP_RECENT);
+        const toSummarize = conversation.slice(1, conversation.length - CTX_KEEP_RECENT);
+        if (toSummarize.length === 0) return;
+
+        let summaryContent = `[Context auto-compressed: ${toSummarize.length} earlier messages removed to fit within context window.]`;
+
+        try {
+          const summaryResp = await gateway.complete({
+            requestId: toRequestId(`req_compress_${Date.now().toString(36)}`),
+            runtime: context.routing.runtime,
+            modelId: context.routing.modelId,
+            messages: [
+              {
+                role: "system",
+                content: "You are a summarizer. Summarize the following conversation in 4–6 sentences. Preserve key decisions, file paths, code changes, and conclusions. Be concise."
+              },
+              {
+                role: "user",
+                content: toSummarize
+                  .map((m) => `[${m.role}]: ${m.content.slice(0, 400)}`)
+                  .join("\n\n")
+              }
+            ]
+          });
+          summaryContent = `[Context auto-compressed. Earlier conversation summary: ${summaryResp.text.trim()}]`;
+        } catch {
+          // Model call failed — use the static truncation note.
+        }
+
+        conversation.splice(0, conversation.length, systemMsg, { role: "user", content: summaryContent }, ...recentMsgs);
+      };
 
       for (let round = 0; round < maxRounds; round += 1) {
+        // Before each round: update rounds-remaining hint in system prompt.
+        const roundsLeft = maxRounds - round;
+        conversation[0] = { role: "system", content: buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, roundsLeft) };
+
+        // Check context size and compress if needed.
+        const conversationChars = conversation.reduce((sum, m) => sum + m.content.length, 0);
+        if (conversationChars > CTX_COMPRESS_AT && conversation.length > CTX_KEEP_RECENT + 2) {
+          yield emitState(meta, now, next, lastState, "classifying", "Context window full — compressing…");
+          await compressConversation();
+          yield emitState(meta, now, next, "classifying", "acting", "Context compressed — continuing");
+          lastState = "acting";
+        }
         const roundMessageId = round === 0 ? initialMessageId : nextMessageId();
         const roundSummary =
           round === 0
@@ -727,6 +791,20 @@ export function createQueryEngine(
             }
           );
           return;
+        }
+
+        // Loop detection: check if this exact call was made before in this task.
+        const fp = toolFingerprint(generatedToolInvocation.toolName, generatedToolInvocation.input);
+        const prevCount = toolCallHistory.get(fp) ?? 0;
+        toolCallHistory.set(fp, prevCount + 1);
+
+        if (prevCount >= 1) {
+          // Same tool + same args called again. Inject a hard stop and force a text answer.
+          conversation.push({
+            role: "tool",
+            content: `[loop-detected] You already called "${generatedToolInvocation.toolName}" with these exact arguments and received the result. Do NOT call it again. You have all the information you need. Write your final answer to the user NOW — do not call any more tools.`
+          });
+          continue;
         }
 
         const toolRun = yield* runToolInvocation(generatedToolInvocation);

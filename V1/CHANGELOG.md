@@ -7,6 +7,78 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.3.0] - 2026-04-23
+
+### Added
+
+#### TUI 补全
+
+- 新增 `apps/cli/src/ui/SubtaskStrip`：子 Agent 运行状态面板（◌ running / ✓ completed / ✗ failed），`agent.delegate` 执行期间实时更新
+- 新增 `apps/cli/src/ui/HelpPane`：`/help` 斜线命令触发快捷键参考面板（Slash Commands / Approval / Review / Global），任意键关闭
+- `/help` 从"转发给模型"改为 TUI 层直接处理，显示本地键盘参考
+
+#### BottomBar ctx 进度条
+
+- ctx 显示从文字百分比升级为图形进度条：`ctx ████░░░░░░░░ 30%`
+- 进度条宽度 12 格，`█` / `░` 字符，三色状态：
+  - `< 70%` → accent（蓝）
+  - `70–89%` → warn（黄）
+  - `≥ 90%` → danger（红）
+- ctx 计算从 `messageCount / 20` 改为实际消息字符数 / 32000（系统提示开销 +1500 chars）
+
+#### Context 自动压缩
+
+- Query Engine 在每轮开始前检测 conversation 字符数
+- 超过 80%（25600 chars）时自动触发压缩：
+  - 保留：system prompt + 最近 4 条消息
+  - 对旧消息调用模型生成 4–6 句摘要
+  - 失败时回退到静态截断提示
+  - TUI 显示 `classifying · Context window full — compressing…`
+- `CTX_WINDOW_CHARS = 32_000`，`CTX_KEEP_RECENT = 4`，常量可调整
+
+#### 工具循环检测
+
+- Query Engine 新增指纹追踪：`toolName + 排序后 JSON args` 作为调用指纹
+- 同一指纹第二次出现时：跳过执行，注入 `[loop-detected]` 消息强制模型直接回答
+- 根本解决"相同工具相同参数重复调用导致 `tool-loop-limit`"问题
+
+#### System Prompt 强化
+
+- 新增三条 CRITICAL RULES（加粗，优先于其他规则）：
+  1. 每次工具结果返回后必须回答用户或调用**不同**工具
+  2. 绝对不能用相同参数重复调用同一工具
+  3. 有足够信息时立刻停止调工具写回答
+- 每轮动态注入剩余轮次提示：`Rounds remaining: N. If this is low, write your final answer NOW.`
+- 示例更新，包含 `file.grep` 用法
+
+#### CLI 工具链
+
+- 新增 `nexus init`：交互式首次配置向导
+  - Step 1：选择 runtime（LM Studio / Ollama / OpenAI / OpenAI-compatible / MLX）
+  - Step 2：配置 Base URL / API Key（含探测提示）
+  - Step 3：probe 运行时 → 列出可用模型 → 选择默认模型
+  - 输出 `~/.config/nexus-v1/runtime.json`
+- 新增 `nexus --help` / `nexus help` / `nexus -h`：显示命令列表
+- Config 搜索路径新增 `~/.config/nexus-v1/runtime.json`（用户级，优先于 cwd 相对路径）
+- 无配置启动时友好提示引导用户执行 `nexus init`
+- `nexus` 系统命令注册至 `~/.local/bin/nexus`（替换旧 Python CLI）
+
+#### 打包与分发
+
+- 新增 `bun run bundle`：编译独立可执行二进制 `bin/nexus`（macOS arm64，~61MB，无需 Bun/Node 环境）
+- 新增 `bun run install-local`：一键 bundle + 安装到 `~/.local/bin/nexus`
+- 新增 `stubs/react-devtools-core` workspace 包（ink dev 依赖生产构建 stub）
+- `bin/nexus` 加入 `.gitignore`
+
+### Changed
+
+- `BottomBar` props：ctx 计算逻辑内移，不再依赖外部 `messageCount` 做进度估算
+- `App.tsx`：新增 `showHelp` 状态，`/help` 命令在 TUI 层拦截，不转发给模型
+- `query-engine` tool loop：`buildSystemPrompt` 新增 `roundsLeft` 参数，每轮动态更新系统提示
+- `README.md`：全量重写为 TUI 操作手册（快速入门 / CLI 命令 / TUI 键盘参考 / 工具列表 / 打包分发）
+
+---
+
 ## [1.2.0] - 2026-04-23
 
 ### Added

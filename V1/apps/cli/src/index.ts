@@ -33,6 +33,7 @@ import {
   type PermissionResolution
 } from "@nexus-v1/permission-pipeline";
 import { App, type QueryMode } from "./App.js";
+import { runInit } from "./init.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -103,8 +104,10 @@ function parseLegacyNexusYaml(raw: string): RuntimeConfigDocument | null {
 
 async function loadRuntimeConfig(): Promise<{ source: string; document: RuntimeConfigDocument }> {
   const envPath = process.env.NEXUS_V1_RUNTIME_CONFIG;
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   const candidates = [
     envPath,
+    home ? path.join(home, ".config", "nexus-v1", "runtime.json") : null,
     path.resolve(process.cwd(), "V1/config/runtime.json"),
     path.resolve(process.cwd(), "config/runtime.json")
   ].filter((value): value is string => Boolean(value));
@@ -656,12 +659,15 @@ toolRegistry.register(
 );
 
 function printHelp(): void {
-  console.log(`${V1_RUNTIME_NAME} CLI skeleton ready.`);
+  console.log(`${V1_RUNTIME_NAME}`);
+  console.log("Usage: nexus [command]\n");
   console.log("Commands:");
-  console.log("  tui      Start the first terminal UI shell");
+  console.log("  (none)   Start the terminal UI  (same as tui)");
+  console.log("  init     First-time setup: choose runtime and model");
+  console.log("  tui      Start the terminal UI");
   console.log("  doctor   Show runtime bootstrap health");
   console.log("  models   List configured model runtimes");
-  console.log("  ping     Check the local bootstrap surface");
+  console.log("  ping     Probe the default model endpoint");
   console.log("  run      Execute one query without entering TUI");
 }
 
@@ -858,7 +864,7 @@ async function main(): Promise<void> {
   } as const;
 
   const kernel = createRuntimeKernel(container, request);
-  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run"]);
+  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run", "init", "help", "--help", "-h"]);
   const argv = process.argv.slice(2);
   const commandIndex = argv.findIndex((value) => knownCommands.has(value));
   const command = commandIndex >= 0 ? argv[commandIndex] : "tui";
@@ -901,6 +907,14 @@ async function main(): Promise<void> {
       } else if (event.type === "task.failed") {
         console.log(`[failed] ${event.payload.message}`);
       }
+    }
+  }
+
+  if (loaded.source === "in-memory-default" && command !== "init") {
+    console.log("No runtime config found. Run `nexus init` to set up your model connection.");
+    console.log(`(Looked for: ~/.config/nexus-v1/runtime.json, V1/config/runtime.json, config/runtime.json)\n`);
+    if (command === "tui") {
+      console.log("Starting TUI with mock gateway. Type `nexus init` first for real model access.\n");
     }
   }
 
@@ -1088,6 +1102,22 @@ async function main(): Promise<void> {
             return { status: "failed", summary: "No routing available for sub-agent delegation." };
           }
 
+          const subtaskId = `subtask_${Date.now().toString(36)}`;
+          const parentTaskId = store.getState().task.id ?? "task_unknown";
+          store.setState({
+            ...store.getState(),
+            subtasks: [
+              ...store.getState().subtasks,
+              {
+                id: subtaskId,
+                parentTaskId,
+                title: taskText.slice(0, 80),
+                status: "running" as const,
+                ...(requestedModelId !== undefined ? { modelId: requestedModelId } : {})
+              }
+            ]
+          });
+
           const childEngine = createQueryEngine({
             kernel,
             routing: delegateRouting,
@@ -1096,6 +1126,7 @@ async function main(): Promise<void> {
           });
 
           let finalText = "";
+          let childFailed = false;
           for await (const event of childEngine.run({
             text: taskText,
             mode: "agent",
@@ -1103,13 +1134,25 @@ async function main(): Promise<void> {
           })) {
             if (event.type === "message.delta") {
               finalText += event.payload.text;
+            } else if (event.type === "task.failed") {
+              childFailed = true;
             }
           }
 
-          const result = finalText.trim() || "(sub-agent produced no output)";
+          const resultText = finalText.trim() || "(sub-agent produced no output)";
+          const finalStatus = childFailed ? "failed" as const : "completed" as const;
+          store.setState({
+            ...store.getState(),
+            subtasks: store.getState().subtasks.map((st) =>
+              st.id === subtaskId
+                ? { ...st, status: finalStatus, result: resultText.slice(0, 200) }
+                : st
+            )
+          });
+
           return {
-            status: "success",
-            summary: result.slice(0, 500)
+            status: childFailed ? "failed" : "success",
+            summary: resultText.slice(0, 500)
           };
         }
       })
@@ -1156,10 +1199,20 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "init") {
+    await runInit();
+    return;
+  }
+
+  if (command === "help" || command === "--help" || command === "-h") {
+    printHelp();
+    return;
+  }
+
   if (command === "run") {
     const text = commandArgs.join(" ").trim();
     if (!text) {
-      console.log("Usage: bun apps/cli/dist/index.js run \"your prompt\"");
+      console.log("Usage: nexus run \"your prompt\"");
       return;
     }
     await runQuery(text);

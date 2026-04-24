@@ -330,27 +330,28 @@ V1 的重要特色之一是：
 
 ### 7.5 当前进度
 
-- **已完成**
+- **已完成（Phase 3 全部完成）**
 - `state-store` 完整实现：
   - `AppState` / `SessionState` / `TaskStateSnapshot` / `ReviewState` / `ApprovalState`
   - `ToolCallEntry` — 工具调用状态追踪
   - `ActivityEntry` / `activityLog` — 滚动事件日志（最多 30 条）
-  - `SubtaskState` — 多 Agent 子任务状态（字段已就绪）
+  - `SubtaskState` — 多 Agent 子任务状态，已接入 TUI 可视化
   - 基于 `QueryEvent` 的完整 reducer
-- TUI 全部屏幕组件完成：
+- TUI 全部屏幕组件完成（共 10 个）：
   - `TopBar` — NEXUS 标题栏、版本、项目路径、模型 ID、任务状态、会话 ID
-  - `BottomBar` — 上下文自适应快捷键提示
+  - `BottomBar` — 上下文自适应快捷键提示 + **ctx 进度条**（█░ 色彩编码）
   - `Prompt` — 模式色彩（chat/plan/agent）、流式状态
   - `IdleScreen` — ASCII 欢迎界面 + 快速命令
   - `MessagesPane` — 用户/助手消息 + ToolCard 工具调用卡片
   - `PermissionGate` — 权限审批双边框弹窗（Y/T/S/W/N）
   - `ReviewPane` — 文件列表 + diff 预览（j/k 导航，a/r/A/R 应用）
   - `ActivityStrip` — 任务运行时实时显示最近活动条目
-- 模式切换全部接通：`/chat` `/plan` `/agent` 斜线命令 + 键盘输入回调
+  - `SubtaskStrip` — 子 Agent 运行状态（◌ 运行 / ✓ 完成 / ✗ 失败）
+  - `HelpPane` — `/help` 快捷键参考面板（任意键关闭）
+- 模式切换全部接通：`/chat` `/plan` `/agent` `/help` `/clear` 斜线命令
 - model ID 动态显示，runtimeLabel 从实际路由取值
-- 尚待完成：
-  - 子任务（SubtaskState）在 TUI 中的可视化展示
-  - 焦点管理精细化
+- BottomBar ctx 进度条：用实际消息字符数估算，三色（accent/warn/danger）
+- Phase 3 完成标准全部达到
 
 ---
 
@@ -393,9 +394,35 @@ V1 的重要特色之一是：
    - `agent.delegate` 工具：主 Agent 可将子任务派给子 Agent
    - 子引擎隔离 tool registry（不含 `agent.delegate`，防止递归）
    - 子引擎运行在 `policyMode: "auto"`，支持指定模型
-2. TUI 子任务可视化（SubtaskState → TUI 展示）
-3. IDE bridge / VS Code adapter skeleton
-4. model-routing 深化：能力画像绑定（planner/coder/summarizer → 特定模型）
+2. ~~TUI 子任务可视化（SubtaskState → TUI 展示）~~ — 已完成
+   - `SubtaskStrip` 组件：◌ running / ✓ completed / ✗ failed
+   - `agent.delegate` handler 通过 store.setState 直接更新 subtasks
+3. ~~ctx 进度条~~ — 已完成（BottomBar 字符数估算 + 三色 █░ 进度条）
+4. ~~上下文自动压缩~~ — 已完成
+   - 80% 阈值触发，LLM 摘要旧消息，保留 system + 最近 4 条
+   - 失败时回退到静态截断提示
+5. ~~工具循环检测~~ — 已完成
+   - 指纹（toolName + 排序 JSON args）追踪重复调用
+   - 检测到重复时注入 `[loop-detected]` 强制终止循环
+6. ~~System prompt 强化~~ — 已完成
+   - CRITICAL RULES 三条（不重复调用、结果到手即回答、单次一个工具）
+   - 每轮动态更新剩余轮次提示
+7. ~~CLI 工具链完善~~ — 已完成
+   - `nexus init` 交互式首次配置向导（选择 runtime → 配置 → probe → 选模型 → 写 config）
+   - `nexus --help` / `nexus help` / `nexus -h` 命令
+   - 系统命令注册：`~/.local/bin/nexus` 
+   - 用户级配置：`~/.config/nexus-v1/runtime.json` 搜索路径
+   - 无配置时友好提示引导 `nexus init`
+8. ~~打包与分发~~ — 已完成
+   - `bun run bundle` → `bin/nexus` 独立二进制（~61MB，macOS arm64）
+   - `bun run install-local` → 一键编译安装到 `~/.local/bin/nexus`
+   - `stubs/react-devtools-core` workspace 包解决 ink 开发依赖打包问题
+
+### 11.4 当前剩余（Phase 5 起）
+
+1. **IDE bridge / VS Code adapter skeleton** — Phase 5，未启动
+2. **model-routing 深化** — 能力画像绑定（planner/coder/summarizer → 特定 runtime/model）
+3. **真实环境测试** — Ollama 与 MLX adapter 需在真实服务器上验证
 
 ---
 
@@ -438,7 +465,8 @@ V1 的重要特色之一是：
 
 ### 8.6 当前进度
 
-- 已进入 Phase 4 最小可用状态
+- **已进入 Phase 4 最小可用状态（v1.3.0 里程碑）**
+- multi-agent 最小闭环完成：`agent.delegate` 工具 + 子任务 TUI 可视化
 - 下一步：将模型画像（profile）与具体 runtime binding 挂钩，使主 Agent 可按 profile 而非 modelId 调度子 Agent
 
 ---

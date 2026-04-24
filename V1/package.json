@@ -1,12 +1,13 @@
 {
   "name": "nexus-v1",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.3.0",
   "type": "module",
   "packageManager": "bun@1.2.12",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "stubs/*"
   ],
   "scripts": {
     "build": "tsc -b",
@@ -16,7 +17,9 @@
     "doctor": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js doctor",
     "models": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js models",
     "ping": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js ping",
-    "tui": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui"
+    "tui": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui",
+    "bundle": "tsc -b && /Users/aistation/.bun/bin/bun build --compile apps/cli/dist/index.js --outfile bin/nexus",
+    "install-local": "bun run bundle && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'"
   },
   "devDependencies": {
     "@types/node": "^24.12.2",
@@ -26,5 +29,5 @@
     "@types/react": "^19.2.14",
     "ink": "^7.0.1",
     "react": "^19.2.5"
-  }
+  },
 }
