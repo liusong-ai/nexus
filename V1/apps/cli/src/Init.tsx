@@ -124,13 +124,14 @@ function TextInputHint(): React.JSX.Element {
 
 type StepRuntimeProps = {
   cursor: number;
+  onCursorChange(idx: number): void;
   onSelect(idx: number): void;
 };
 
-function StepRuntime({ cursor, onSelect }: StepRuntimeProps): React.JSX.Element {
+function StepRuntime({ cursor, onCursorChange, onSelect }: StepRuntimeProps): React.JSX.Element {
   useInput((_ch, key) => {
-    if (key.upArrow) { onSelect(Math.max(0, cursor - 1)); return; }
-    if (key.downArrow) { onSelect(Math.min(RUNTIME_OPTIONS.length - 1, cursor + 1)); return; }
+    if (key.upArrow) { onCursorChange(Math.max(0, cursor - 1)); return; }
+    if (key.downArrow) { onCursorChange(Math.min(RUNTIME_OPTIONS.length - 1, cursor + 1)); return; }
     if (key.return) { onSelect(cursor); }
   });
 
@@ -476,8 +477,8 @@ function InitWizard({ onComplete }: InitProps): React.JSX.Element {
     return (
       <StepRuntime
         cursor={runtimeCursor}
+        onCursorChange={setRuntimeCursor}
         onSelect={(idx) => {
-          setRuntimeCursor(idx);
           const opt = RUNTIME_OPTIONS[idx];
           if (!opt) return;
           setUrlInput(opt.defaultUrl);
