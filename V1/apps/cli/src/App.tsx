@@ -45,6 +45,17 @@ const SLASH_CMDS: Record<string, string> = {
   "/sessions": "",
 };
 
+const SLASH_CMDS_LIST: Array<{ cmd: string; desc: string }> = [
+  { cmd: "/chat",     desc: "switch to chat mode" },
+  { cmd: "/agent",    desc: "switch to agent mode (tool use)" },
+  { cmd: "/plan",     desc: "switch to plan mode" },
+  { cmd: "/model",    desc: "switch active model at runtime" },
+  { cmd: "/theme",    desc: "cycle theme — midnight, nord, ember, smoke" },
+  { cmd: "/sessions", desc: "list recent saved sessions" },
+  { cmd: "/clear",    desc: "clear conversation history" },
+  { cmd: "/help",     desc: "show command list" },
+];
+
 export function App({
   store,
   modelId: initialModelId,
@@ -72,6 +83,12 @@ export function App({
   const [activeModelId, setActiveModelId] = useState(initialModelId);
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [modelPickerCursor, setModelPickerCursor] = useState(0);
+  const [suggestionCursor, setSuggestionCursor] = useState(0);
+
+  // Derived: filter commands by current input prefix, shown whenever input starts with "/"
+  const suggestions = !submitting && input.startsWith("/")
+    ? SLASH_CMDS_LIST.filter(({ cmd }) => cmd.startsWith(input.toLowerCase()))
+    : [];
 
   useEffect(() => store.subscribe(setState), [store]);
 
@@ -121,6 +138,32 @@ export function App({
     }
 
     if (showHelp) { setShowHelp(false); return; }
+
+    // Slash command suggestions: ↑↓/Tab navigate, Enter execute selected, Esc dismiss.
+    if (suggestions.length > 0) {
+      if (key.upArrow) {
+        setSuggestionCursor((c) => (c - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (key.downArrow || key.tab) {
+        setSuggestionCursor((c) => (c + 1) % suggestions.length);
+        return;
+      }
+      if (key.return) {
+        const selected = suggestions[suggestionCursor] ?? suggestions[0];
+        if (selected) {
+          handleSlashCommand(selected.cmd);
+          setInput("");
+          setSuggestionCursor(0);
+        }
+        return;
+      }
+      if (key.escape) {
+        setInput("");
+        setSuggestionCursor(0);
+        return;
+      }
+    }
 
     if (pendingApproval) {
       const lower = value.toLowerCase();
@@ -197,8 +240,15 @@ export function App({
       return;
     }
 
-    if (key.backspace || key.delete) { setInput((prev) => prev.slice(0, -1)); return; }
-    if (!key.ctrl && !key.meta && value) { setInput((prev) => prev + value); }
+    if (key.backspace || key.delete) {
+      setInput((prev) => prev.slice(0, -1));
+      setSuggestionCursor(0);
+      return;
+    }
+    if (!key.ctrl && !key.meta && value) {
+      setInput((prev) => prev + value);
+      setSuggestionCursor(0);
+    }
   });
 
   const showIdle = !hasMessages && !submitting && !pendingApproval && !activeReview;
@@ -240,7 +290,7 @@ export function App({
         )}
       </Box>
 
-      <Prompt input={input} submitting={submitting} />
+      <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} />
       <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} />
     </Box>
   );
