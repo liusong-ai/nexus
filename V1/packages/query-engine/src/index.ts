@@ -606,7 +606,7 @@ export function createQueryEngine(
         return;
       }
 
-      const maxRounds = input.mode === "agent" ? 8 : 5;
+      const maxRounds = input.mode === "agent" ? 12 : input.mode === "plan" ? 10 : 8;
       const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
@@ -615,6 +615,8 @@ export function createQueryEngine(
 
       // Loop detection: track tool fingerprints to catch repeated identical calls.
       const toolCallHistory = new Map<string, number>();
+      let loopInjections = 0;
+      const MAX_LOOP_INJECTIONS = 3;
       const toolFingerprint = (name: string, input: Record<string, unknown>): string => {
         const sorted = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b)));
         return `${name}:${JSON.stringify(sorted)}`;
@@ -801,10 +803,14 @@ export function createQueryEngine(
 
         if (prevCount >= 1) {
           // Same tool + same args called again. Inject a hard stop and force a text answer.
+          // Do NOT count this as a used round (round-- before continue) so the model
+          // gets a genuine chance to respond. Cap injections to avoid infinite loops.
+          loopInjections += 1;
           conversation.push({
             role: "user",
             content: `[loop-detected] You already called "${generatedToolInvocation.toolName}" with these exact arguments and received the result. Do NOT call it again. You have all the information you need. Write your final answer to the user NOW — do not call any more tools.`
           });
+          if (loopInjections < MAX_LOOP_INJECTIONS) round -= 1;
           continue;
         }
 

@@ -2,6 +2,7 @@ import { Box, useApp, useInput } from "ink";
 import { useEffect, useState } from "react";
 import type { AppState, Store } from "@nexus-v1/state-store";
 import type { PermissionScope } from "@nexus-v1/permission-pipeline";
+import { setTheme, currentThemeName, THEME_NAMES, type ThemeName } from "@nexus-v1/design-system";
 import { TopBar } from "./ui/TopBar.js";
 import { BottomBar } from "./ui/BottomBar.js";
 import { Prompt } from "./ui/Prompt.js";
@@ -19,6 +20,7 @@ type AppProps = {
   store: Store;
   modelId?: string;
   runtimeLabel?: string;
+  version?: string;
   onSubmit(text: string, mode: QueryMode): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
@@ -29,17 +31,19 @@ type AppProps = {
 };
 
 const SLASH_CMDS: Record<string, string> = {
-  "/help":  "Commands: /plan /chat /agent /clear /help",
+  "/help":  "Commands: /plan /chat /agent /clear /theme /help",
   "/plan":  "Switched to plan mode.",
   "/chat":  "Switched to chat mode.",
   "/agent": "Switched to agent mode.",
   "/clear": "",
+  "/theme": "",
 };
 
 export function App({
   store,
   modelId,
   runtimeLabel,
+  version,
   onSubmit,
   onInterrupt,
   onClear,
@@ -54,6 +58,7 @@ export function App({
   const [submitting, setSubmitting] = useState(false);
   const [mode, setMode] = useState<QueryMode>("chat");
   const [showHelp, setShowHelp] = useState(false);
+  const [, setThemeTick] = useState(0);
 
   useEffect(() => store.subscribe(setState), [store]);
 
@@ -70,6 +75,17 @@ export function App({
     if (cmd === "/agent") { setMode("agent"); return true; }
     if (cmd === "/clear") { onClear(); return true; }
     if (cmd === "/help") { setShowHelp(true); return true; }
+    if (cmd === "/theme") {
+      const arg = text.split(/\s+/)[1]?.toLowerCase();
+      if (arg && (THEME_NAMES as readonly string[]).includes(arg)) {
+        setTheme(arg as ThemeName);
+      } else {
+        const idx = THEME_NAMES.indexOf(currentThemeName);
+        setTheme(THEME_NAMES[(idx + 1) % THEME_NAMES.length]!);
+      }
+      setThemeTick((n) => n + 1);
+      return true;
+    }
     return false;
   };
 
@@ -152,7 +168,7 @@ export function App({
 
   return (
     <Box flexDirection="column">
-      <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} />
+      <TopBar state={state} {...(modelId !== undefined ? { modelId } : {})} {...(version !== undefined ? { version } : {})} />
 
       <Box flexDirection="column" flexGrow={1}>
         {showHelp ? (

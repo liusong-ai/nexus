@@ -34,6 +34,7 @@ import {
 } from "@nexus-v1/permission-pipeline";
 import { App, type QueryMode } from "./App.js";
 import { runInit } from "./init.js";
+import { APP_VERSION } from "./version.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -1203,6 +1204,7 @@ async function main(): Promise<void> {
       onApplyReview,
       onRevertReview,
       runtimeLabel,
+      version: APP_VERSION,
       ...(modelId !== undefined ? { modelId } : {})
     }));
     return;
