@@ -7,9 +7,10 @@ type Props = {
   state: AppState;
   modelId?: string;
   version?: string;
+  mode?: string;
 };
 
-export function TopBar({ state, modelId, version = "1.0.0" }: Props): React.JSX.Element {
+export function TopBar({ state, modelId, version = "1.0.0", mode }: Props): React.JSX.Element {
   const { stdout } = useStdout();
   const width = stdout.columns ?? 80;
 
@@ -39,6 +40,7 @@ export function TopBar({ state, modelId, version = "1.0.0" }: Props): React.JSX.
           <Text color={theme.fgMuted}>{glyphs.branch} main</Text>
         </Box>
         <Box gap={2}>
+          {mode && <Text color={theme.accent}>[{mode}]</Text>}
           {modelId && <Text color={theme.fgMuted}>model {modelId.split("/").pop()}</Text>}
           {taskStatus && <Text color={statusColor}>{taskStatus}</Text>}
           <Text color={theme.fgDim}>{sessionLabel}</Text>

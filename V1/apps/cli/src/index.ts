@@ -1008,9 +1008,6 @@ async function main(): Promise<void> {
     const lastSession = await loadLastSession();
 
     const initialState = createInitialState();
-    if (lastSession && lastSession.messages.length > 0) {
-      initialState.messages = lastSession.messages.map((m) => ({ ...m, completed: true }));
-    }
 
     const store = createStore(initialState);
     const approvalController = createInteractiveApprovalController();

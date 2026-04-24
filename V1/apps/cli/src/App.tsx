@@ -256,7 +256,7 @@ export function App({
 
   return (
     <Box flexDirection="column">
-      <TopBar state={state} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
+      <TopBar state={state} mode={mode} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
 
       <Box flexDirection="column" flexGrow={1}>
         {showModelPicker ? (
