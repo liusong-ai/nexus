@@ -269,9 +269,11 @@ toolRegistry.register(
       const visibleEntries = entries
         .filter((entry) => !entry.name.startsWith("."))
         .map((entry) => `${entry.name}${entry.isDirectory() ? "/" : ""}`);
+      const listing = visibleEntries.join("  ");
       return {
         status: "success",
-        summary: `${relativePath}/: ${visibleEntries.join("  ")}`,
+        summary: `Listed ${relativePath} (${visibleEntries.length} entries)`,
+        output: `${relativePath}/:\n${listing}`,
         data: {
           path: resolved,
           entries: visibleEntries
@@ -298,9 +300,11 @@ toolRegistry.register(
     handler: async (_input, context) => {
       const root = context.workspaceRoot ?? process.cwd();
       const entries = await fs.readdir(root);
+      const visible = entries.filter((e) => !e.startsWith("."));
       return {
         status: "success",
-        summary: `Workspace ${root} contains ${entries.slice(0, 8).join(", ") || "no visible entries"}.`,
+        summary: `Workspace root: ${root}`,
+        output: `Workspace: ${root}\nEntries: ${visible.join(", ") || "(empty)"}`,
         data: {
           root,
           entries
@@ -415,18 +419,21 @@ toolRegistry.register(
         });
       }
 
-      const matchLines = matches.slice(0, 30)
+      const matchLines = matches.slice(0, 100)
         .map((m) => `  ${m.path}:${m.line}: ${m.text}`)
         .join("\n");
+      const hasMore = matches.length > 100;
       return {
         status: "success",
-        summary:
-          matches.length > 0
-            ? `Found ${matches.length} match(es) for '${pattern}':\n${matchLines}`
-            : `No matches found for '${pattern}'.`,
+        summary: matches.length > 0
+          ? `Found ${matches.length} match(es) for '${pattern}'`
+          : `No matches found for '${pattern}'`,
+        output: matches.length > 0
+          ? `Found ${matches.length} match(es) for '${pattern}':\n${matchLines}${hasMore ? `\n  [... ${matches.length - 100} more matches]` : ""}`
+          : `No matches found for '${pattern}'.`,
         data: {
           pattern,
-          matches: matches.slice(0, 50)
+          matches: matches.slice(0, 100)
         }
       };
     }
@@ -459,14 +466,11 @@ toolRegistry.register(
       }
       const resolved = assertWorkspacePath(root, relativePath);
       const content = await fs.readFile(resolved, "utf8");
-      // Include actual file content so the model can see it in conversation context.
-      const MAX_INLINE = 6_000;
-      const inline = content.length <= MAX_INLINE
-        ? content
-        : content.slice(0, MAX_INLINE) + `\n[... +${content.length - MAX_INLINE} chars truncated, use file.grep for specific sections]`;
       return {
         status: "success",
-        summary: `${relativePath} (${content.length} chars):\n${inline}`,
+        summary: `Read ${relativePath} (${content.length} chars)`,
+        // output carries full content for model; engine truncates at 20k if needed.
+        output: `${relativePath} (${content.length} chars):\n${content}`,
         data: {
           path: resolved,
           content
@@ -729,11 +733,12 @@ toolRegistry.register(
         result.code === 0
           ? `Command completed: ${command}`
           : `Command failed (${result.code ?? "unknown"}): ${command}`;
-      const outputSummary = [stdout, stderr].filter(Boolean).join("\n");
+      const fullOutput = [stdout, stderr].filter(Boolean).join("\n");
 
       return {
         status: result.code === 0 ? "success" : "failed",
-        summary: outputSummary ? `${statusText}\n${outputSummary}` : statusText,
+        summary: statusText,
+        output: fullOutput ? `${statusText}\n${fullOutput}` : statusText,
         data: { command, tier, code: result.code, stdout: result.stdout, stderr: result.stderr },
         sideEffects: [{ kind: "command_execute", targets: [command], reversible: tier === "safe" }]
       };

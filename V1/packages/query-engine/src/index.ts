@@ -563,7 +563,7 @@ export function createQueryEngine(
 
         return {
           ok: true,
-          toolSummary: execution.result.summary
+          toolSummary: execution.result.output ?? execution.result.summary
         };
       };
 
@@ -689,7 +689,8 @@ export function createQueryEngine(
       let totalToolCalls = 0;
       const MAX_TOTAL_TOOL_CALLS = 25;
       // Cap how much of a tool result we inject into the conversation context.
-      const MAX_TOOL_SUMMARY_CHARS = 3_000;
+      // output field (full content for model) is preferred over summary (brief UI label).
+      const MAX_TOOL_OUTPUT_CHARS = 20_000;
       const toolFingerprint = (name: string, input: Record<string, unknown>): string => {
         const sorted = Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b)));
         return `${name}:${JSON.stringify(sorted)}`;
@@ -914,13 +915,13 @@ export function createQueryEngine(
           continue;
         }
 
-        const rawSummary = toolRun.toolSummary ?? "";
-        const truncatedSummary = rawSummary.length > MAX_TOOL_SUMMARY_CHARS
-          ? rawSummary.slice(0, MAX_TOOL_SUMMARY_CHARS) + `\n[... truncated ${rawSummary.length - MAX_TOOL_SUMMARY_CHARS} chars]`
-          : rawSummary;
+        const rawOutput = toolRun.toolSummary ?? "";
+        const truncatedOutput = rawOutput.length > MAX_TOOL_OUTPUT_CHARS
+          ? rawOutput.slice(0, MAX_TOOL_OUTPUT_CHARS) + `\n[... +${rawOutput.length - MAX_TOOL_OUTPUT_CHARS} chars truncated]`
+          : rawOutput;
         conversation.push({
           role: "user",
-          content: `[tool-result: ${generatedToolInvocation.toolName}]\n${truncatedSummary}`
+          content: `[tool-result: ${generatedToolInvocation.toolName}]\n${truncatedOutput}`
         });
       }
 

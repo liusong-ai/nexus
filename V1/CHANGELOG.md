@@ -7,6 +7,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.4] - 2026-04-24
+
+### Fixed
+
+#### 工具输出架构重构（模型可见内容与 UI 展示分离）
+
+- `ToolResult` 新增 `output?: string` 字段，专门供模型在对话上下文中读取；`summary` 保持简短，仅用于右侧工具面板展示
+- 引擎优先使用 `execution.result.output ?? summary` 注入对话，上限从 3000 字符提升到 **20,000 字符**
+- `file.read`：`summary = "Read X (N chars)"`，`output = 完整文件内容`（引擎按 20k 截断）
+- `workspace.list`：`summary = "Listed . (N entries)"`，`output = 按行列出所有条目`
+- `workspace.describe`：`summary = "Workspace root: /..."`, `output = 包含完整条目列表`
+- `file.grep`：`summary = "Found N match(es)"`，`output = 最多 100 条匹配行（path:line: text）`
+- `shell.run`：`summary = "Command completed/failed: ..."`, `output = 完整 stdout + stderr`
+
+---
+
 ## [1.7.3] - 2026-04-24
 
 ### Fixed

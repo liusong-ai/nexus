@@ -56,7 +56,10 @@ export type ContextModifier = {
 
 export type ToolResult<Data = unknown> = {
   status: "success" | "failed";
+  /** Short label shown in the UI tools panel. */
   summary: string;
+  /** Full text injected into the model's conversation context. Defaults to summary if absent. */
+  output?: string;
   data?: Data;
   sideEffects?: ToolSideEffect[];
   contextModifiers?: ContextModifier[];
