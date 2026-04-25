@@ -42,14 +42,14 @@ build-binaries:
       - node_modules/
   script:
     - bun install --frozen-lockfile
+    - mkdir -p node_modules/@nexus-v1
+    - for d in packages/*/; do ln -sfn "$(pwd)/${d%/}" "node_modules/@nexus-v1/${d#packages/}"; done
     - mkdir -p dist-release
-    - |
-      cd apps/cli
-      bun build --compile --target=bun-linux-x64    src/index.ts --outfile ../../dist-release/nexus-linux-x64
-      bun build --compile --target=bun-linux-arm64  src/index.ts --outfile ../../dist-release/nexus-linux-arm64
-      bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile ../../dist-release/nexus-darwin-arm64
-      bun build --compile --target=bun-darwin-x64   src/index.ts --outfile ../../dist-release/nexus-darwin-x64
-      bun build --compile --target=bun-windows-x64  src/index.ts --outfile ../../dist-release/nexus-windows-x64.exe
+    - bun build --compile --target=bun-linux-x64    apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
+    - bun build --compile --target=bun-linux-arm64  apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
+    - bun build --compile --target=bun-darwin-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-darwin-arm64
+    - bun build --compile --target=bun-darwin-x64   apps/cli/src/index.ts --outfile dist-release/nexus-darwin-x64
+    - bun build --compile --target=bun-windows-x64  apps/cli/src/index.ts --outfile dist-release/nexus-windows-x64.exe
     - ls -lh dist-release/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
@@ -70,14 +70,14 @@ build-npm-bundle:
       - node_modules/
   script:
     - bun install --frozen-lockfile
-    - |
-      cd apps/cli
-      mkdir -p dist
-      bun build src/index.ts --target=bun --outfile dist/nexus.js
-      printf '#!/usr/bin/env bun\n' | cat - dist/nexus.js > /tmp/nexus.tmp
-      mv /tmp/nexus.tmp dist/nexus.js
-      chmod +x dist/nexus.js
-      cp -r src/skills dist/
+    - mkdir -p node_modules/@nexus-v1
+    - for d in packages/*/; do ln -sfn "$(pwd)/${d%/}" "node_modules/@nexus-v1/${d#packages/}"; done
+    - mkdir -p apps/cli/dist
+    - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
+    - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
+    - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
+    - chmod +x apps/cli/dist/nexus.js
+    - cp -r apps/cli/src/skills apps/cli/dist/
   artifacts:
     paths:
       - apps/cli/dist/nexus.js
