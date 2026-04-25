@@ -22,7 +22,7 @@
     "serve": "tsc -b && /Users/aistation/.bun/bin/bun apps/api/dist/index.js",
     "bundle": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun build --compile apps/cli/dist/index.js --outfile bin/nexus",
     "install-local": "bun run bundle && cp -r apps/cli/src/skills . && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'",
-    "reinstall": "bun run clean && rm -f ~/.local/bin/nexus && bun run install-local && echo 'nexus reinstalled (clean build)'"
+    "reinstall": "bun run clean && rm -f ~/.local/bin/nexus && bun install && bun run install-local && echo 'nexus reinstalled (clean build)'"
   },
   "devDependencies": {
     "@types/node": "^24.12.2",
