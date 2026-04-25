@@ -14,6 +14,7 @@ import { ActivityStrip } from "./ui/ActivityStrip.js";
 import { SubtaskStrip } from "./ui/SubtaskStrip.js";
 import { HelpPane } from "./ui/HelpPane.js";
 import { ModelPicker, type ModelOption } from "./ui/ModelPicker.js";
+import type { Skill } from "./skills.js";
 
 export type QueryMode = "chat" | "plan" | "agent";
 
@@ -24,7 +25,8 @@ type AppProps = {
   version?: string;
   availableModels?: ModelOption[];
   contextLengthTokens?: number;
-  onSubmit(text: string, mode: QueryMode): Promise<void>;
+  skills?: Skill[];
+  onSubmit(text: string, mode: QueryMode, skillPrompt?: string): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
   onListSessions(): Promise<void>;
@@ -64,6 +66,7 @@ export function App({
   version,
   availableModels = [],
   contextLengthTokens,
+  skills = [],
   onSubmit,
   onInterrupt,
   onClear,
@@ -86,10 +89,18 @@ export function App({
   const [showModelPicker, setShowModelPicker] = useState(false);
   const [modelPickerCursor, setModelPickerCursor] = useState(0);
   const [suggestionCursor, setSuggestionCursor] = useState(0);
+  const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
 
-  // Derived: filter commands by current input prefix, shown whenever input starts with "/"
+  // Merge built-in commands + loaded skills into one suggestion list.
+  const skillCmds = skills.map((s) => ({ cmd: `/${s.name}`, desc: `[skill] ${s.description}`, skill: s }));
+  const allCmds = [
+    ...SLASH_CMDS_LIST.map((c) => ({ ...c, skill: undefined as Skill | undefined })),
+    ...skillCmds,
+  ];
+
+  // Derived: filter by current input prefix when input starts with "/"
   const suggestions = !submitting && input.startsWith("/")
-    ? SLASH_CMDS_LIST.filter(({ cmd }) => cmd.startsWith(input.toLowerCase()))
+    ? allCmds.filter(({ cmd }) => cmd.startsWith(input.toLowerCase()))
     : [];
 
   useEffect(() => store.subscribe(setState), [store]);
@@ -98,8 +109,16 @@ export function App({
   const activeReview = state.review.active;
   const hasMessages = state.messages.length > 0;
 
-  const handleSlashCommand = (text: string): boolean => {
+  const handleSlashCommand = (text: string, skill?: Skill): boolean => {
+    // Skill slash command
+    if (skill) {
+      setActiveSkill(skill);
+      return true;
+    }
     const cmd = text.split(/\s+/)[0]?.toLowerCase() ?? "";
+    // Check built-in skill by name match
+    const matchedSkill = skills.find((s) => `/${s.name}` === cmd);
+    if (matchedSkill) { setActiveSkill(matchedSkill); return true; }
     if (!(cmd in SLASH_CMDS)) return false;
 
     if (cmd === "/plan") { setMode("plan"); return true; }
@@ -154,7 +173,7 @@ export function App({
       if (key.return) {
         const selected = suggestions[suggestionCursor] ?? suggestions[0];
         if (selected) {
-          handleSlashCommand(selected.cmd);
+          handleSlashCommand(selected.cmd, selected.skill);
           setInput("");
           setSuggestionCursor(0);
         }
@@ -216,6 +235,7 @@ export function App({
 
     if (key.escape) {
       if (submitting) { onInterrupt(); setSubmitting(false); }
+      if (activeSkill) { setActiveSkill(null); }
       setInput("");
       return;
     }
@@ -232,8 +252,10 @@ export function App({
         return;
       }
 
+      const skillPrompt = activeSkill?.prompt;
+      setActiveSkill(null);
       setSubmitting(true);
-      void onSubmit(text, mode)
+      void onSubmit(text, mode, skillPrompt)
         .catch(() => { /* failures reflected via event stream */ })
         .finally(() => {
           setSubmitting(false);
@@ -292,7 +314,7 @@ export function App({
         )}
       </Box>
 
-      <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} />
+      <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} activeSkill={activeSkill?.name} />
       <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} />
     </Box>
   );

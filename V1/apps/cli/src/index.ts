@@ -37,6 +37,7 @@ import { runInit } from "./Init.js";
 import { APP_VERSION } from "./version.js";
 import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
 import { generateSessionId, loadLastSession, listSessions, saveSession } from "./sessions.js";
+import { loadSkills, renderSkillPrompt } from "./skills.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -1009,6 +1010,10 @@ async function main(): Promise<void> {
     const sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
+    const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
+    const userSkillsDir = home ? path.join(home, ".config", "nexus-v1", "skills") : null;
+    const skills = await loadSkills(userSkillsDir ? [userSkillsDir] : []);
+
     const initialState = createInitialState();
 
     const store = createStore(initialState);
@@ -1328,7 +1333,7 @@ async function main(): Promise<void> {
       availabilityCache.clear();
     };
 
-    const onSubmit = async (text: string, mode: QueryMode): Promise<void> => {
+    const onSubmit = async (text: string, mode: QueryMode, skillPrompt?: string): Promise<void> => {
       let activeRouting: import("@nexus-v1/model-routing").RoutingDecision | null;
 
       if (modelOverride) {
@@ -1362,7 +1367,10 @@ async function main(): Promise<void> {
         resolvePermission: (request, initial) => approvalController.request(request, initial)
       });
 
-      const gen = engine.run({ text, mode, title: text.slice(0, 80) });
+      const effectiveText = skillPrompt
+        ? `${skillPrompt}\n\n---\n\n${text}`
+        : text;
+      const gen = engine.run({ text: effectiveText, mode, title: text.slice(0, 80) });
       currentGenerator = gen;
       for await (const event of gen) {
         store.dispatch(event);
@@ -1385,6 +1393,7 @@ async function main(): Promise<void> {
       onApplyReview,
       onRevertReview,
       availableModels,
+      skills,
       runtimeLabel,
       version: APP_VERSION,
       ...(modelId !== undefined ? { modelId } : {}),
