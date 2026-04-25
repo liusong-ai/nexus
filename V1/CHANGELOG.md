@@ -7,6 +7,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.5] - 2026-04-24
+
+### Added
+
+#### RAG Phase A：Workspace Map 注入
+
+- TUI 启动时调用 `buildWorkspaceMap(cwd)` 递归扫描当前工作目录，生成结构化文件树（含文件大小）
+  - 自动跳过 `node_modules` / `.git` / `dist` / `.next` / `build` / `__pycache__` 等噪音目录
+  - 目录优先、文件次之，各自字母排序
+  - 字符预算上限 8000 字符 / 最大深度 6 层，超出自动截断
+- `QueryExecutionContext` 新增 `workspaceMap?: string` 字段
+- `buildSystemPrompt` 将 workspace map 注入系统 prompt（`# Workspace File Map` 节），紧接在工具列表之后
+- `createQueryEngine` 调用侧透传 `workspaceMap`
+
+**效果**：模型启动即知晓完整项目结构，可直接 `file.read` 目标文件，不再盲目 `file.grep` / `workspace.list` 探索，显著减少无效轮数。
+
+### Changed
+
+- 路线图更新：确认 V1 定位为**独立发行版**，不依赖 Python 后端
+  - RAG Phase C（原生 TS RAG）优先级提升为 P0
+  - RAG Phase B（Python API 桥接）降级为可选过渡方案
+
+---
+
 ## [1.7.4] - 2026-04-24
 
 ### Fixed

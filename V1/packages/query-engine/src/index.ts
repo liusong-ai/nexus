@@ -27,6 +27,7 @@ export type QueryExecutionContext = {
   permissionOverrides?: readonly PermissionOverride[];
   projectContext?: string | undefined;
   contextLengthTokens?: number | undefined;
+  workspaceMap?: string | undefined;
   resolvePermission?: (
     request: PermissionRequest,
     initial: PermissionResolution,
@@ -180,7 +181,7 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
   }
 }
 
-function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number, projectContext?: string): string {
+function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number, projectContext?: string, workspaceMap?: string): string {
   const toolLines = tools
     ? tools.list().map((t) => `  /tool ${t.name} {...}  — ${t.description}`).join("\n")
     : "  (no tools registered)";
@@ -225,7 +226,7 @@ Examples:
   NEXUS>>>
 
 Available tools:
-${toolLines}${projectContext ? `\n\n---\n# Project Context (nexus.md)\n${projectContext}` : ""}`;
+${toolLines}${workspaceMap ? `\n\n---\n# Workspace File Map\n${workspaceMap}` : ""}${projectContext ? `\n\n---\n# Project Context (nexus.md)\n${projectContext}` : ""}`;
 }
 
 export function createQueryEngine(
@@ -674,7 +675,7 @@ export function createQueryEngine(
       }
 
       const maxRounds = input.mode === "agent" ? 12 : input.mode === "plan" ? 10 : 8;
-      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds, context.projectContext);
+      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds, context.projectContext, context.workspaceMap);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
         ...(input.history ?? []),
@@ -745,7 +746,7 @@ export function createQueryEngine(
       for (let round = 0; round < maxRounds; round += 1) {
         // Before each round: update rounds-remaining hint in system prompt.
         const roundsLeft = maxRounds - round;
-        conversation[0] = { role: "system", content: buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, roundsLeft, context.projectContext) };
+        conversation[0] = { role: "system", content: buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, roundsLeft, context.projectContext, context.workspaceMap) };
 
         // Check context size and compress if needed.
         const conversationChars = conversation.reduce((sum, m) => sum + m.content.length, 0);

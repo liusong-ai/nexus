@@ -167,6 +167,58 @@ const mockLmStudioAdapter: ProviderAdapter = {
   }
 };
 
+const SKIP_DIRS = new Set([
+  "node_modules", ".git", "dist", ".next", "build", ".turbo",
+  "__pycache__", ".cache", ".nyc_output", "coverage", ".venv",
+  "venv", ".tox", "target", ".gradle", "vendor",
+]);
+
+async function buildWorkspaceMap(
+  root: string,
+  rel = ".",
+  depth = 0,
+  budget = { chars: 0 },
+  maxChars = 8_000,
+  maxDepth = 6,
+): Promise<string> {
+  if (depth > maxDepth || budget.chars >= maxChars) return "";
+  const indent = "  ".repeat(depth);
+  const lines: string[] = [];
+
+  let entries: import("node:fs").Dirent[];
+  try {
+    const resolved = path.resolve(root, rel);
+    entries = await fs.readdir(resolved, { withFileTypes: true });
+  } catch { return ""; }
+
+  // Dirs first, then files — alphabetical each group.
+  const dirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const files = entries.filter((e) => e.isFile() && !e.name.startsWith(".")).sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const d of dirs) {
+    if (budget.chars >= maxChars) { lines.push(`${indent}${d.name}/ [...]`); break; }
+    const line = `${indent}${d.name}/\n`;
+    lines.push(line);
+    budget.chars += line.length;
+    const children = await buildWorkspaceMap(root, path.join(rel, d.name), depth + 1, budget, maxChars, maxDepth);
+    if (children) lines.push(children);
+  }
+
+  for (const f of files) {
+    if (budget.chars >= maxChars) { lines.push(`${indent}... (truncated)\n`); break; }
+    let sizeStr = "";
+    try {
+      const st = await fs.stat(path.resolve(root, rel, f.name));
+      sizeStr = st.size >= 1024 ? ` (${(st.size / 1024).toFixed(1)}k)` : ` (${st.size}b)`;
+    } catch { /* skip */ }
+    const line = `${indent}${f.name}${sizeStr}\n`;
+    lines.push(line);
+    budget.chars += line.length;
+  }
+
+  return lines.join("");
+}
+
 function countLines(text: string): number {
   if (!text) return 0;
   return text.split(/\r?\n/).length;
@@ -1053,6 +1105,15 @@ async function main(): Promise<void> {
       if (nexusMd.trim()) projectContext = nexusMd.trim();
     } catch { /* file doesn't exist — fine */ }
 
+    // ── Workspace file map ────────────────────────────────────────────────
+    // Scanned once at startup; gives the model an instant project overview
+    // so it can navigate files without blind grep loops.
+    let workspaceMap: string | undefined;
+    try {
+      const map = await buildWorkspaceMap(cwd);
+      if (map.trim()) workspaceMap = map.trim();
+    } catch { /* non-fatal */ }
+
     const sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
@@ -1412,6 +1473,7 @@ async function main(): Promise<void> {
         permissionOverrides: approvalController.listOverrides(),
         resolvePermission: (request, initial) => approvalController.request(request, initial),
         ...(projectContext !== undefined ? { projectContext } : {}),
+        ...(workspaceMap !== undefined ? { workspaceMap } : {}),
         ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
       });
 

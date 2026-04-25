@@ -282,9 +282,50 @@
 |------|--------|------|
 | **Workspace 信任确认流程**：TUI 启动时检测当前目录是否受信任，展示确认界面（session 信任 / 永久信任 / 退出），信任列表持久化至 `~/.config/nexus-v1/trusted-dirs.json` | P0 | ✅ 已完成 |
 | **nexus.md 项目记忆**：启动时读取 cwd 下的 `nexus.md`，内容注入系统 prompt 作为项目级上下文（类似 Claude Code 的 CLAUDE.md）；只读取，由用户手动创建维护 | P0 | ✅ 已完成 |
-| **RAG 自动索引（旧功能迁移）**：启动时对当前项目目录进行增量索引（LlamaIndex + BM25 + tree-sitter），支持语义检索工具；需独立立项，不作为 Phase 6 小功能追加 | P3 | 📋 规划中 |
 
-### 10.9 Plugin SDK（长期）
+### 10.9 代码库上下文增强（RAG 三阶段路线）
+
+> **战略定位**：V1 目标是**完全独立发行版**，不依赖 Python Nexus 后端。RAG 能力须在 V1 内原生实现。分三阶段渐进落地，每阶段独立可交付。
+
+#### Phase A：Workspace Map 注入（当前实施中）
+
+TUI 启动时递归扫描当前目录，生成结构化文件树（含大小），注入系统 prompt。模型拿到地图后可精准定位文件，无需盲目探索。
+
+| 任务 | 优先级 | 状态 |
+|------|--------|------|
+| `buildWorkspaceMap(root)` — 递归扫描，跳过 `.git` / `node_modules` / `dist` 等噪音目录，输出缩进树 + 文件大小 | P0 | 🚧 实施中 |
+| `QueryExecutionContext` 新增 `workspaceMap?: string`，`buildSystemPrompt` 注入为 `# Workspace File Map` 节 | P0 | 🚧 实施中 |
+| 文件树上限：字符数 / 深度双重截断，防止超大 monorepo 撑爆 context | P0 | 🚧 实施中 |
+
+**预期收益**：60% 的文件定位效率提升，零额外依赖，1-2 天交付。
+
+#### Phase B：Python RAG API 桥接（过渡方案，可选）
+
+> **注意**：因 V1 定位为独立发行版，Phase B 为**可选过渡方案**，不作为正式路线。仅在开发调试场景下启用，生产路线直接跳至 Phase C。
+
+| 任务 | 优先级 | 状态 |
+|------|--------|------|
+| 检测 Python 后端可达性（`/api/health`），可达时启用 RAG 检索 | P3 | 📋 待定 |
+| `onSubmit` 前调用 `/api/retrieve?q=...`，top-N 代码块追加至 system prompt | P3 | 📋 待定 |
+| 不可达时静默降级到 Phase A（Workspace Map） | P3 | 📋 待定 |
+
+#### Phase C：原生 TypeScript RAG（独立发行版正式路线）
+
+> 完全脱离 Python 依赖，在 V1 内原生实现向量检索。这是独立发行版的核心竞争力。
+
+| 任务 | 优先级 | 状态 |
+|------|--------|------|
+| **代码解析层**：集成 `tree-sitter`（Bun binding），提取函数/类/方法级别的代码块，附带文件路径 + 行号 | **P0** | 📋 规划中 |
+| **Embedding 层**：调用本地模型 embedding API（Ollama `nomic-embed-text` 或 LM Studio embedding endpoint），生成向量 | **P0** | 📋 规划中 |
+| **向量存储**：`sqlite-vec`（SQLite 扩展），零额外服务依赖，数据写入 `~/.local/share/nexus-v1/index/{project-hash}/` | **P0** | 📋 规划中 |
+| **检索管道**：用户提问 → embed query → 余弦相似度检索 top-K → 注入 system prompt（按 context 剩余空间贪心填充） | **P0** | 📋 规划中 |
+| **增量索引**：`FileWatcher`（`fs.watch`）监听变更，只重索引修改的文件 | P1 | 📋 规划中 |
+| **`nexus index` CLI 命令**：手动触发全量索引，显示进度 | P1 | 📋 规划中 |
+| **BM25 混合检索**：向量检索 + 关键词 BM25 双路结果 RRF 融合，提升精度 | P1 | 📋 规划中 |
+
+**预期收益**：大型代码库（10k+ 行）精准定位相关代码块，context 利用率最大化。
+
+### 10.10 Plugin SDK（长期）
 
 | 任务 | 优先级 | 状态 |
 |------|--------|------|
@@ -322,6 +363,16 @@
 > 2. `engine.run()` 内将 history 插入到 `[system prompt]` 和 `[当前用户消息]` 之间
 > 3. `index.ts` 的 `onSubmit` 在每次提交前从 `store.getState().messages` 提取历史并传入
 > 4. 会话历史上下文压缩逻辑（已有）仍然适用，控制总长度
+
+### 🗺️ 当前冲刺（RAG Phase A）
+
+**RAG-A：Workspace Map 注入** 🚧 实施中
+> TUI 启动时扫描当前目录，生成结构化文件树注入 system prompt。模型拿到地图后可精准定位文件，不再盲目 grep。零依赖，1-2 天交付，60% 文件定位效率提升。
+
+**战略方向确认：V1 独立发行版**
+> V1 目标是完全脱离 Python Nexus 后端的独立二进制发行版。RAG Phase B（Python API 桥接）降级为可选过渡；RAG Phase C（原生 TS RAG）为正式长期路线。
+
+---
 
 ### 第一批（当前最高优先级）
 
@@ -379,7 +430,7 @@
 
 | 项目 | 状态 |
 |------|------|
-| 当前版本 | v1.7.1 |
+| 当前版本 | v1.7.4 |
 | 当前 Phase | Phase 6（增强层）启动 |
 | TUI 入口 | `bun run tui` |
 | API Bridge | `bun run serve`（port 7860） |
