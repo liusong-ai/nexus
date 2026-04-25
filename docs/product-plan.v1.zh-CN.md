@@ -954,7 +954,7 @@ V1 立项时，建议最少补这些 ADR：
 
 目标用户场景：
 - 开发者：`curl | sh` 直接下载二进制
-- Node/Bun 生态：`npm install -g nexus-ai` 或 `npx nexus-ai`
+- Node/Bun 生态：`npm install -g @liusong-ai/nexus` 或 `npx @liusong-ai/nexus`
 - 自动化/CI：`nexus run` 脚本调用，无 TUI 依赖
 
 ---
@@ -963,13 +963,11 @@ V1 立项时，建议最少补这些 ADR：
 
 当前内部包名 `@nexus-v1/cli` 为私有，发布前需确认公开包名。候选方案：
 
-| 候选名 | 说明 |
-|--------|------|
-| `nexus-ai` | 简洁，语义清晰；需查 npm 是否占用 |
-| `@nexus-ai/cli` | scoped 包，避免平包名冲突 |
-| `nexus-agent` | 更强调 agent 属性 |
+| 包名 | 说明 |
+|------|------|
+| `@liusong-ai/nexus` | ✅ 已确认，scoped 包，`npm install -g @liusong-ai/nexus` |
 
-**决策前置条件**：在 npmjs.com 查询可用性 + 商标/域名规划。
+**已确认**：`@liusong-ai/nexus`（scoped 包，账号前缀，已确认可用）。
 
 ---
 
@@ -1004,8 +1002,8 @@ curl -fsSL https://gitlab.arnas.fun/lsproject/applications/nexus/-/releases/late
 - 适合已有 Bun/Node 环境的开发者
 
 ```sh
-npm install -g nexus-ai       # 全局安装
-npx nexus-ai “你的问题”       # 免安装运行
+npm install -g @liusong-ai/nexus       # 全局安装
+npx @liusong-ai/nexus “你的问题”       # 免安装运行
 ```
 
 `package.json` 修改点：
@@ -1124,7 +1122,7 @@ echo “nexus installed to $DEST”
 
 | 优先级 | 任务 | 说明 |
 |--------|------|------|
-| P0 | 确认公开包名 | npmjs.com 查询可用性 |
+| P0 | ~~确认公开包名~~ ✅ | `@liusong-ai/nexus` 已确认 |
 | P0 | 编写 `.gitlab-ci.yml` | check + build-linux-x64 最小版本 |
 | P1 | 编写 `install.sh` | 平台检测 + 下载逻辑 |
 | P1 | 调整 `apps/cli/package.json` | 移除 private、添加 bin/files |

@@ -1,10 +1,39 @@
 {
-  "name": "@nexus-v1/cli",
-  "private": true,
-  "version": "1.0.0",
+  "name": "@liusong-ai/nexus",
+  "version": "1.9.0",
+  "description": "Local AI coding agent — LM Studio / Ollama / MLX, terminal UI, RAG, multi-agent",
   "type": "module",
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "bin": {
+    "nexus": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ai",
+    "agent",
+    "coding",
+    "local-llm",
+    "lmstudio",
+    "ollama",
+    "rag",
+    "cli",
+    "terminal"
+  ],
+  "author": "liusong-ai",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.arnas.fun/lsproject/applications/nexus.git"
+  },
   "dependencies": {
     "@nexus-v1/bootstrap-runtime": "workspace:*",
     "@nexus-v1/design-system": "workspace:*",
