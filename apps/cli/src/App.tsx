@@ -26,6 +26,7 @@ type AppProps = {
   availableModels?: ModelOption[];
   contextLengthTokens?: number;
   ragStatus?: RagStatus;
+  ragProgress?: { done: number; total: number } | undefined;
   skills?: Skill[];
   onSubmit(text: string, mode: QueryMode, skillPrompt?: string): Promise<void>;
   onInterrupt(): void;
@@ -70,6 +71,7 @@ export function App({
   availableModels = [],
   contextLengthTokens,
   ragStatus,
+  ragProgress,
   skills = [],
   onSubmit,
   onInterrupt,
@@ -338,7 +340,7 @@ export function App({
       </Box>
 
       <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} activeSkill={activeSkill?.name} />
-      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} {...(ragStatus !== undefined ? { ragStatus } : {})} />
+      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} {...(ragStatus !== undefined ? { ragStatus } : {})} {...(ragProgress !== undefined ? { ragProgress } : {})} />
     </Box>
   );
 }

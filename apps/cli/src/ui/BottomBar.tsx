@@ -71,6 +71,7 @@ type Props = {
   messageCount: number;
   contextLengthTokens?: number;
   ragStatus?: RagStatus;
+  ragProgress?: { done: number; total: number } | undefined;
 };
 
 // ~4 chars per token average for mixed Chinese/English/code content.
@@ -102,14 +103,21 @@ function CtxBar({ pct, tokens }: { pct: number; tokens: number }): React.JSX.Ele
   );
 }
 
-function RagBadge({ status }: { status: RagStatus }): React.JSX.Element | null {
+function RagBadge({ status, progress }: { status: RagStatus; progress?: { done: number; total: number } }): React.JSX.Element | null {
   if (status === "off") return null;
-  const label = status === "ready" ? "rag:vec" : status === "embedding" ? "rag:…" : "rag:bm25";
+  let label: string;
+  if (status === "ready") {
+    label = "rag:vec";
+  } else if (status === "embedding") {
+    label = progress ? `rag:${progress.done}/${progress.total}` : "rag:…";
+  } else {
+    label = "rag:bm25";
+  }
   const color = status === "ready" ? theme.success : status === "embedding" ? theme.warn : theme.fgDim;
   return <Text color={color}>{label}</Text>;
 }
 
-export function BottomBar({ state, submitting, messageCount, contextLengthTokens, ragStatus }: Props): React.JSX.Element {
+export function BottomBar({ state, submitting, messageCount, contextLengthTokens, ragStatus, ragProgress }: Props): React.JSX.Element {
   const { stdout } = useStdout();
   const width = stdout.columns ?? 80;
   const mode = deriveMode(state, submitting);
@@ -130,7 +138,7 @@ export function BottomBar({ state, submitting, messageCount, contextLengthTokens
           {mode === "review" && <ReviewKeys />}
         </Box>
         <Box gap={2}>
-          {ragStatus !== undefined && ragStatus !== "off" && <RagBadge status={ragStatus} />}
+          {ragStatus !== undefined && ragStatus !== "off" && <RagBadge status={ragStatus} {...(ragProgress !== undefined ? { progress: ragProgress } : {})} />}
           <CtxBar pct={ctxPct} tokens={ctxTokens} />
         </Box>
       </Box>

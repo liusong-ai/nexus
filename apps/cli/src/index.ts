@@ -1165,6 +1165,7 @@ async function main(): Promise<void> {
       : allEmbedded(ragIndex) ? "ready"
       : embedFn ? "embedding"
       : "bm25";
+    let ragProgress: { done: number; total: number } | undefined;
     let rerenderApp: () => void = () => { /* populated after render() */ };
 
     // Embed any chunks that don't yet have vectors (full index or incremental diff)
@@ -1173,12 +1174,17 @@ async function main(): Promise<void> {
       const embedSnapshot = embedFn;
       void (async () => {
         try {
-          await embedIndex(indexSnapshot, embedSnapshot, embeddingModelId);
+          await embedIndex(indexSnapshot, embedSnapshot, embeddingModelId, (done, total) => {
+            ragProgress = { done, total };
+            rerenderApp();
+          });
           await saveIndexCache(indexSnapshot);
           ragStatus = "ready";
+          ragProgress = undefined;
           rerenderApp();
         } catch {
           ragStatus = "bm25";
+          ragProgress = undefined;
           rerenderApp();
         }
       })();
@@ -1603,6 +1609,7 @@ async function main(): Promise<void> {
       runtimeLabel,
       version: APP_VERSION,
       ragStatus,
+      ...(ragProgress !== undefined ? { ragProgress } : {}),
       ...(modelId !== undefined ? { modelId } : {}),
       ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
     });
