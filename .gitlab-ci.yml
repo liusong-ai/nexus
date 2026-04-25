@@ -31,7 +31,8 @@ type-check:
 
 # ── Stage 2: 构建（仅 v*.*.* tag 触发）──────────────────────────
 
-# Linux x64 + arm64 二进制（用于 GitLab Release 直接下载）
+# 全平台二进制：Bun 支持交叉编译，全部在 Linux Docker runner 上完成
+# 支持: Linux x64/arm64, macOS arm64/x64, Windows x64
 build-binaries:
   stage: build
   extends: .tag-only
@@ -46,33 +47,22 @@ build-binaries:
     - bun install --frozen-lockfile
     - bun run build
     - mkdir -p dist-release
+    # Linux
     - bun build --compile --target=bun-linux-x64
         apps/cli/dist/index.js --outfile dist-release/nexus-linux-x64
     - bun build --compile --target=bun-linux-arm64
         apps/cli/dist/index.js --outfile dist-release/nexus-linux-arm64
-  artifacts:
-    name: "nexus-binaries-${CI_COMMIT_TAG}"
-    paths:
-      - dist-release/
-    expire_in: 30 days
-
-# macOS 二进制（需要本机 macOS runner，未配置时跳过）
-build-binaries-macos:
-  stage: build
-  extends: .tag-only
-  tags:
-    - macos-arm64   # 在本机注册 GitLab runner 后启用
-  allow_failure: true
-  script:
-    - bun install --frozen-lockfile
-    - bun run build
-    - mkdir -p dist-release
+    # macOS（交叉编译，无需 macOS runner）
     - bun build --compile --target=bun-darwin-arm64
         apps/cli/dist/index.js --outfile dist-release/nexus-darwin-arm64
     - bun build --compile --target=bun-darwin-x64
         apps/cli/dist/index.js --outfile dist-release/nexus-darwin-x64
+    # Windows（TUI 功能正常；shell.run 工具在 Windows 不可用）
+    - bun build --compile --target=bun-windows-x64
+        apps/cli/dist/index.js --outfile dist-release/nexus-windows-x64.exe
+    - ls -lh dist-release/
   artifacts:
-    name: "nexus-binaries-macos-${CI_COMMIT_TAG}"
+    name: "nexus-binaries-${CI_COMMIT_TAG}"
     paths:
       - dist-release/
     expire_in: 30 days
@@ -92,9 +82,7 @@ build-npm-bundle:
     - bun install --frozen-lockfile
     - bun run build
     - bun run copy-assets
-    # 把所有 workspace 包和 npm 依赖打包进单一 JS（target=bun 保留 Bun API）
     - bun build apps/cli/dist/index.js --target=bun --outfile apps/cli/dist/nexus.js
-    # 加上 shebang，让 npm 安装后可直接作为 bin 执行
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
     - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
     - chmod +x apps/cli/dist/nexus.js
@@ -116,9 +104,13 @@ gitlab-release:
   before_script:
     - apk add --no-cache curl
   script:
-    # 上传到 GitLab Generic Package Registry（给 Release 提供稳定下载链接）
     - |
-      for binary in dist-release/nexus-linux-x64 dist-release/nexus-linux-arm64; do
+      for binary in \
+        dist-release/nexus-linux-x64 \
+        dist-release/nexus-linux-arm64 \
+        dist-release/nexus-darwin-arm64 \
+        dist-release/nexus-darwin-x64 \
+        dist-release/nexus-windows-x64.exe; do
         [ -f "$binary" ] || continue
         name=$(basename "$binary")
         curl --silent --fail \
@@ -133,15 +125,22 @@ gitlab-release:
     description: |
       ## 安装
 
-      **Linux 一键安装：**
+      **Linux / macOS 一键安装：**
       ```sh
       curl -fsSL $CI_PROJECT_URL/-/raw/main/install.sh | sh
+      ```
+
+      **Windows（PowerShell）：**
+      ```powershell
+      irm $CI_PROJECT_URL/-/raw/main/install.ps1 | iex
       ```
 
       **npm（需要 Bun 运行时）：**
       ```sh
       npm install -g @liusong-ai/nexus
       ```
+
+      > ⚠️ macOS 用户首次运行可能需要：`xattr -d com.apple.quarantine ~/.local/bin/nexus`
 
       查看 [CHANGELOG.md]($CI_PROJECT_URL/-/blob/main/CHANGELOG.md) 了解本版本变更。
     assets:
@@ -151,6 +150,15 @@ gitlab-release:
           link_type: package
         - name: nexus-linux-arm64
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-arm64"
+          link_type: package
+        - name: nexus-darwin-arm64
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-arm64"
+          link_type: package
+        - name: nexus-darwin-x64
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-x64"
+          link_type: package
+        - name: nexus-windows-x64.exe
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-windows-x64.exe"
           link_type: package
 
 # 发布到 npmjs.com
