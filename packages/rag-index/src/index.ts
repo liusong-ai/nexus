@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -462,4 +463,84 @@ export function formatChunksForPrompt(chunks: RagChunk[], maxChars = 10_000): st
     used += block.length;
   }
   return parts.join("\n\n---\n\n");
+}
+
+// ── File Watcher ──────────────────────────────────────────────────────────────
+
+async function applyFileUpdate(index: RagIndex, rel: string, embed?: EmbedFn): Promise<void> {
+  // Drop old chunks for this file; extract their vectors by original id (= position)
+  const keepChunks = index.chunks.filter((c) => c.file !== rel);
+  const keepVectors = index.vectors
+    ? keepChunks.map((c) => index.vectors![c.id]).filter((v): v is Float32Array => v !== undefined)
+    : undefined;
+
+  // Re-chunk the file (skip if deleted / too large / unreadable)
+  const newChunks: RagChunk[] = [];
+  const abs = path.join(index.root, rel);
+  try {
+    const stat = await fs.stat(abs);
+    if (stat.size <= MAX_FILE_BYTES) {
+      const content = await fs.readFile(abs, "utf8");
+      newChunks.push(...chunkFile(rel, content, keepChunks.length));
+    }
+  } catch { /* deleted or unreadable — just drop its chunks */ }
+
+  // Reassign IDs to match new positions
+  const finalChunks: RagChunk[] = [
+    ...keepChunks.map((c, i) => ({ ...c, id: i })),
+    ...newChunks,
+  ];
+
+  const { bm25, avgTermCount } = buildBm25(finalChunks);
+  index.chunks = finalChunks;
+  index.bm25 = bm25;
+  index.avgTermCount = avgTermCount;
+  index.builtAt = Date.now();
+  if (keepVectors !== undefined) index.vectors = keepVectors;
+
+  // Embed new chunks in the background (no progress callback — small batch)
+  if (embed && newChunks.length > 0 && keepVectors !== undefined) {
+    try {
+      await embedIndex(index, embed, index.embeddingModel ?? "");
+      await saveIndexCache(index);
+    } catch { /* non-fatal — BM25 still works */ }
+  }
+}
+
+/**
+ * Watch the workspace for file changes and keep the RAG index up to date.
+ * Returns a cleanup function that stops the watcher.
+ */
+export function watchWorkspace(
+  index: RagIndex,
+  embed?: EmbedFn,
+  onUpdate?: () => void,
+): () => void {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  let watcher: import("node:fs").FSWatcher | undefined;
+  try {
+    watcher = fsSync.watch(index.root, { recursive: true }, (_event, filename) => {
+      if (!filename) return;
+      const rel = filename.toString();
+      if (!CODE_EXTENSIONS.has(path.extname(rel))) return;
+      // Skip hidden files and ignored directories
+      const parts = rel.split(path.sep);
+      if (parts.some((p) => p.startsWith(".") || SKIP_DIRS.has(p))) return;
+
+      // Debounce: wait 400ms after last change before processing
+      const prev = timers.get(rel);
+      if (prev) clearTimeout(prev);
+      timers.set(rel, setTimeout(() => {
+        timers.delete(rel);
+        void applyFileUpdate(index, rel, embed).then(() => onUpdate?.());
+      }, 400));
+    });
+  } catch { /* fs.watch unsupported or permission denied — silent */ }
+
+  return () => {
+    watcher?.close();
+    for (const t of timers.values()) clearTimeout(t);
+    timers.clear();
+  };
 }

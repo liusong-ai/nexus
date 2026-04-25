@@ -48,6 +48,7 @@ import {
   embedIndex,
   retrieveChunks,
   formatChunksForPrompt,
+  watchWorkspace,
   type RagIndex,
   type EmbedFn,
 } from "@nexus-v1/rag-index";
@@ -1188,6 +1189,12 @@ async function main(): Promise<void> {
           rerenderApp();
         }
       })();
+    }
+
+    // Start file watcher to keep index fresh while TUI is running
+    if (ragIndex) {
+      const indexRef = ragIndex;
+      watchWorkspace(indexRef, embedFn ?? undefined, () => rerenderApp());
     }
 
     const sessionId = generateSessionId();
