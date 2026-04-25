@@ -18,7 +18,7 @@ type-check:
   cache:
     key:
       files:
-        - bun.lockb
+        - bun.lock
     paths:
       - node_modules/
   script:
@@ -40,26 +40,20 @@ build-binaries:
   cache:
     key:
       files:
-        - bun.lockb
+        - bun.lock
     paths:
       - node_modules/
   script:
     - bun install --frozen-lockfile
-    - bun run build
+    - node_modules/.bin/tsc -b
+    - cp -r apps/cli/src/skills apps/cli/dist/
+    - ls -la apps/cli/dist/
     - mkdir -p dist-release
-    # Linux
-    - bun build --compile --target=bun-linux-x64
-        apps/cli/dist/index.js --outfile dist-release/nexus-linux-x64
-    - bun build --compile --target=bun-linux-arm64
-        apps/cli/dist/index.js --outfile dist-release/nexus-linux-arm64
-    # macOS（交叉编译，无需 macOS runner）
-    - bun build --compile --target=bun-darwin-arm64
-        apps/cli/dist/index.js --outfile dist-release/nexus-darwin-arm64
-    - bun build --compile --target=bun-darwin-x64
-        apps/cli/dist/index.js --outfile dist-release/nexus-darwin-x64
-    # Windows（TUI 功能正常；shell.run 工具在 Windows 不可用）
-    - bun build --compile --target=bun-windows-x64
-        apps/cli/dist/index.js --outfile dist-release/nexus-windows-x64.exe
+    - bun build --compile --target=bun-linux-x64 apps/cli/dist/index.js --outfile dist-release/nexus-linux-x64
+    - bun build --compile --target=bun-linux-arm64 apps/cli/dist/index.js --outfile dist-release/nexus-linux-arm64
+    - bun build --compile --target=bun-darwin-arm64 apps/cli/dist/index.js --outfile dist-release/nexus-darwin-arm64
+    - bun build --compile --target=bun-darwin-x64 apps/cli/dist/index.js --outfile dist-release/nexus-darwin-x64
+    - bun build --compile --target=bun-windows-x64 apps/cli/dist/index.js --outfile dist-release/nexus-windows-x64.exe
     - ls -lh dist-release/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
@@ -75,13 +69,13 @@ build-npm-bundle:
   cache:
     key:
       files:
-        - bun.lockb
+        - bun.lock
     paths:
       - node_modules/
   script:
     - bun install --frozen-lockfile
-    - bun run build
-    - bun run copy-assets
+    - node_modules/.bin/tsc -b
+    - cp -r apps/cli/src/skills apps/cli/dist/
     - bun build apps/cli/dist/index.js --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
     - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
