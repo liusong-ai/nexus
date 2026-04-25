@@ -1158,15 +1158,17 @@ async function main(): Promise<void> {
 
     // Compute initial RAG status for UI
     type RagStatus = "off" | "bm25" | "embedding" | "ready";
+    const allEmbedded = (idx: typeof ragIndex) =>
+      idx !== null && idx.vectors !== undefined && idx.vectors.length === idx.chunks.length;
     let ragStatus: RagStatus =
       !ragIndex ? "off"
-      : ragIndex.vectors ? "ready"
+      : allEmbedded(ragIndex) ? "ready"
       : embedFn ? "embedding"
       : "bm25";
     let rerenderApp: () => void = () => { /* populated after render() */ };
 
-    // Start background embedding if not already embedded
-    if (ragIndex && embedFn && !ragIndex.vectors) {
+    // Embed any chunks that don't yet have vectors (full index or incremental diff)
+    if (ragIndex && embedFn && !allEmbedded(ragIndex)) {
       const indexSnapshot = ragIndex;
       const embedSnapshot = embedFn;
       void (async () => {

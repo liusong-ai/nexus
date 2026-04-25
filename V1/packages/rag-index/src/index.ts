@@ -61,7 +61,7 @@ const CHUNK_LINES    = 60;
 const CHUNK_OVERLAP  = 10;
 const BM25_K1        = 1.5;
 const BM25_B         = 0.75;
-const CACHE_VERSION  = 2;
+const CACHE_VERSION  = 3;
 
 // ── Tokenizer ────────────────────────────────────────────────────────────────
 
@@ -168,6 +168,8 @@ type CacheMeta = {
   version: number;
   builtAt: number;
   chunkCount: number;
+  /** rel-path → mtime ms; enables incremental cache invalidation */
+  fileMtimes: Record<string, number>;
   embeddingModel?: string | undefined;
   embeddingDims?: number | undefined;
 };
@@ -185,10 +187,21 @@ export async function saveIndexCache(index: RagIndex): Promise<void> {
   const dir = cacheDir(index.root);
   await fs.mkdir(dir, { recursive: true });
 
+  // Snapshot mtime for every file referenced by a chunk
+  const uniqueFiles = [...new Set(index.chunks.map((c) => c.file))];
+  const fileMtimes: Record<string, number> = {};
+  await Promise.all(uniqueFiles.map(async (rel) => {
+    try {
+      const st = await fs.stat(path.join(index.root, rel));
+      fileMtimes[rel] = st.mtimeMs;
+    } catch { /* file deleted since indexing — skip */ }
+  }));
+
   const meta: CacheMeta = {
     version: CACHE_VERSION,
     builtAt: index.builtAt,
     chunkCount: index.chunks.length,
+    fileMtimes,
     ...(index.embeddingModel !== undefined ? { embeddingModel: index.embeddingModel } : {}),
     ...(index.embeddingDims !== undefined ? { embeddingDims: index.embeddingDims } : {}),
   };
@@ -212,43 +225,106 @@ export async function saveIndexCache(index: RagIndex): Promise<void> {
   await fs.writeFile(path.join(dir, "vectors.bin"), buf);
 }
 
+function loadVectorsFromBuf(
+  buf: Buffer,
+  chunkOrigIds: number[],
+  dims: number,
+): Float32Array[] {
+  return chunkOrigIds.map((origIdx) => {
+    const v = new Float32Array(dims);
+    for (let d = 0; d < dims; d++) v[d] = buf.readFloatLE((origIdx * dims + d) * 4);
+    return v;
+  });
+}
+
 export async function loadIndexCache(root: string): Promise<RagIndex | null> {
   const dir = cacheDir(root);
   try {
     const meta: CacheMeta = JSON.parse(await fs.readFile(path.join(dir, "meta.json"), "utf8"));
     if (meta.version !== CACHE_VERSION) return null;
+    if (!meta.fileMtimes) return null;
 
-    // Invalidate if any file in workspace is newer than the cache
-    const files = await collectFiles(root);
-    for (const f of files) {
-      const st = await fs.stat(f);
-      if (st.mtimeMs > meta.builtAt) return null;
-    }
+    const currentFiles = await collectFiles(root);
+    const currentRelSet = new Set(currentFiles.map((f) => path.relative(root, f)));
 
-    const chunks: RagChunk[] = JSON.parse(await fs.readFile(path.join(dir, "chunks.json"), "utf8"));
-    const { bm25, avgTermCount } = buildBm25(chunks);
-
-    const dims = meta.embeddingDims ?? 0;
-    let vectors: Float32Array[] | undefined;
-    if (dims > 0 && meta.chunkCount > 0) {
-      const buf = await fs.readFile(path.join(dir, "vectors.bin"));
-      vectors = [];
-      for (let i = 0; i < meta.chunkCount; i++) {
-        const v = new Float32Array(dims);
-        for (let d = 0; d < dims; d++) {
-          v[d] = buf.readFloatLE((i * dims + d) * 4);
+    // Determine which files have changed, been added, or deleted
+    const affectedFiles = new Set<string>();
+    for (const f of currentFiles) {
+      const rel = path.relative(root, f);
+      try {
+        const st = await fs.stat(f);
+        if (!(rel in meta.fileMtimes) || st.mtimeMs > (meta.fileMtimes[rel] ?? 0)) {
+          affectedFiles.add(rel);
         }
-        vectors.push(v);
-      }
+      } catch { affectedFiles.add(rel); }
     }
+    for (const rel of Object.keys(meta.fileMtimes)) {
+      if (!currentRelSet.has(rel)) affectedFiles.add(rel);
+    }
+
+    const allChunks: RagChunk[] = JSON.parse(await fs.readFile(path.join(dir, "chunks.json"), "utf8"));
+    const dims = meta.embeddingDims ?? 0;
+
+    // ── Full cache hit ────────────────────────────────────────────────────────
+    if (affectedFiles.size === 0) {
+      const { bm25, avgTermCount } = buildBm25(allChunks);
+      let vectors: Float32Array[] | undefined;
+      if (dims > 0 && meta.chunkCount > 0) {
+        const buf = await fs.readFile(path.join(dir, "vectors.bin"));
+        vectors = loadVectorsFromBuf(buf, allChunks.map((_, i) => i), dims);
+      }
+      return {
+        root, builtAt: meta.builtAt, chunks: allChunks, bm25, avgTermCount,
+        ...(vectors !== undefined ? { vectors } : {}),
+        ...(meta.embeddingModel !== undefined ? { embeddingModel: meta.embeddingModel } : {}),
+        ...(meta.embeddingDims !== undefined ? { embeddingDims: meta.embeddingDims } : {}),
+      };
+    }
+
+    // ── Incremental rebuild ───────────────────────────────────────────────────
+    // Keep chunks from unaffected files; their original chunk.id === position in allChunks.
+    const keptChunks = allChunks.filter((c) => !affectedFiles.has(c.file));
+
+    let keptVectors: Float32Array[] | undefined;
+    if (dims > 0 && keptChunks.length > 0) {
+      try {
+        const buf = await fs.readFile(path.join(dir, "vectors.bin"));
+        keptVectors = loadVectorsFromBuf(buf, keptChunks.map((c) => c.id), dims);
+      } catch { keptVectors = undefined; }
+    }
+
+    // Re-chunk files that changed or were added
+    const newChunks: RagChunk[] = [];
+    let nextId = keptChunks.length;
+    for (const rel of affectedFiles) {
+      if (!currentRelSet.has(rel)) continue; // deleted — drop its chunks
+      const abs = path.join(root, rel);
+      try {
+        const stat = await fs.stat(abs);
+        if (stat.size > MAX_FILE_BYTES) continue;
+        const content = await fs.readFile(abs, "utf8");
+        const fc = chunkFile(rel, content, nextId);
+        newChunks.push(...fc);
+        nextId += fc.length;
+      } catch { /* skip unreadable */ }
+    }
+
+    // Reassign kept chunk IDs to match their new array positions
+    const finalChunks: RagChunk[] = [
+      ...keptChunks.map((c, i) => ({ ...c, id: i })),
+      ...newChunks,
+    ];
+
+    const { bm25, avgTermCount } = buildBm25(finalChunks);
 
     return {
       root,
-      builtAt: meta.builtAt,
-      chunks,
+      builtAt: Date.now(),
+      chunks: finalChunks,
       bm25,
       avgTermCount,
-      ...(vectors !== undefined ? { vectors } : {}),
+      // keptVectors covers finalChunks[0..keptChunks.length-1]; new chunks need embedding
+      ...(keptVectors !== undefined ? { vectors: keptVectors } : {}),
       ...(meta.embeddingModel !== undefined ? { embeddingModel: meta.embeddingModel } : {}),
       ...(meta.embeddingDims !== undefined ? { embeddingDims: meta.embeddingDims } : {}),
     };
@@ -286,23 +362,25 @@ export async function embedIndex(
   modelId: string,
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
-  const vectors: Float32Array[] = [];
-  const total = index.chunks.length;
+  // Start from existing vectors so incremental re-embedding only covers new chunks
+  const existing = index.vectors ?? [];
+  const startFrom = existing.length;
+  const newVectors: Float32Array[] = [];
+  const remaining = index.chunks.length - startFrom;
   let done = 0;
 
-  for (let i = 0; i < total; i += EMBED_BATCH) {
-    const batch = index.chunks.slice(i, i + EMBED_BATCH);
-    // Prepend file path so the embedding carries file context
+  for (let i = startFrom; i < index.chunks.length; i += EMBED_BATCH) {
+    const batch = index.chunks.slice(i, Math.min(i + EMBED_BATCH, index.chunks.length));
     const texts = batch.map((c) => `File: ${c.file}\n${c.text}`);
     const vecs = await embed(texts);
-    vectors.push(...vecs);
+    newVectors.push(...vecs);
     done += batch.length;
-    onProgress?.(done, total);
+    onProgress?.(done, remaining);
   }
 
-  index.vectors = vectors;
+  index.vectors = [...existing, ...newVectors];
   index.embeddingModel = modelId;
-  const firstDim = vectors[0]?.length;
+  const firstDim = index.vectors[0]?.length;
   if (firstDim !== undefined) index.embeddingDims = firstDim;
 }
 

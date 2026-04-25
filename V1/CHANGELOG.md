@@ -7,6 +7,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.8.1] - 2026-04-24
+
+### Changed
+
+#### RAG 增量缓存更新
+
+- `CacheMeta` 新增 `fileMtimes: Record<string, number>` —— 按文件粒度记录 mtime，替代全局 `builtAt` 失效策略（`CACHE_VERSION` 升至 3）
+- `saveIndexCache`：存档时对每个被索引的文件做 `fs.stat`，快照其 mtime
+- `loadIndexCache`：
+  - 对比当前文件 mtime 与缓存记录，识别变更/新增/删除文件（`affectedFiles`）
+  - 若无变化：全量缓存命中，直接读 `vectors.bin`，零网络请求
+  - 若有变化：保留未受影响文件的 chunk 及对应向量，对变更文件重新 chunk，重新分配 ID，重建 BM25；新 chunk 标记为待嵌入
+- `embedIndex`：从 `index.vectors.length` 处开始，仅 embed 尚未有向量的 chunk（支持增量补嵌）
+- CLI 触发条件：从 `!ragIndex.vectors` 改为 `vectors.length < chunks.length`，支持部分向量场景
+
+**效果**：修改 1 个文件后重启，仅重新 embed 该文件的 chunk（通常 < 10 秒），其余向量直接复用，无需全量重建。
+
+---
+
 ## [1.8.0] - 2026-04-24
 
 ### Added
