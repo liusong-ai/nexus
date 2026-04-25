@@ -1156,6 +1156,15 @@ async function main(): Promise<void> {
       }
     } catch { /* non-fatal — RAG disabled */ }
 
+    // Compute initial RAG status for UI
+    type RagStatus = "off" | "bm25" | "embedding" | "ready";
+    let ragStatus: RagStatus =
+      !ragIndex ? "off"
+      : ragIndex.vectors ? "ready"
+      : embedFn ? "embedding"
+      : "bm25";
+    let rerenderApp: () => void = () => { /* populated after render() */ };
+
     // Start background embedding if not already embedded
     if (ragIndex && embedFn && !ragIndex.vectors) {
       const indexSnapshot = ragIndex;
@@ -1164,7 +1173,12 @@ async function main(): Promise<void> {
         try {
           await embedIndex(indexSnapshot, embedSnapshot, embeddingModelId);
           await saveIndexCache(indexSnapshot);
-        } catch { /* embedding failed — BM25 fallback still active */ }
+          ragStatus = "ready";
+          rerenderApp();
+        } catch {
+          ragStatus = "bm25";
+          rerenderApp();
+        }
       })();
     }
 
@@ -1570,7 +1584,8 @@ async function main(): Promise<void> {
 
     const modelId = routing?.modelId;
     const runtimeLabel = routing?.runtime ?? "local";
-    render(createElement(App, {
+
+    const buildAppProps = () => ({
       store,
       onSubmit,
       onInterrupt,
@@ -1585,9 +1600,13 @@ async function main(): Promise<void> {
       skills,
       runtimeLabel,
       version: APP_VERSION,
+      ragStatus,
       ...(modelId !== undefined ? { modelId } : {}),
       ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
-    }));
+    });
+
+    const { rerender } = render(createElement(App, buildAppProps()));
+    rerenderApp = () => rerender(createElement(App, buildAppProps()));
     return;
   }
 

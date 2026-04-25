@@ -4,7 +4,7 @@ import type { AppState, Store } from "@nexus-v1/state-store";
 import type { PermissionScope } from "@nexus-v1/permission-pipeline";
 import { setTheme, currentThemeName, THEME_NAMES, type ThemeName } from "@nexus-v1/design-system";
 import { TopBar } from "./ui/TopBar.js";
-import { BottomBar } from "./ui/BottomBar.js";
+import { BottomBar, type RagStatus } from "./ui/BottomBar.js";
 import { Prompt } from "./ui/Prompt.js";
 import { IdleScreen } from "./ui/IdleScreen.js";
 import { MessagesPane } from "./ui/MessagesPane.js";
@@ -25,6 +25,7 @@ type AppProps = {
   version?: string;
   availableModels?: ModelOption[];
   contextLengthTokens?: number;
+  ragStatus?: RagStatus;
   skills?: Skill[];
   onSubmit(text: string, mode: QueryMode, skillPrompt?: string): Promise<void>;
   onInterrupt(): void;
@@ -68,6 +69,7 @@ export function App({
   version,
   availableModels = [],
   contextLengthTokens,
+  ragStatus,
   skills = [],
   onSubmit,
   onInterrupt,
@@ -336,7 +338,7 @@ export function App({
       </Box>
 
       <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} activeSkill={activeSkill?.name} />
-      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} />
+      <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} {...(ragStatus !== undefined ? { ragStatus } : {})} />
     </Box>
   );
 }

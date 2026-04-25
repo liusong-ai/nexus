@@ -63,11 +63,14 @@ function ReviewKeys(): React.JSX.Element {
   );
 }
 
+export type RagStatus = "off" | "bm25" | "embedding" | "ready";
+
 type Props = {
   state: AppState;
   submitting: boolean;
   messageCount: number;
   contextLengthTokens?: number;
+  ragStatus?: RagStatus;
 };
 
 // ~4 chars per token average for mixed Chinese/English/code content.
@@ -99,7 +102,14 @@ function CtxBar({ pct, tokens }: { pct: number; tokens: number }): React.JSX.Ele
   );
 }
 
-export function BottomBar({ state, submitting, messageCount, contextLengthTokens }: Props): React.JSX.Element {
+function RagBadge({ status }: { status: RagStatus }): React.JSX.Element | null {
+  if (status === "off") return null;
+  const label = status === "ready" ? "rag:vec" : status === "embedding" ? "rag:…" : "rag:bm25";
+  const color = status === "ready" ? theme.success : status === "embedding" ? theme.warn : theme.fgDim;
+  return <Text color={color}>{label}</Text>;
+}
+
+export function BottomBar({ state, submitting, messageCount, contextLengthTokens, ragStatus }: Props): React.JSX.Element {
   const { stdout } = useStdout();
   const width = stdout.columns ?? 80;
   const mode = deriveMode(state, submitting);
@@ -119,7 +129,10 @@ export function BottomBar({ state, submitting, messageCount, contextLengthTokens
           {mode === "approval" && <ApprovalKeys />}
           {mode === "review" && <ReviewKeys />}
         </Box>
-        <CtxBar pct={ctxPct} tokens={ctxTokens} />
+        <Box gap={2}>
+          {ragStatus !== undefined && ragStatus !== "off" && <RagBadge status={ragStatus} />}
+          <CtxBar pct={ctxPct} tokens={ctxTokens} />
+        </Box>
       </Box>
     </Box>
   );
