@@ -471,6 +471,18 @@ function reduce(state: AppState, event: QueryEvent): AppState {
         review: nextReview
       };
       }
+    case "system.notice": {
+      if (event.payload.code !== "context.compressed") return state;
+      // Trim store messages when engine compresses its internal conversation.
+      // Keep all system role messages + the last 8 user/assistant messages (4 turns).
+      const CTX_KEEP_TURNS = 8;
+      const systemMsgs = state.messages.filter((m) => m.role === "system");
+      const convMsgs = state.messages.filter((m) => m.role !== "system").slice(-CTX_KEEP_TURNS);
+      return {
+        ...state,
+        messages: [...systemMsgs, ...convMsgs]
+      };
+    }
     default:
       return state;
   }

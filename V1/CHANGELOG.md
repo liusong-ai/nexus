@@ -7,6 +7,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.2] - 2026-04-24
+
+### Fixed
+
+#### Ctx 压缩 UI 同步（ctx bar 不再长期红色 100%）
+
+- `compressConversation` 改为 async generator，压缩完成后 yield `system.notice { code: "context.compressed" }`
+- `state-store` reducer 新增 `"system.notice"` case：接收到压缩事件后裁剪 `state.messages`
+  - 保留所有 `system` role 消息 + 最近 8 条 `user`/`assistant` 消息（4 轮对话）
+  - `BottomBar` 重新计算 `messageChars` 后 ctx% 自动回落到正常水位
+- `createQueryEngine` 调用侧新增 `contextLengthTokens` 传参（从 `kernel.container.config` 读取）
+  - 引擎内部 `CTX_WINDOW_CHARS` 现在正确使用用户配置的 context 长度，不再硬编码 32k
+
+---
+
 ## [1.7.0] - 2026-04-24
 
 ### Added

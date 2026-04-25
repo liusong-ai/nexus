@@ -1394,7 +1394,8 @@ async function main(): Promise<void> {
         policyMode: "interactive",
         permissionOverrides: approvalController.listOverrides(),
         resolvePermission: (request, initial) => approvalController.request(request, initial),
-        ...(projectContext !== undefined ? { projectContext } : {})
+        ...(projectContext !== undefined ? { projectContext } : {}),
+        ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
       });
 
       const effectiveText = skillPrompt

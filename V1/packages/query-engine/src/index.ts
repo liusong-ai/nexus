@@ -26,6 +26,7 @@ export type QueryExecutionContext = {
   policyMode?: PolicyMode;
   permissionOverrides?: readonly PermissionOverride[];
   projectContext?: string | undefined;
+  contextLengthTokens?: number | undefined;
   resolvePermission?: (
     request: PermissionRequest,
     initial: PermissionResolution,
@@ -695,13 +696,13 @@ export function createQueryEngine(
       };
 
       // Context window management: compress when conversation exceeds 80% of the
-      // estimated local model window (~8k tokens = 32k chars).
-      const CTX_WINDOW_CHARS = 32_000;
+      // configured context window (default 8k tokens = 32k chars at ~4 chars/token).
+      const CTX_WINDOW_CHARS = (context.contextLengthTokens ?? 8_000) * 4;
       const CTX_COMPRESS_AT = Math.floor(CTX_WINDOW_CHARS * 0.80);
       // Keep system prompt + this many recent messages after compression.
       const CTX_KEEP_RECENT = 4;
 
-      const compressConversation = async (): Promise<void> => {
+      const compressConversation = async function* (): AsyncGenerator<QueryEvent> {
         const systemMsg = conversation[0]!;
         const recentMsgs = conversation.slice(-CTX_KEEP_RECENT);
         const toSummarize = conversation.slice(1, conversation.length - CTX_KEEP_RECENT);
@@ -733,6 +734,11 @@ export function createQueryEngine(
         }
 
         conversation.splice(0, conversation.length, systemMsg, { role: "user", content: summaryContent }, ...recentMsgs);
+        yield createEvent(
+          "system.notice",
+          { timestamp: now(), traceId, sessionId, taskId, sequence: next(), source: "query-engine" },
+          { message: `Context auto-compressed: kept last ${CTX_KEEP_RECENT} messages.`, code: "context.compressed" }
+        );
       };
 
       for (let round = 0; round < maxRounds; round += 1) {
@@ -744,7 +750,7 @@ export function createQueryEngine(
         const conversationChars = conversation.reduce((sum, m) => sum + m.content.length, 0);
         if (conversationChars > CTX_COMPRESS_AT && conversation.length > CTX_KEEP_RECENT + 2) {
           yield emitState(meta, now, next, lastState, "classifying", "Context window full — compressing…");
-          await compressConversation();
+          yield* compressConversation();
           yield emitState(meta, now, next, "classifying", "acting", "Context compressed — continuing");
           lastState = "acting";
         }
