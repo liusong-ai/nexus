@@ -150,7 +150,7 @@ V1 首阶段不建议完整实现远程多 agent。
 
 配套文档：
 
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/tool-system.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/services-layer.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/tool-system.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/services-layer.v1.zh-CN.md`

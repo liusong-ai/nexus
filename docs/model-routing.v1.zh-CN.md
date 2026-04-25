@@ -362,8 +362,8 @@ debug/disclosure 下可展示：
 
 配套文档：
 
-- `V1/docs/project-background.v1.zh-CN.md`
-- `V1/docs/product-plan.v1.zh-CN.md`
-- `V1/docs/services-layer.v1.zh-CN.md`
-- `V1/docs/multi-agent-orchestration.v1.zh-CN.md`
-- `V1/docs/task-state.v1.zh-CN.md`
+- `docs/project-background.v1.zh-CN.md`
+- `docs/product-plan.v1.zh-CN.md`
+- `docs/services-layer.v1.zh-CN.md`
+- `docs/multi-agent-orchestration.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`

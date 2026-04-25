@@ -320,9 +320,9 @@ debug trace：
 
 V1 开始前，建议再补三份配套文件：
 
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
 
 这样设计系统、事件协议、状态机、权限语义会形成一套完整的 V1 基础规范。
 

@@ -142,7 +142,6 @@ Goal:
 
 Current strategy:
 
-- Keep V1 planning inside this repository for now
-- Use the current Nexus codebase as a reference implementation
-- Build the new V1 codebase incrementally under `V1/`
-- Extract to a dedicated repository later when the architecture and contracts are stable
+- V1 TypeScript rewrite is now the main project at the repository root
+- Python V0 codebase preserved in `archive/` for reference
+- V1 is production-ready as a standalone release

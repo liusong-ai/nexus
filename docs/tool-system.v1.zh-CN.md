@@ -310,7 +310,7 @@ Agent tool 不是普通工具的简单变种，必须额外声明：
 
 本文件配套：
 
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/review-model.v1.zh-CN.md`
-- `V1/docs/sandbox-model.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/review-model.v1.zh-CN.md`
+- `docs/sandbox-model.v1.zh-CN.md`

@@ -392,9 +392,9 @@ V1 应区分：
 
 本文件与以下文档配套：
 
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/design-system.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/design-system.v1.zh-CN.md`
 
 关系如下：
 

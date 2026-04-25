@@ -154,6 +154,6 @@ messages / history / review 必须支持：
 
 配套文档：
 
-- `V1/docs/design-system.v1.zh-CN.md`
-- `V1/docs/state-store.v1.zh-CN.md`
-- `V1/docs/task-state.v1.zh-CN.md`
+- `docs/design-system.v1.zh-CN.md`
+- `docs/state-store.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`

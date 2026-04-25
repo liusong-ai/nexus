@@ -1,527 +1,697 @@
-# Changelog
+# V1 Changelog
 
-All notable changes to Nexus are documented here.
+All notable changes to the Nexus V1 project are documented here.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.8.1] - 2026-04-24
+
+### Changed
+
+#### RAG 增量缓存更新
+
+- `CacheMeta` 新增 `fileMtimes: Record<string, number>` —— 按文件粒度记录 mtime，替代全局 `builtAt` 失效策略（`CACHE_VERSION` 升至 3）
+- `saveIndexCache`：存档时对每个被索引的文件做 `fs.stat`，快照其 mtime
+- `loadIndexCache`：
+  - 对比当前文件 mtime 与缓存记录，识别变更/新增/删除文件（`affectedFiles`）
+  - 若无变化：全量缓存命中，直接读 `vectors.bin`，零网络请求
+  - 若有变化：保留未受影响文件的 chunk 及对应向量，对变更文件重新 chunk，重新分配 ID，重建 BM25；新 chunk 标记为待嵌入
+- `embedIndex`：从 `index.vectors.length` 处开始，仅 embed 尚未有向量的 chunk（支持增量补嵌）
+- CLI 触发条件：从 `!ragIndex.vectors` 改为 `vectors.length < chunks.length`，支持部分向量场景
+
+**效果**：修改 1 个文件后重启，仅重新 embed 该文件的 chunk（通常 < 10 秒），其余向量直接复用，无需全量重建。
+
+---
+
+## [1.8.0] - 2026-04-24
 
 ### Added
 
-#### V1 Project Kickoff
-- Added a dedicated repository-root `V1/` workspace for the TypeScript-first rewrite instead of continuing the next-generation architecture inside the legacy Python package tree
-- Created a full `V1/docs/` planning set covering product plan, background, design system, event protocol, task state, permission model, bootstrap/runtime, tool system, state store, services layer, terminal UI architecture, review model, plugin SDK, multi-agent orchestration, sandbox model, model routing, ADR index, and implementation roadmap
-- Added the initial V1 monorepo scaffold with `apps/cli` and the first set of core `packages/*` directories and TypeScript workspace configuration
-- Extended the V1 workspace with the first interactive React + Ink terminal shell, including a local composer buffer, Enter-to-submit query flow, state-store wiring, and Bun-first CLI scripts for `doctor`, `models`, `ping`, and `tui`
-- Extended the V1 workspace with the first bottom-layer agent loop:
-  - `tool-runtime` registry and execution reports
-  - `permission-pipeline` policy evaluation
-  - explicit `/tool ...` parsing in `query-engine`
-  - review-change emission
-  - interactive `Y / N` approval handling in the TUI
-  - minimal `A / R` review actions for newly created file changes
-- Extended the V1 core with the next real tool/runtime slice:
+#### RAG Phase C：原生 TypeScript RAG 系统
+
+新增 `@nexus-v1/rag-index` 包，提供完整的本地 RAG 能力，不依赖任何 Python 服务。
+
+**新包 `V1/packages/rag-index/`**
+
+- `collectFiles(root)`：递归收集工作区代码文件（跳过 node_modules / .git / dist 等，支持 30+ 扩展名，上限 3000 文件）
+- `chunkFile(rel, content, startId)`：60 行窗口 / 10 行重叠，生成带行号的 `RagChunk`
+- `buildBm25(chunks)`：BM25 倒排索引（Map<term, Map<chunkId, tf>>），camelCase / snake_case 拆词
+- `buildRagIndex(root)`：全量扫描 + BM25 构建，纯同步、无网络依赖
+- `createEmbedFn(config)`：调用 LM Studio `/v1/embeddings` 接口（OpenAI 兼容格式）
+- `embedIndex(index, embed, modelId)`：批量 32 个 chunk，后台异步嵌入，不阻塞启动
+- `saveIndexCache` / `loadIndexCache`：磁盘持久化（`meta.json` + `chunks.json` + 二进制 `vectors.bin`），mtime 检测自动失效
+- `retrieveChunks(index, query, topK, embed?)`：优先余弦相似度检索，fallback BM25
+- `formatChunksForPrompt(chunks, maxChars)`：格式化为 `// file:line-line\ncode` 块，注入系统 prompt
+
+**CLI 集成（`apps/cli`）**
+
+- 启动时加载/构建 RAG 索引（先尝试磁盘缓存，缓存失效则重建 BM25 索引）
+- 若配置了 LM Studio 嵌入模型（默认 `text-embedding-nomic-embed-text-v1.5`），后台异步生成向量并持久化
+- 每次用户提问前检索 Top-8 相关 chunk，注入系统 prompt `# Relevant Code (semantic search)` 节
+- 支持通过 `embeddingModelId` 字段配置自定义嵌入模型 ID
+
+**查询引擎**
+
+- `QueryExecutionContext` 新增 `ragContext?: string` 字段
+- `buildSystemPrompt` 将 RAG 检索结果注入 prompt（优先余弦，fallback BM25）
+
+### Changed
+
+- `services` 包 `RuntimeConfigDocument` 新增 `embeddingModelId?: string` 配置字段
+- 路线图更新：Phase C 状态从"规划中"更新为"已实施"
+
+---
+
+## [1.7.5] - 2026-04-24
+
+### Added
+
+#### RAG Phase A：Workspace Map 注入
+
+- TUI 启动时调用 `buildWorkspaceMap(cwd)` 递归扫描当前工作目录，生成结构化文件树（含文件大小）
+  - 自动跳过 `node_modules` / `.git` / `dist` / `.next` / `build` / `__pycache__` 等噪音目录
+  - 目录优先、文件次之，各自字母排序
+  - 字符预算上限 8000 字符 / 最大深度 6 层，超出自动截断
+- `QueryExecutionContext` 新增 `workspaceMap?: string` 字段
+- `buildSystemPrompt` 将 workspace map 注入系统 prompt（`# Workspace File Map` 节），紧接在工具列表之后
+- `createQueryEngine` 调用侧透传 `workspaceMap`
+
+**效果**：模型启动即知晓完整项目结构，可直接 `file.read` 目标文件，不再盲目 `file.grep` / `workspace.list` 探索，显著减少无效轮数。
+
+### Changed
+
+- 路线图更新：确认 V1 定位为**独立发行版**，不依赖 Python 后端
+  - RAG Phase C（原生 TS RAG）优先级提升为 P0
+  - RAG Phase B（Python API 桥接）降级为可选过渡方案
+
+---
+
+## [1.7.4] - 2026-04-24
+
+### Fixed
+
+#### 工具输出架构重构（模型可见内容与 UI 展示分离）
+
+- `ToolResult` 新增 `output?: string` 字段，专门供模型在对话上下文中读取；`summary` 保持简短，仅用于右侧工具面板展示
+- 引擎优先使用 `execution.result.output ?? summary` 注入对话，上限从 3000 字符提升到 **20,000 字符**
+- `file.read`：`summary = "Read X (N chars)"`，`output = 完整文件内容`（引擎按 20k 截断）
+- `workspace.list`：`summary = "Listed . (N entries)"`，`output = 按行列出所有条目`
+- `workspace.describe`：`summary = "Workspace root: /..."`, `output = 包含完整条目列表`
+- `file.grep`：`summary = "Found N match(es)"`，`output = 最多 100 条匹配行（path:line: text）`
+- `shell.run`：`summary = "Command completed/failed: ..."`, `output = 完整 stdout + stderr`
+
+---
+
+## [1.7.3] - 2026-04-24
+
+### Fixed
+
+#### 工具结果内容注入（P0 — 模型无法读取文件）
+
+- `file.read` summary 现在包含实际文件内容（最多 6000 字符，超出自动截断并提示使用 file.grep）
+  - 修复前：模型只能看到 `"Read index.html (721 chars)."` → 不知道内容 → 不断 grep → 耗尽轮数
+  - 修复后：模型直接在 tool result 中读到文件内容，可正常创建/修改文件
+- `workspace.list` summary 现在列出所有可见条目（`./: file1  dir/ file2`）
+- `file.grep` summary 现在包含最多 30 条匹配行（`path:line: content`）
+
+#### TrustGate UX
+
+- 默认选中项从 "session only" 改为 "Trust permanently"：首次访问目录时直接按 Enter 即可永久信任，不再每次重启都弹确认框
+- TrustGate unmount 时调用 Ink 的 `clear()` 方法正确擦除渲染内容，并用 `\x1b[3J\x1b[2J\x1b[H` 清除 scrollback
+
+---
+
+## [1.7.2] - 2026-04-24
+
+### Fixed
+
+#### Ctx 压缩 UI 同步（ctx bar 不再长期红色 100%）
+
+- `compressConversation` 改为 async generator，压缩完成后 yield `system.notice { code: "context.compressed" }`
+- `state-store` reducer 新增 `"system.notice"` case：接收到压缩事件后裁剪 `state.messages`
+  - 保留所有 `system` role 消息 + 最近 8 条 `user`/`assistant` 消息（4 轮对话）
+  - `BottomBar` 重新计算 `messageChars` 后 ctx% 自动回落到正常水位
+- `createQueryEngine` 调用侧新增 `contextLengthTokens` 传参（从 `kernel.container.config` 读取）
+  - 引擎内部 `CTX_WINDOW_CHARS` 现在正确使用用户配置的 context 长度，不再硬编码 32k
+
+---
+
+## [1.7.0] - 2026-04-24
+
+### Added
+
+#### Skill 系统（从旧 Python Nexus 迁移）
+
+- 新增 `apps/cli/src/skills.ts`：skill 加载器
+  - 解析 `.md` 文件 YAML 前置元数据（name / description / persona / tags / expose）
+  - 支持内置目录（打包二进制侧 `skills/builtin/`）+ 用户自定义目录（`~/.config/nexus-v1/skills/`）
+  - 编译二进制模式下通过 `process.execPath` 定位 skills 目录（绕过 Bun 虚拟文件系统 `$bunfs/root`）
+- 内置 skills：engineering（6）/ architect（3）/ qa（3）/ product（2）
+  - 新增通用高级工程师 skill：`engineer`（以资深工程师视角处理任意工程问题）
+- **Skill 二级子菜单 UX**：
+  - 输入 `/` 只显示内置命令 + `/skill` 入口，不再把全部 skill 混入顶层列表
+  - 选中 `/skill` → 输入框自动变为 `/skill `，补全列表切换为 skill 子列表
+  - 输入 `/skill co` → 过滤出 `code-review` 等，选中即激活
+  - `[skill-name]` 模式：输入框前缀显示激活的 skill，Esc 取消
+
+#### Workspace 信任确认流程
+
+- 新增 `apps/cli/src/trust.ts`：信任目录持久化模块
+  - `isTrusted(dir)` — 检查目录是否在信任列表
+  - `trustDir(dir)` — 写入 `~/.config/nexus-v1/trusted-dirs.json`
+- 新增 `apps/cli/src/ui/TrustGate.tsx`：启动时信任确认界面
+  - 选项：session 信任（本次会话，不保存）/ 永久信任（写配置）/ 退出
+  - ↑↓ 导航，Enter 确认，Esc 退出
+- TUI 启动时自动检查 `process.cwd()` 是否受信任，未信任则先显示确认界面
+
+#### nexus.md 项目记忆
+
+- TUI 启动时读取当前工作目录的 `nexus.md`
+- 内容作为 `# Project Context` 追加到系统 prompt 末尾，每轮对话均保持注入
+- 文件不存在时静默跳过，由用户手动创建维护（只读，不自动创建）
+- `QueryExecutionContext` 新增 `projectContext?: string` 字段
+
+#### file.write Heredoc 格式
+
+- `parseToolInvocation` 支持新的 heredoc 格式，彻底规避 JSON 转义失败问题：
+  ```
+  /tool file.write {"path": "index.html"}
+  <<<NEXUS
+  ...原始文件内容，无需任何转义...
+  NEXUS>>>
+  ```
+- 系统 prompt 更新：**强制要求**模型对所有多行文件写入使用 heredoc 格式
+- 旧 JSON 单行格式仍然支持（向后兼容）
+
+#### init 向导扩展
+
+- 新增 context 窗口大小配置步骤（2k→256k，9 档预设）
+- 新增 stream idle timeout 配置步骤（15/30/45/60/90/120s，6 档预设）
+- `RuntimeConfigDocument` / `ResolvedConfig` 新增 `contextLengthTokens` 字段
+- `BottomBar` ctx 进度条动态显示 `ctx/Nk`（如 `ctx/256k`）
+- init 完成后自动 clear 屏幕再启动 TUI
+
+### Fixed
+
+#### file.write 失败自动重试
+
+- `runToolInvocation`：`file.write` / `file.str_replace` 失败时等待 1 秒后自动重试一次
+- 重试成功则继续正常 `tool.result` 流程，LLM 感知不到失败；重试仍失败才上报
+- 根本原因：长时间模型生成（数十分钟）后的瞬时 I/O 失败不应强迫 LLM 重新生成内容
+
+#### 流式输出稳定性
+
+- 取消"整体请求超时"（300s）：只要 HTTP 响应已建立，取消 AbortController
+- 新增 per-token 空闲超时（`STREAM_IDLE_TIMEOUT_MS`，默认 45s）：只在 token 停止产生时触发
+- `MessagesPane` 流式显示时只展示末尾 8 行（`STREAM_TAIL_LINES`），长行从尾部截断保留最新内容
+- 右侧 tool pane 使用 `flexShrink={0}` + 固定宽度，防止长行把 pane 挤出屏幕
+
+#### 构建管线
+
+- `bun run install-local` / `bundle` 现在自动同步 `apps/cli/src/skills/` → 二进制同级目录
+- `copy-assets` 脚本同步 skills 目录到 `dist/`，开发模式（`bun run tui`）也不需要手动复制
+
+### Changed
+
+- `TopBar`：右上角显示当前模式 `[chat]` / `[plan]` / `[agent]`（accent 色）
+- `IdleScreen`：显示当前工作目录路径
+- `MessagesPane` 流式消息折叠行数（`STREAM_TAIL_LINES = 8`）、完成消息折叠行数（`COLLAPSE_LINES = 10`）
+
+---
+
+## [1.6.0] - 2026-04-24
+
+### Added
+
+#### TUI 会话持久化（Phase 6 P0-C）
+
+- 新增 `apps/cli/src/sessions.ts`：会话序列化/反序列化模块
+  - `generateSessionId()` — 每次 TUI 启动生成唯一会话 ID
+  - `saveSession(id, messages)` — 序列化写入 `~/.local/share/nexus-v1/sessions/{id}.json`，从首条用户消息提取标题
+  - `loadLastSession()` — 读取最近修改的会话文件
+  - `listSessions(limit)` — 按 `updatedAt` 降序返回最多 N 条历史
+- TUI 启动时自动恢复上次会话内容（所有消息标记 `completed: true`）
+- 每次 `onSubmit` 完成后自动保存（不阻塞流式输出）
+- 新增 `/sessions` 斜线命令：将最近 10 条会话以系统消息形式注入消息区
+
+#### Review Pane 全屏重构
+
+- `ReviewPane` 完整重写：
+  - 使用 `useStdout()` 获取终端实际行数，diff 视口动态适应终端高度
+  - 显示文件完整 diff（不再截断），无 unified diff 时退回 afterText 以 `+` 前缀展示
+  - 新增虚拟滚动：`j`/`k` 按行滚动 diff 内容，右上角显示滚动百分比
+  - `[`/`]` 切换文件并重置滚动偏移
+  - diff 视图内显示完整文件路径
+- `BottomBar` 审阅模式快捷键更新为 `j/k scroll · [/] file · a/r selected · A/R all`
+
+#### Thinking Stream 状态行
+
+- `AssistantTurn` 流式输出时顶部显示 `THINKING — ~N tokens · X.Xs`（token 数以 4 chars/token 估算）
+- 流式完成后状态行消失，显示完整消息文本
+
+#### 工具执行计时
+
+- `ToolCallEntry` 新增 `startedAt: string`（来自 `tool.call` 事件时间戳）和 `completedAt?: string`（来自 `tool.result` / `tool.failed`）
+- `ToolCard` pending 期间实时显示 elapsed 秒数；完成后显示总耗时（`Xms` 或 `X.Xs`）
+- 新增 `useElapsed(active)` hook（100ms 精度）
+
+#### IdleScreen & Prompt 优化
+
+- `IdleScreen` 快速命令列表更新为实际可用命令：`/chat` `/agent` `/plan` `/theme` `/sessions` `/clear` `/help`
+- `Prompt` 简化：去掉模式徽章和 round 边框，改为无边框 `❯ ask, plan, agent, or type /`
+
+### Fixed
+
+#### 工具死循环防护
+
+- `query-engine` 新增 `MAX_TOTAL_TOOL_CALLS = 25` 硬上限：任务内累计工具调用超过 25 次直接终止，避免 LM Studio token 数飙升至数万导致 TUI 卡死
+- 工具结果注入对话上下文前截断至 `MAX_TOOL_SUMMARY_CHARS = 3000`，附加 `[... truncated N chars]` 提示，防止大文件读取撑爆 context window
+
+#### 长消息折叠
+
+- `AssistantTurn` 对非最近 2 条的已完成消息超过 10 行时折叠，显示前 10 行 + `··· N more lines ···`，解决代码输出污染消息区问题
+
+---
+
+## [1.5.0] - 2026-04-23
+
+### Added
+
+#### IDE Bridge / API Server（Phase 5）
+
+- 新增 `apps/api` 包：Bun HTTP 服务器，将 V1 查询引擎封装为 VS Code 扩展兼容的 REST+SSE API
+- 默认监听 `http://localhost:7860`，可通过 `NEXUS_API_PORT` 环境变量覆盖
+- 新增 `bun run serve` 根脚本启动 API 桥接服务
+
+**HTTP 端点**
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/v1/health` | 服务健康检查，返回版本、运行时配置 |
+| GET | `/v1/models` | 列出已配置运行时中可用的模型 |
+| GET | `/v1/nexus/probe` | 探测所有运行时模型的可达性 |
+| POST | `/v1/nexus/chat` | Chat 模式：SSE 流，OpenAI-compatible delta 格式 |
+| POST | `/v1/nexus/agent` | Agent 模式：SSE 流，V1 QueryEvent 格式 |
+| POST | `/v1/nexus/plan` | Plan 模式：SSE 流，V1 QueryEvent 格式 |
+| POST | `/v1/nexus/cancel` | 中止当前任务 |
+| POST | `/v1/nexus/approve` | 批准/拒绝待审批工具调用 |
+| POST | `/v1/nexus/review/apply` | 应用最近一次 review 的文件变更 |
+| POST | `/v1/nexus/review/revert` | 撤销最近一次 review 的文件变更 |
+| GET | `/v1/projects/health` | 项目路径健康检查（旧版 VS Code 扩展兼容） |
+
+**设计要点**
+
+- `workspace_root` 从请求体中读取，用于构建每请求的内核，工具操作限制在该目录内
+- `require_approval: true` 时使用 `interactive` 权限策略，等待 `/v1/nexus/approve`；否则使用 `auto`
+- Chat 模式 SSE 格式与旧版 VS Code 扩展兼容（`choices[0].delta.content`）
+- Agent/Plan 模式直接发送 V1 QueryEvent JSON，VS Code 扩展需升级以处理新事件类型
+- 所有响应附加 CORS 头，支持 VS Code webview 直接请求
+
+---
+
+## [1.4.0] - 2026-04-23
+
+### Fixed
+
+#### 工具调用对话格式修复（关键）
+
+- Query Engine 工具结果注入方式从 `role: "tool"` 改为 `role: "user"` + `[tool-result: toolname]` 前缀
+- 原因：OpenAI 格式的 `role: "tool"` 必须配合 `tool_calls` 数组使用，本地模型（LM Studio / Ollama）收到无 `tool_call_id` 的 tool 消息时会静默丢弃，导致模型在第 2 轮生成空响应、任务提前结束
+- loop-detected / tool-error 注入同步修改为 `role: "user"`
+- System Prompt CRITICAL RULES 重写：明确"有任务未完成时继续调工具"、"文件编辑必须先 read 再 write"的工作流
+
+#### OpenAI-compatible 网关修复
+
+- `stream()` 原先调用 `complete(stream: false)` 等待完整响应，改为真正的 SSE 流式解析（`stream: true`）
+- 新增 5 分钟 fetch 超时（`AbortController`），解决本地大模型推理慢时 LM Studio 服务端超时断连问题
+- `complete()` 同步新增 `AbortSignal.timeout(300_000)`
+
+### Added
+
+#### TUI 动画
+
+- 新增 `apps/cli/src/ui/hooks.ts`：`useSpinner(active, fps)` + `useBlink(active, ms)` 两个动画 hook
+- `AssistantTurn`：流式输出时光标 `▋` 以 530ms 周期闪烁
+- `ToolCard`：工具执行中时静态 `●` 替换为 braille spinner（`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`，12fps）
+- `ActivityStrip`：提交期间最新条目前追加 braille spinner 旋转前缀
+
+#### 右侧 Task Panel
+
+- 新增 `apps/cli/src/ui/TaskPanel.tsx`：固定 28 字符宽右侧面板
+- 显示当前任务 lifecycle（active 时 spinner，completed/failed 时 glyph）和任务标题
+- subtask 列表移入 Task Panel（running 子任务同样有 spinner）
+- 主布局从纯垂直改为左右双栏（主列 `flexGrow=1` + 右侧 `TaskPanel`），有消息时显示
+- 移除内联 `SubtaskStrip`，统一由 Task Panel 承载
+
+#### Esc 中断流式输出
+
+- `App.tsx` 新增 `onInterrupt()` prop，Esc 键检测提到 `if (submitting) return` 之前
+- 流式输出期间按 Esc：调用 `generator.return()` 优雅终止 AsyncGenerator，`setSubmitting(false)` 恢复输入
+- `index.ts` 用 `currentGenerator` ref 跟踪当前运行的 generator
+
+#### `<think>` 推理链过滤
+
+- `createOpenAICompatibleGateway` 新增 `makeThinkFilter()`：SSE 流式状态机过滤 `<think>...</think>` 块
+- Qwen3 / DeepSeek-R1 等推理模型的思维链内容不再出现在消息面板，"thinking…" 动画期间正好对应模型思考阶段
+- `complete()` 的非流式路径同步新增 `stripThinkBlocks()` 正则过滤
+
+---
+
+## [1.3.0] - 2026-04-23
+
+### Added
+
+#### TUI 补全
+
+- 新增 `apps/cli/src/ui/SubtaskStrip`：子 Agent 运行状态面板（◌ running / ✓ completed / ✗ failed），`agent.delegate` 执行期间实时更新
+- 新增 `apps/cli/src/ui/HelpPane`：`/help` 斜线命令触发快捷键参考面板（Slash Commands / Approval / Review / Global），任意键关闭
+- `/help` 从"转发给模型"改为 TUI 层直接处理，显示本地键盘参考
+
+#### BottomBar ctx 进度条
+
+- ctx 显示从文字百分比升级为图形进度条：`ctx ████░░░░░░░░ 30%`
+- 进度条宽度 12 格，`█` / `░` 字符，三色状态：
+  - `< 70%` → accent（蓝）
+  - `70–89%` → warn（黄）
+  - `≥ 90%` → danger（红）
+- ctx 计算从 `messageCount / 20` 改为实际消息字符数 / 32000（系统提示开销 +1500 chars）
+
+#### Context 自动压缩
+
+- Query Engine 在每轮开始前检测 conversation 字符数
+- 超过 80%（25600 chars）时自动触发压缩：
+  - 保留：system prompt + 最近 4 条消息
+  - 对旧消息调用模型生成 4–6 句摘要
+  - 失败时回退到静态截断提示
+  - TUI 显示 `classifying · Context window full — compressing…`
+- `CTX_WINDOW_CHARS = 32_000`，`CTX_KEEP_RECENT = 4`，常量可调整
+
+#### 工具循环检测
+
+- Query Engine 新增指纹追踪：`toolName + 排序后 JSON args` 作为调用指纹
+- 同一指纹第二次出现时：跳过执行，注入 `[loop-detected]` 消息强制模型直接回答
+- 根本解决"相同工具相同参数重复调用导致 `tool-loop-limit`"问题
+
+#### System Prompt 强化
+
+- 新增三条 CRITICAL RULES（加粗，优先于其他规则）：
+  1. 每次工具结果返回后必须回答用户或调用**不同**工具
+  2. 绝对不能用相同参数重复调用同一工具
+  3. 有足够信息时立刻停止调工具写回答
+- 每轮动态注入剩余轮次提示：`Rounds remaining: N. If this is low, write your final answer NOW.`
+- 示例更新，包含 `file.grep` 用法
+
+#### CLI 工具链
+
+- 新增 `nexus init`：交互式首次配置向导
+  - Step 1：选择 runtime（LM Studio / Ollama / OpenAI / OpenAI-compatible / MLX）
+  - Step 2：配置 Base URL / API Key（含探测提示）
+  - Step 3：probe 运行时 → 列出可用模型 → 选择默认模型
+  - 输出 `~/.config/nexus-v1/runtime.json`
+- 新增 `nexus --help` / `nexus help` / `nexus -h`：显示命令列表
+- Config 搜索路径新增 `~/.config/nexus-v1/runtime.json`（用户级，优先于 cwd 相对路径）
+- 无配置启动时友好提示引导用户执行 `nexus init`
+- `nexus` 系统命令注册至 `~/.local/bin/nexus`（替换旧 Python CLI）
+
+#### 打包与分发
+
+- 新增 `bun run bundle`：编译独立可执行二进制 `bin/nexus`（macOS arm64，~61MB，无需 Bun/Node 环境）
+- 新增 `bun run install-local`：一键 bundle + 安装到 `~/.local/bin/nexus`
+- 新增 `stubs/react-devtools-core` workspace 包（ink dev 依赖生产构建 stub）
+- `bin/nexus` 加入 `.gitignore`
+
+### Changed
+
+- `BottomBar` props：ctx 计算逻辑内移，不再依赖外部 `messageCount` 做进度估算
+- `App.tsx`：新增 `showHelp` 状态，`/help` 命令在 TUI 层拦截，不转发给模型
+- `query-engine` tool loop：`buildSystemPrompt` 新增 `roundsLeft` 参数，每轮动态更新系统提示
+- `README.md`：全量重写为 TUI 操作手册（快速入门 / CLI 命令 / TUI 键盘参考 / 工具列表 / 打包分发）
+
+---
+
+## [1.2.0] - 2026-04-23
+
+### Added
+
+#### TUI 完整界面还原
+- 新增 `packages/design-system`：midnight 主题完整 token（bg/fg/accent/success/warn/danger/addition/deletion 等）+ glyph 词汇表（❯ ◌ ◇ ● ✓ ✗ ▲ ⎇ ▋）
+- 新增 `apps/cli/src/ui/TopBar`：NEXUS 标题栏 + 版本 + 项目路径 + ⎇ branch + 模型 ID + 任务状态 + 会话 ID
+- 新增 `apps/cli/src/ui/BottomBar`：上下文自适应快捷键（idle/streaming/approval/review 四态）
+- 新增 `apps/cli/src/ui/Prompt`：模式色彩输入框（chat=cyan / plan=yellow / agent=green）+ 流式占位
+- 新增 `apps/cli/src/ui/IdleScreen`：ASCII NEXUS 欢迎界面 + 快速命令网格
+- 新增 `apps/cli/src/ui/MessagesPane`：用户 / 助手消息 + ToolCard 工具调用卡片（●/✓/✗ 状态）
+- 新增 `apps/cli/src/ui/PermissionGate`：权限审批双边框弹窗（Y/T/S/W/N 五种选项）
+- 新增 `apps/cli/src/ui/ReviewPane`：文件列表 + 12 行 diff 预览（+/- 颜色区分）
+- 新增 `apps/cli/src/ui/ActivityStrip`：任务运行时实时显示最近 2 条 activity 条目
+
+#### Query Engine 增强
+- 新增系统 prompt 动态生成（`buildSystemPrompt`）：包含可用工具列表、调用格式、示例
+- 支持 JSON 格式工具调用：`/tool name {"key": "value"}`，兼容旧空格分隔格式
+- **工具错误恢复**：工具不存在 / 权限拒绝 / 执行失败时，将错误上下文作为 `role: "tool"` 消息回传给模型，继续对话而非直接终止
+- `maxRounds` 按 mode 动态调整：`agent` 模式 8 轮，其余 5 轮
+- 系统 prompt 中加入 `agent.delegate` 示例和使用说明
+
+#### 工具扩展
+- `workspace.list`：列出工作区目录条目
+- `file.grep`：跨工作区文件文本搜索
+- 补全已有工具集：`file.read` / `file.write` / `file.str_replace` / `shell.run`
+
+#### Model Routing 与 Runtime 可用性
+- `selectBestRouting()`：每次 submit 前按 default → 其余顺序探测可用 runtime，结果缓存 30 秒
+- 探测失败时自动 fallback 到下一个可用 runtime，`RoutingDecision.fallbackFrom` 记录来源
+- `runtimeLabel` 动态从实际路由取值
+
+#### 新 Runtime Adapter
+- `createOllamaAdapter()`：使用 Ollama 原生 `/api/chat` 流式 NDJSON + `/api/tags` 模型列表
+- `createMLXAdapter()`：`mlx_lm.server` OpenAI-compat 端点，带 MLX 能力声明（Apple Silicon）
+- `listRuntimeModels` 自动按 runtime kind 分流（Ollama → `/api/tags`，其余 → `/v1/models`）
+
+#### State Store 扩展
+- `ActivityEntry` 类型 + `activityLog`（max 30）：记录 task 状态转换、工具调用、工具结果、错误
+- `SubtaskState` 类型：子任务状态字段就绪（为多 Agent 阶段准备）
+- `ToolCallEntry` 追踪工具调用全生命周期（pending / ok / failed）
+- `task.created` 时重置 `activityLog` 和 `subtasks`
+
+#### Multi-Agent SubAgent 最小闭环
+- `agent.delegate` 工具：主 Agent 可调用 `{"task": "...", "model": "optional-id"}` 将子任务派给子 Agent
+- 子引擎使用隔离 tool registry（不含 `agent.delegate`，防止无限递归）
+- 子引擎运行在 `policyMode: "auto"`（无交互审批）
+- 子 Agent 结果（最多 500 字符）注入主对话继续推进
+
+#### TUI 交互增强
+- 模式切换：`/chat` `/plan` `/agent` 斜线命令
+- 权限审批 scoped allow：`Y`（once）/ `T`（task）/ `S`（session）/ `W`（workspace）/ `N`（deny）
+- Review 逐项操作：`j/k` 导航，`a/r` 处理选中项，`A/R` 处理全组
+- `onClear` 回调重置 store 到初始状态
+
+### Changed
+
+- `App.tsx` 完整重写：`modelId` / `runtimeLabel` / `onClear` prop 接入，模式状态完整线路
+- `query-engine` tool loop：失败路径从"直接 `task.failed`"改为"回传错误上下文，继续轮次"
+- CLI 入口：统一注册 LM Studio / OpenAI-compat / Ollama / MLX 四种 adapter
+
+---
+
+## [1.0.0] - 2026-04-22
+
+### Added
+
+#### V1 Documentation Foundation
+- Created a dedicated `V1/docs/` document set for the new TypeScript-first rewrite
+- Added V1 background, product plan, design system, event protocol, task state, permission model, bootstrap/runtime, tool system, state store, services layer, terminal UI architecture, review model, plugin SDK, multi-agent orchestration, sandbox model, model routing, ADR index, and implementation roadmap documents
+- Added a `V1/docs/README.md` index with reading order and implementation priority
+
+#### V1 Project Structure
+- Created the repository-root `V1/` workspace so the next-generation project can evolve independently from the current Python-based Nexus runtime
+- Added an initial monorepo scaffold:
+  - `V1/apps/cli`
+  - `V1/packages/types`
+  - `V1/packages/event-protocol`
+  - `V1/packages/task-state`
+  - `V1/packages/query-engine`
+  - `V1/packages/tool-runtime`
+  - `V1/packages/permission-pipeline`
+  - `V1/packages/project-routing`
+  - `V1/packages/review-model`
+  - `V1/packages/services`
+  - `V1/packages/design-system`
+- Added root workspace files:
+  - `V1/package.json`
+  - `V1/tsconfig.base.json`
+  - `V1/tsconfig.json`
+  - `V1/.gitignore`
+
+#### V1 Architecture Direction
+- Formalized V1 as a new project rather than an in-place rewrite of the current Nexus codebase
+- Established multi-agent collaboration powered by multiple local LLMs as a first-class V1 differentiator
+- Defined V1 phase ordering so implementation starts from contracts and runtime layers before UI-heavy work
+
+#### Phase 1 Contract Implementation
+- Implemented first-pass TypeScript contracts for:
+  - `types`
+  - `event-protocol`
+  - `task-state`
+  - `permission-pipeline`
+  - `review-model`
+  - `project-routing`
+  - `tool-runtime`
+  - `model-routing`
+- Added a typed `QueryEngine` execution contract and event emission skeleton
+
+#### Phase 2 Runtime Skeleton
+- Added `@nexus-v1/services` runtime contracts:
+  - `ModelGateway`
+  - `ProviderAdapter`
+  - `RuntimeRegistry`
+  - mock gateway factory
+- Added runtime configuration structures and starter config files:
+  - `RuntimeConfigDocument`
+  - `V1/config/runtime.json`
+  - `V1/config/runtime.example.json`
+- Added an OpenAI-compatible adapter skeleton for:
+  - `lmstudio`
+  - `openai-compatible`
+- Added service-layer runtime diagnostics:
+  - model listing
+  - runtime probing
+  - error classification for unreachable/misconfigured runtimes
+- Added bootstrap-time config compatibility:
+  - `V1/config/runtime.json`
+  - fallback import from legacy `config/nexus.yaml` backend settings
+- Added direct `apiKey` support in V1 runtime descriptors for local OpenAI-compatible runtimes such as LM Studio
+- Added `@nexus-v1/bootstrap-runtime`:
+  - bootstrap request
+  - runtime container
+  - runtime kernel
+  - doctor report
+- Extended the V1 CLI skeleton with:
+  - `doctor`
+  - `models`
+  - `ping`
+  - config loading
+  - default runtime selection
+  - mock/real runtime fallback path
+  - runtime model listing
+  - probe-before-ping behavior
+
+#### Build And Validation
+- Removed `baseUrl`-driven TypeScript path resolution in favor of workspace package exports/types resolution
+- Verified the V1 workspace now passes the first `tsc -b` build
+- Exercised the CLI runtime commands:
+  - `doctor`
+  - `models`
+  - `ping`
+- Confirmed the current failure mode for unavailable local runtimes is now surfaced as structured network-unreachable diagnostics rather than raw crashes
+- Standardized the V1 workspace on Bun for local developer commands:
+  - `bun run doctor`
+  - `bun run models`
+  - `bun run ping`
+  - `bun run tui`
+- Confirmed Bun can execute the built CLI end-to-end with current workspace package resolution
+
+#### Phase 3 State Skeleton
+- Added `@nexus-v1/state-store`
+- Added first-pass app/session/task/review store model
+- Added event-driven state reduction for:
+  - session start/restore
+  - task creation/state
+  - assistant message stream
+  - review changes
+- Added a unified focus target enum to support the future TUI shell
+- Added the first React + Ink terminal shell:
+  - header
+  - messages section
+  - review section
+  - composer placeholder
+  - status line
+- Upgraded the TUI shell from static layout to first interactive flow:
+  - local composer input buffer
+  - Enter-to-submit behavior
+  - query execution through `@nexus-v1/query-engine`
+  - store updates driven by emitted query events
+  - live terminal re-render from `state-store`
+- Expanded the TUI shell with:
+  - `Task strip`
+  - `Messages`
+  - `History`
+  - `Review changes`
+  - `Approval`
+
+#### Bottom-Layer Agent Loop
+- Added the first real `tool-runtime` execution chain:
+  - tool registry
+  - permission request model
+  - permission decision
+  - tool execution report
+- Added the first real `permission-pipeline` policy evaluator with:
+  - `readonly`
+  - `interactive`
+  - `auto`
+  - `custom`
+- Extended `query-engine` with the first explicit tool path:
+  - `/tool ...` parsing
+  - `tool.call`
+  - `permission.request / resolved`
+  - `tool.result`
+  - `review.changes`
+- Added initial built-in workspace tools:
+  - `workspace.describe`
+  - `workspace.write-note`
+- Added CLI `run` mode for non-TUI task execution and bottom-layer validation
+- Added the first interactive approval loop in the TUI:
+  - `Y` allows
+  - `N` denies
+- Added the first minimal review loop in the TUI:
+  - `A` accepts review changes
+  - `R` reverts newly-created file changes
+- Extended the real tool layer with:
   - `file.read`
   - `file.write`
   - `file.str_replace`
   - `shell.run`
-- Extended the V1 review layer from passive metadata into filesystem-backed apply/revert actions for file-change reviews
-- Extended the V1 permission layer with scope-aware overrides and timeout-ready request semantics
-- Extended the V1 query engine with the first bounded multi-round tool loop by detecting `/tool ...` directives in model output and reinjecting tool summaries into the conversation
-- Extended the V1 tool surface with:
+- Extended `review-model` from data structures into a first real workflow:
+  - filesystem-backed `applyReviewGroup()`
+  - filesystem-backed `revertReviewGroup()`
+  - existing-file restore using captured `beforeText`
+  - new-file deletion using `isNewFile`
+- Extended `permission-pipeline` with:
+  - `PermissionScope`
+  - override keys
+  - override-aware evaluator creation
+  - timeout-aware request model
+- Extended `query-engine` with:
+  - tool failure → `tool.failed` / `task.failed`
+  - model-output `/tool ...` detection
+  - first bounded multi-round tool loop
+  - tool-result feedback reinjected as `tool` conversation messages
+- Extended the interactive approval flow in the TUI with scoped allow actions:
+  - `Y` → allow once
+  - `T` → allow for task
+  - `S` → allow for session
+  - `W` → allow for workspace
+  - `N` → deny
+- Extended the real workspace/file tool layer with:
   - `workspace.list`
   - `file.grep`
-- Extended the V1 TUI approval flow with scoped allow actions (`once / task / session / workspace`)
-- Extended the V1 review flow with selected-item navigation and per-item apply/revert, while preserving remaining review items in the store after partial actions
-
-#### Core — Project Routing Hardening (PI-5)
-- `resolve_project_name()` now treats file paths as first-class inputs: when a file path is passed, Nexus resolves the effective project from the parent directory rather than the filename itself
-- If a file lives inside a Git repository, project-name inference prefers the Git top-level folder name, improving routing for nested files and editor-driven requests
-- Added dedicated regression coverage for explicit project names, directory paths, file paths, metadata backfill, and Git top-level fallback
-
-#### Regression Coverage — Routing, Grounding, and Patch Apply (RL-2 / BG-5)
-- Added regression tests for nested Git repositories, project metadata root backfill, verified repository trees, and agent guardrails that forbid presenting undocumented paths as verified structure
-- Added API coverage to lock explicit `model` passthrough for `/v1/nexus/chat`, `/v1/nexus/agent`, and `/v1/nexus/plan`
-- Added Anthropic proxy tests covering explicit-model passthrough in both standard and streaming `/v1/messages` flows
-- Added Node-side extension tests for patch parsing, patch application, workspace-scoped session keys, and revert behavior for newly created files
+- Extended the review flow from whole-review actions into selected-item review:
+  - `j / k` to navigate review items
+  - `a / r` to apply or revert the selected item
+  - `A / R` to apply or revert the full review
+- Improved `review-model` and `state-store` coordination so partial review actions keep remaining items active instead of clearing the whole review group
 
 ### Changed
 
-#### VS Code Extension — Session Recovery + Cleaner Chrome
-- Removed the always-visible workspace root/source strip from the top of the sidebar so the composer opens into a cleaner chat-first layout
-- Assistant message recovery now normalizes stale session state on load: empty assistant placeholders are discarded, and meaningful unfinished assistant messages are marked completed instead of rendering an idle `Working…` state on startup
-- The extension now only refreshes streaming assistant timers while an active request is in flight, preventing “phantom working” indicators in restored idle sessions
-- Startup model refresh failures are now logged to the `Nexus` output channel instead of rendering a fake assistant error message in the chat stream
-- The extension now prefers `http://127.0.0.1:7860` as the default local API URL and auto-detects a running Nexus API on `7860` or `8000` before the panel loads
-- Remaining extension fallbacks and placeholders that still referenced `http://127.0.0.1:8000` were aligned to `7860`, preventing worktree refreshes and empty panels from silently targeting the wrong local port
-
-#### VS Code Extension — Debug Disclosure (AG-3)
-- Detailed audit traces are now disclosed only inside debug mode as a `Debug trace` section under `Thought process`, rather than mixing low-level tool metadata into the default answer view
-
-#### Web UI — Review Changes Convergence (WB-4)
-- When a response already includes structured `file_change` cards, the Web UI no longer appends a second worktree card for the same turn, reducing duplicate change-review surfaces
-- Web UI chat history is now scoped per selected project so restored sessions do not bleed across repositories
-- The project page `重新索引 / Reindex` action now reuses the project's known `workspace_root`, backfills it from status when needed, and starts immediately instead of failing with a root-path prompt that had nowhere to type
-- `Review changes` now renders task-scoped file edits with inline diff disclosures, bringing the Web UI closer to the extension's diff-first review flow
-- `/ui/api/worktree` now scopes git status to the active chat project's workspace root so review cards no longer leak changes from the Nexus service repository when the current project is a nested subdirectory
-- Project health banners now include actionable reasons and next-step affordances (`开始索引 / 重新索引 / 绑定目录`) rather than showing a raw status label only
-
-#### Web UI — Service Port Clarity
-- The Services panel now reflects the actual embedded REST API port used by `nexus ui` instead of leaving the old `8000` port in the editable field
-- When the REST API is embedded in the current UI process, host/port/start/stop controls are disabled and labeled as informational rather than actionable
-
-#### Claude / Anthropic Proxy — Explicit Model Selection
-- `/v1/messages` now honors the client-provided `model` in both standard and streaming flows and only falls back to `backend.llm_model` when the client omits a model entirely
-- Responses from the Anthropic-compatible proxy now report the actual model used for the request, fixing cases where Claude Code selected `openai/gpt-oss-20b` but the proxy still ran the configured Qwen model
-
-### Planned
-- Integration tests (requires running backend)
-- `nexus/rag/pipeline.py` — full RAG query pipeline with LLM generation
-- ChromaDB integration tests
-- mypy strict pass on all modules
-
----
-
-## [0.5.5] — 2026-04-21
-
-### Added
-
-#### Agent — Model Capability Detection + Text-Mode ReAct Fallback (AG-12)
-- Before the first LLM call for any model, Nexus probes whether the backend supports the OpenAI `tools` parameter; the result is cached per model name for the lifetime of the process
-- Models that return a 400/422 error with tool-related keywords automatically fall back to **text-mode ReAct**: the agent describes all available tools in the system prompt and parses `<tool_call>` XML blocks from the model’s plain-text output
-- All SSE events (`tool_call`, `tool_result`, `file_change`, `audit_log`, `task_state`) are emitted identically in both modes — the UI shows the same tool activity regardless of whether the model uses native function calling
-- `<tool_call>` blocks are stripped from the visible text before sending `text` SSE events, so the user never sees raw XML in the chat
-- Tool results are injected as `<tool_result name=”…”>` blocks in a `role: user` message, compatible with models that follow the conversation format but not the function-calling schema
-
-#### Core — Shared Project Routing Helper (PI-1)
-- `nexus/core/project.py` — `resolve_project_name(project, root, *, fallback_cwd)` and `resolve_workspace_root(workspace_root, project, project_meta)` extracted from duplicated CLI and server implementations
-- CLI uses `fallback_cwd=True` (falls back to `Path.cwd().name`); server uses the default (returns `””` when nothing is specified)
-- `resolve_workspace_root` back-fills a missing `workspace_root` from the project’s on-disk `project.json` metadata, so agent and plan requests from clients that omit it still get correct tool sandboxing
-- Git repository root detection added as an intermediate fallback (between explicit root and cwd): if `root` resolves to a git repo, the repo’s top-level folder name is used
-
-#### Web UI — Chat-First Navigation (WB-2)
-- The **Chat / 对话** section is now the default landing page when the Web UI loads
-- Sidebar reordered: 对话, Skills, 记忆, 项目 are primary navigation items; Launch, 后端配置, 服务, 状态 are grouped below a separator as admin items
-- `DOMContentLoaded` now calls `renderWebSessionList()` and `loadChatSkills()` directly so the session list and skill selector are populated without requiring manual navigation
-
-#### Web UI — Composer Controls Convergence (WB-5)
-- The chat composer toolbar is now a clean two-row layout matching the VS Code extension firstscreen
-- **Primary row** (always visible): mode switcher (Chat / Agent / Plan), model selector, ⚙ gear button, send button
-- **Secondary panel** (collapsed by default, toggled by ⚙): project selector, add-directory button, RAG toggle, Memory toggle, Skill selector, refresh-models button, clear-conversation button
-- The gear button highlights in blue when the secondary panel is open, providing clear affordance
-
-#### Release — VSIX Packaging + Smoke-Test Script (RL-4 / VS-8)
-- `scripts/package-extension.sh` — fully automated VSIX build: resolves `baseContentUrl` from `package.json`, outputs to `dist/`, prints file size
-- `--install` flag auto-installs the built VSIX into the running VS Code instance via the `code` CLI
-- Prints a comprehensive smoke-test checklist covering: webview loading, workspace badge, composer send, activity strip, agent streaming, file changeset, approval card, and right-click context menu
-- Extension PNG icon added (`media/nexus.png`) — VSIX packaging requires PNG; SVG is kept for sidebar
-- Redundant `activationEvents` entries removed from `package.json` (VS Code generates these automatically from contribution declarations)
-
-#### Agent Runtime — Structured Task State and Audit Metadata (AG-1 / AG-4 / SEC-6 / SEC-7)
-- Agent and Plan streams now emit structured `task_state` events (`pending`, `inspecting`, `planning`, `editing`, `waiting_approval`, `completed`, `cancelled`, `errored`) so Web UI and the VS Code extension share the same lifecycle language
-- Tool calls and results now include lightweight `audit` payloads and `source_type` metadata; matching `audit_log` SSE events are emitted for structured troubleshooting
-- Tool results injected back into the model are prefixed with source guardrails (“verified tool output”, “external content”) to reduce prompt-injection risk
-
-#### Agent Runtime — Task Cancellation (AG-5)
-- `/v1/nexus/cancel` propagates into approval waits and tool execution rather than only stopping the client-side stream
-- `run_command` is executed through an async subprocess path that can be terminated when a task is cancelled
-- Agent loops check cancellation before LLM calls, during approval gates, and before finishing summaries
-
-#### VS Code Extension — Tool Approval UI (SEC-5)
-- Agent mode pauses on `run_command`, `write_file`, and `str_replace` and surfaces an **Allow / Deny** card in the activity strip
-- Approval decisions are POSTed to `/v1/nexus/approve`; the task resumes from the same step rather than forcing a full retry
-- Approval waits honor task cancellation and a 60-second timeout
-
-#### VS Code Extension — Task-Start Git Rollback (ED-5)
-- Git HEAD SHA is captured at task start and included in the `done` SSE event
-- `Reject` / `Reject all` restores tracked files from the captured SHA and deletes newly created files
-
-#### VS Code Extension — Unified Changeset Panel (VS-9 / ED-4)
-- A session-level changeset panel above the composer accumulates all `file_change` events across the entire task session
-- **Accept all** dismisses the panel; **Revert all** runs `git checkout <sha> -- path` for every changed file
-- Per-file rows show filename, path, `+N / -N` stat, an inline diff button, and an individual revert button
-
-#### Web UI — Activity Strip (AG-2 / WB-1)
-- Bottom-anchored animated activity bar shows “Thinking…”, “Working · tool name”, and tool activity during streaming; hidden on completion — matches the VS Code extension’s Noodling bar
-
-### Changed
-- Web UI `#sec-chat` is now the default active section (replaces `#sec-launch`)
-- Composer toolbar reduced from 8 visible controls to 4 (primary row); remaining controls moved to the collapsible secondary panel
-- Extension `package.json`: icon changed from `media/nexus.svg` to `media/nexus.png`
-
----
-
-## [0.5.3] — 2026-04-21
-
-### Added
-
-#### Security — Tiered Command Whitelist (SEC-1)
-- `nexus/mcp/tools/terminal.py` rewritten with a 3-tier permission model:
-  - **Read tier** (default): `ls`, `cat`, `grep`, `git` (read-only subcommands), `find`, `stat`, `diff`, `jq`, etc.
-  - **Build tier** (requires `tools.terminal_allow_build`): `python`, `node`, `npm`, `cargo`, `make`, `pytest`, etc.
-  - **Exec tier** (requires `tools.terminal_allow_all`): everything else (`curl`, `wget`, `rm`, `ssh`, etc.)
-- `_classify(cmd)` returns `'read'`, `'build'`, or `'exec'`; git write subcommands (`commit`, `push`, `reset`…) are classified as exec regardless
-- The agent's `run_command` now uses `_classify` directly; clear error messages tell users which config flag to enable
-
-#### Security — Path Sandbox (SEC-2)
-- `resolve_path` in `execute_tool` now enforces workspace sandbox: any path that resolves outside `workspace_root` raises `PermissionError` before the tool runs
-- Prevents path-traversal attacks (`../../etc/passwd`) at the system layer, independent of model behaviour
-
-#### Security — SSRF Filter (SEC-3)
-- `_check_ssrf(url)` blocks requests to private/loopback addresses (`127.x`, `192.168.x`, `10.x`, `169.254.x`, `::1`) and private hostnames (`localhost`, `*.local`, `*.internal`)
-- Applied to `fetch_url` before the HTTP request is made
-
-#### Agent — Streaming LLM Calls (AG-10)
-- Agent loop now uses `stream: True` for all LLM requests; tokens stream to the client immediately instead of waiting for the full response
-- Text tokens are emitted as `text` SSE events in real time; thinking/reasoning tokens as `thinking` events; tool call arguments accumulate across chunks and are dispatched when the stream finishes
-
-#### Agent — Language-Aware System Prompt (AG-11)
-- `_detect_language(text)` heuristic: if > 10 % of characters are CJK, the system prompt switches to Chinese
-- Chinese users get a fully Chinese system prompt (workspace root, preflight instructions, guardrails) — improves instruction-following on Qwen and other Chinese-tuned models
-
-#### Agent / Edit Tools — `write_file` + `str_replace` (ED-1)
-- `write_file(path, content)`: writes the full file, creates parent directories if needed, returns a unified diff of the change as a structured JSON result
-- `str_replace(path, old_str, new_str)`: replaces an exact occurrence (errors if not found or not unique), returns unified diff
-- Both tools emit a `file_change` SSE event `{path, diff, status}` so frontends can render a structured review card
-
-#### VS Code Extension — Diff Review Card (ED-3)
-- `file_change` SSE events are captured in `assistant.fileChanges` and rendered as a collapsible **"N files changed"** card instead of legacy snippet code actions
-- Each row shows filename, full path, `+N / -N` stat, and a **diff** button that opens the diff side-by-side in VS Code using `showTextDocument` with `language: 'diff'`
-- `data-message-index` attribute added to assistant message wrappers so click handlers can resolve the correct `fileChanges` array
-
-### Changed
-
-- Product plan fully rewritten: WS7 (security) and WS8 (edit chain) added; all tasks tagged with emoji status; milestone table updated; execution order reflects M2 (security) → M3 (agent + edit) priority
-
----
-
-## [0.5.2] — 2026-04-21
-
-### Added
-
-#### Agent Backend — Parallel Tool Execution
-- All tool calls in a single LLM round are now executed concurrently via `asyncio.gather` — if the model calls `read_file` and `git_status` together, both run at the same time rather than sequentially
-- `tool_call` SSE events are still emitted immediately for each tool so the UI shows all cards at once; `tool_result` events follow as each completes
-
-#### Agent Backend — Context Auto-Compaction
-- `_compact_working_messages()`: when accumulated message content exceeds 80 k characters, middle tool-exchange messages are summarised into a compact system note, keeping the system prompt + first user message + last 6 messages intact
-- Prevents context-window overflow on long agent runs without losing the essential trajectory of what was done
-
-#### Agent Backend — Full Plan Step Context
-- Each plan step now receives the full `accumulated_context` from all previous steps (not just the last 3), with a 6 000-character cap that keeps the first step result (earliest verified facts) plus the two most recent results
-- Prevents later steps from losing key facts discovered early in a long plan
-
-#### Agent Backend — Thinking / Reasoning Emission
-- `reasoning_content` from models that support it (e.g. Qwen-R1 series) is now emitted as a structured `thinking` SSE event before the tool loop begins, so frontends can render it as a distinct thought block
-
-#### Web UI — Collapsible Thought Block
-- Agent and Plan mode now handle `thinking` SSE events: reasoning text streams live into the think-body area during generation
-- After `stopThinking()`, if reasoning content was captured, the think-box converts to a collapsible disclosure panel (`.think-box.disc`) — clicking the header toggles the full thought text; default state is collapsed
-- A `›` arrow indicator rotates 90° when the block is expanded
-
-### Changed
-
-- Product plan updated: AG-6 through AG-9 added for ReAct improvements; WS7 security guardrail work-stream added with SEC-1 through SEC-7
-
----
-
-## [0.5.1] — 2026-04-20
-
-### Added
-
-#### VS Code Extension — Editor Code Actions
-- Right-click context menu on selections: **Ask About Selection**, **Explain Selection**, **Refactor Selection**, **Fix Selection** — each opens the sidebar and pre-fills a prompt with the selected code
-- `vscode.languages.registerCodeActionsProvider` for diagnostics: errors and warnings in the Problems panel now offer **Fix with Nexus** and **Explain with Nexus** quick-fix actions
-- `sendSelectionPrompt(prefix)` and `sendDiagnosticPrompt(prefix, diagnostic)` helpers route context-enriched prompts directly into the active session
-- Six new commands registered in `package.json`: `nexus.askSelection`, `nexus.explainSelection`, `nexus.refactorSelection`, `nexus.fixSelection`, `nexus.fixDiagnostic`, `nexus.explainDiagnostic`
-- Editor context menu (`editor/context`) entries for the four selection commands; `editor/title/context` entry for Ask
-
-#### VS Code Extension — Smart Workspace Detection
-- `getCurrentWorkspace()`: resolves the correct workspace folder by preferring the folder containing the currently active editor file, falling back to the first workspace folder — eliminates wrong-project answers when multiple folders are open
-- `vscode.workspace.onDidChangeWorkspaceFolders` listener keeps workspace resolution current when folders are added or removed
-
-#### Agent Backend — Structured Repository Inspection
-- `_repository_snapshot(root, max_depth)`: returns a structured fact payload — `workspace_root`, `project_name`, `top_level_entries`, `verified_tree`, `git` (branch, uncommitted changes), and `doc_summary` (README title, latest CHANGELOG version)
-- `_build_verified_tree` / `_render_verified_tree`: filesystem-verified directory tree at configurable depth, capped at 18 entries per level with a truncation note, rendered as ASCII tree
-- `_extract_doc_summary`: reads README/CHANGELOG title and latest version without assuming file content is accurate
-- `_repository_guardrails(snapshot)`: formats verified facts as a structured system block injected before agent synthesis, with explicit rules forbidding freeform directory fabrication
-- Repository-level questions (structure, architecture, file overview) now trigger preflight inspection and ground the answer in verified facts only
-
-#### Agent Backend — Index Health API
-- `GET /v1/projects/health?project=<name>` — returns `indexed`, `indexed_files`, `vector_nodes`, `manifest_age_seconds`, `stale`, `empty`, `last_indexed_at`, `workspace_root`
-- Stale detection: manifest age > 24 h or source file count changed since last build
-- Empty detection: `indexed_files == 0` or `vector_nodes == 0`
-- VS Code extension polls this endpoint on panel load and displays `未索引 / 空索引 / 需刷新 / 健康` state in the workspace indicator
-
-### Fixed
-
-#### Agent Backend
-- `inspect_repository` tool now uses `_repository_snapshot` rather than a freeform subprocess listing — directory trees in answers come only from verified filesystem reads
-
----
-
-## [0.5.0] — 2026-04-20
-
-### Added
-
-#### VS Code Extension — Session History
-- Persistent conversation history stored in `context.globalState`, keyed per workspace path (up to 50 sessions)
-- History panel: full-screen overlay triggered by the new clock icon button in the topbar; lists sessions with auto-generated titles, relative timestamps, and mode labels
-- New conversation button (pencil icon) in topbar and inside the history panel
-- Sessions auto-titled from the first user message (48 chars); auto-saved after each completed AI response
-- Switching sessions restores full message history and mode; deleting removes from storage and updates the list
-
-#### VS Code Extension — Markdown & Syntax Highlighting
-- Full Markdown rendering: headings (h1–h3), horizontal rules, blockquotes, ordered/unordered lists, bold/italic/inline-code, links, fenced code blocks
-- Custom character-by-character syntax highlighter for JS/TS/JSX/TSX/Python/Go/Rust/Shell — no external dependencies, CSP-safe
-- Code blocks have a language label and a copy button (via an in-memory registry, avoids large data attributes)
-- Streaming cursor (`▋`) animates while the assistant is responding, removed on completion
-
-#### VS Code Extension — Tool Call Cards
-- Agent and Plan mode responses now render tool calls as expandable cards showing: status dot, tool icon (per tool type), tool name, execution duration, and collapsible output
-- Running tools shown with a pulsing "working" card; completed pairs (call + result) shown as done cards
-
-#### VS Code Extension — File Attachment
-- `+` menu: **Current file**, **Selection**, **Diagnostics** (context chips) plus **Attach text file…** and **Attach image…** (vision)
-- Text files inserted as fenced code blocks in the composer; images encoded as base64 and sent as vision content parts
-- Context chips in the mode row show active context; clicking a chip toggles it on/off (strikethrough when disabled)
-
-#### Web UI — Session History
-- Persistent sessions stored in `localStorage` (`nexus_sessions`, up to 50 entries) with title, messages, timestamp, and mode
-- Sessions sidebar (220 px) docked to the left of the chat area; shows session list with relative timestamps
-- "New" button creates a new session (auto-saves the current one first); clicking a session restores full history
-- Auto-save triggered after each completed Chat, Agent, Plan, and Skill response
-- `clearChat()` is now an alias for `newSession()` — clearing also saves before resetting
-
-### Changed
-
-#### VS Code Extension
-- **Workspace routing**: `workspace_root` (the VS Code workspace folder path) is now passed in every agent/plan API request; all file reads, directory listings, and git commands default to this path as `cwd`, so agents operate on the correct project
-- **Editor context filter**: `buildMessagesWithContext` now injects `## Workspace\nRoot: <path>` as the first system context block; active-editor file/snippet/diagnostics are only injected when the file belongs to the current workspace — files from other projects are silently skipped
-- **Project binding**: agent / plan requests now send both `project` and `workspace_root`, and the extension shows the resolved workspace root/source in the header for easier debugging
-- Default mode changed from `chat` to `agent` (fixed in both `extension.js` fallback and `package.json` schema default)
-- Context meter (token usage ring) moved to front of the right toolbar; hover tooltip now binds to the outer wrapper div to avoid flickering
-- Composer outer padding reduced for a more compact layout
-- REASONING preset now sends `{ temperature: 0.6, max_tokens: 16384 }` instead of the previously no-op `thinking: true`
-
-#### Agent Backend (`nexus/api/agent.py`, `nexus/api/server.py`)
-- `execute_tool` accepts `workspace_root`; relative paths in `read_file` and `list_directory` are resolved against it; `run_command`, `git_status`, `git_log`, `git_diff` default `cwd` to `workspace_root`
-- Agent system prompt includes the workspace root when provided
-- `plan_stream` accepts and threads `workspace_root` through to each step's `agent_stream` call
-- `/v1/nexus/agent` and `/v1/nexus/plan` endpoints extract `workspace_root` from the request body
-- Repository-level questions now run a verified `inspect_repository` preflight before summarising structure
-- Indexed code search no longer silently falls back to the `default` namespace; agent / plan tool calls now bind to the active project
-
-### Fixed
-
-#### Agent Backend
-- Fixed bad import: `list_directory` tool was incorrectly importing `_get_sqlite` from `nexus.mcp.tools.terminal`; the function lives in `nexus.mcp.tools.sql` and `list_directory` does not need it — import removed
-- Fixed mixed-project answers caused by using the current workspace filesystem together with the old `default` semantic index
-- `/v1/index` now validates the requested root directory before building an index, preventing empty `0 files / 0 nodes` project shells from being created accidentally
-
-#### VS Code Extension
-- Stale "Working for Ns" loop: when the extension reconnects (sends `state` message), any assistant message with `startedAt` but no `finishedAt` is now marked finished with `canRetry = true`, clearing the stuck interval
-- Context chip click no longer accidentally dismisses the chip — the dismiss check now targets only `[data-del]` buttons
-
-#### Project / Index Management
-- Project listings no longer inject a permanent `default` namespace into the UI/API
-- Status and project management endpoints no longer materialise empty project contexts just by being viewed
-- CLI / Web UI indexing now derive the project name from the workspace root when one is not explicitly provided
-
----
-
-## [0.4.0] — 2026-04-19
-
-### Changed
-
-#### CLI (`nexus/cli.py`, `nexus/terminal/chat.py`)
-- `nexus` now opens the terminal chat REPL by default; `nexus chat` remains available as an explicit alias
-- Startup flow can prompt for model selection before opening the chat session or launching external agents
-- Terminal chat help and tool output were tightened up for more compact agent / plan mode rendering
-
-#### Service orchestration
-- `nexus` chat sessions now auto-start companion REST API and MCP HTTP services in the background
-- `nexus ui` keeps the FastAPI app as the built-in REST API and auto-starts MCP on page load
-- API/UI/MCP startup now falls back to the next available port when the preferred port is already in use
-
-#### Web UI (`nexus/ui/web.py`)
-- Agent / Plan mode conversation rendering now uses a denser Codex-style timeline instead of verbose tool-method blocks
-- Thinking sections show elapsed time, concise step summaries, collapsible per-step details, and final step durations
-- Assistant responses can now render a compact Git worktree summary card with changed files and `+/-` counts
-- Service dashboard reflects the real built-in API instance and updates MCP URLs after auto-start / port fallback
-
-#### VS Code Extension (`vscode-extension/`)
-- Added a runnable VS Code sidebar extension scaffold for in-editor `Chat`, `Agent`, and `Plan` workflows
-- Extension now supports active editor context, selection, diagnostics injection, and workspace indexing
-- Sidebar composer was redesigned into a compact Codex / Claude-style layout with integrated toolbar controls
-- Agent / Plan responses now render a denser task timeline with compact step logs and reduced whitespace
-- Actionable fenced code blocks are grouped into a lighter `Code actions` disclosure instead of always expanding into large cards
-- Patch preview supports dry-run summaries, side-by-side diffs, and applying unified diffs back into the workspace
-
-#### API / Agent streams (`nexus/api/agent.py`)
-- Tool call SSE events now include human-readable summaries and per-tool execution duration
-- Plan mode step events now include start timing and per-step duration for richer UI/CLI progress displays
-
-### Documentation
-- Synced CLI, API, architecture, and README docs with the current implementation
-- Updated English and Chinese version notes for the new default CLI and service behavior
-
----
-
-## [0.3.0] — 2026-04-19
-
-### Added
-
-#### Web UI (`nexus/ui/web.py`)
-- Full browser-based management panel at `http://localhost:8000/ui`
-- **Chat page** — RAG + memory augmented chat with streaming; mode selector (Chat / Agent / Plan); skill selector; project selector with empty placeholder; model selector on right toolbar
-- **Directory browser** — clickable filesystem picker for adding project roots; background silent incremental indexing fires on every chat message
-- **Projects page** — list all projects with last-updated timestamp; add/delete projects via UI
-- **Memory page** — browse, search, add, and delete persistent memories
-- **Skills page** — browse and test all available skills
-
-#### Skills System (`nexus/skills/`)
-- File-based skill registry: YAML/Markdown frontmatter definitions with `slug`, `name`, `category`, `description`, `persona`, `tags`, `expose`
-- Built-in skill library: engineering (code-review, debug, refactor, explain, security-review, performance), architect (design-review, ADR, api-design), product (PRD, user-story), QA (test-plan, test-case, bug-report), personas (engineer, architect, product, QA)
-- `SkillRunner` — renders skill prompt template, calls LLM, returns result
-- API: `GET /v1/skills`, `POST /v1/skills/{category}/{name}/run`
-
-#### Memory Manager (`nexus/memory/`)
-- Persistent JSON-backed memory store with semantic recall via embedding similarity
-- Types: fact, preference, context, goal, relationship
-- API: `GET /v1/memory`, `POST /v1/memory`, `DELETE /v1/memory/{id}`
-
-#### Agent & Plan Modes (`nexus/api/agent.py`)
-- `agent_stream()` — autonomous agentic loop: LLM calls tools until task is complete (max 12 iterations); streams SSE events (`tool_call`, `tool_result`, `text`, `done`, `error`)
-- `plan_stream()` — generates numbered plan first, then executes each step as its own agent loop with context accumulation; streams `plan`, `step_start`, `step_done` events
-- 12 built-in tools: `search_code`, `read_file`, `list_directory`, `run_command`, `git_status`, `git_log`, `git_diff`, `web_search`, `fetch_url`, `remember`, `recall`, `sql_query`
-- API: `POST /v1/nexus/agent`, `POST /v1/nexus/plan`
-
-#### Terminal Chat CLI (`nexus chat`)
-- Interactive Rich-based REPL in the terminal — similar to Claude Code / OpenCode
-- Slash commands: `/mode chat|agent|plan`, `/project`, `/model`, `/tools`, `/clear`, `/help`, `/exit`
-- Streams chat, agent tool calls, and plan step progress directly in the terminal
-
-#### New MCP Tools
-- **Git** (`nexus/mcp/tools/git.py`): `git_status`, `git_log`, `git_diff`, `git_blame`, `git_branches`, `git_show`
-- **Terminal** (`nexus/mcp/tools/terminal.py`): `run_command` (safe-mode whitelist), `list_directory`
-- **Web** (`nexus/mcp/tools/web.py`): `web_search` (DuckDuckGo, no API key), `fetch_url`, `search_docs`
-- **SQL** (`nexus/mcp/tools/sql.py`): `sql_query`, `sql_schema` — supports SQLite, PostgreSQL, MySQL
-
-#### Other
-- `GET /v1/status/{project}` now returns `last_updated` timestamp
-- `DELETE /v1/projects/{name}` — delete a project and evict from runtime cache
-- `POST /v1/nexus/chat` — RAG + memory augmented chat endpoint (streaming SSE)
-- Anthropic Messages API proxy (`nexus/api/anthropic_proxy.py`) for `nexus launch claude`
-- `ToolsConfig` in `NexusConfig` — `terminal_allow_all` flag for safe-mode override
-
----
-
-## [0.2.0] — 2026-04-17
-
-### Added
-
-#### Backend Layer (`nexus/core/backends/`)
-- `BackendBase` — abstract interface: `embed`, `complete`, `stream_complete`, `health_check`, `embed_in_batches`
-- `LMStudioBackend` — OpenAI-compatible client for LM Studio (`localhost:1234`)
-- `MLXBackend` — mlx-lm server client; supports local `sentence-transformers` for embedding
-- `OllamaBackend` — Ollama native API (`/api/generate`, `/api/embeddings`), single-item embed
-- `OpenAICompatBackend` — generic OpenAI-compatible backend
-- `_openai_mixin.py` — shared async httpx client with retry logic, reused by LMStudio/MLX/OpenAICompat
-- `create_backend(config)` factory with backend registry
-
-#### Configuration (`nexus/core/config.py`)
-- `NexusConfig` dataclass tree — `BackendConfig`, `StorageConfig`, `IndexConfig`, `QueryConfig`, `MCPConfig`, `APIConfig`, `LoggingConfig`
-- `from_yaml()` loader with cascading defaults
-- `default()` searches `config/nexus.yaml`, `nexus.yaml`, `~/.nexus/nexus.yaml`
-- `storage_path(project)` — resolves per-project storage paths
-
-#### Storage Layer (`nexus/core/storage/`)
-- `VectorStoreBase` — abstract interface: `add`, `query`, `delete`, `count`
-- `TextNode` and `NodeWithScore` data classes
-- `SimpleStore` — JSON file-backed store, pure-Python cosine similarity, zero dependencies
-- `ChromaStore` — ChromaDB persistent store with cosine HNSW index
-- `create_store(config)` factory
-
-#### RAG Engine (`nexus/rag/`)
-- `TreeSitterParser` — AST-based code parser for 13 languages via tree-sitter grammars
-  - Dedicated extractors for Python, TypeScript/TSX/JSX, JavaScript, Go, Rust
-  - Generic extractor for Java, C, C++, C#, Ruby, Bash
-- `CodeSymbol` dataclass — name, qualified\_name, kind, language, file\_path, line range, source, signature, docstring, decorators, is\_entry\_point
-- `SymbolKind` enum — function, method, class, interface, struct, constant, type\_alias, module
-- `NodeBuilder` — `symbol_to_node`, `file_summary_node`, `build_nodes`; adds context header per node
-- `BM25Index` — rank-bm25 backed sparse index; incremental add/delete; pkl persistence; file→node\_id map
-- `Indexer` — full pipeline: file discovery, hash manifest, incremental skip, batch embed, vector+BM25 write
-- `HybridRetriever` — parallel dense+sparse retrieval, RRF fusion
-- `Reranker` — optional cross-encoder reranking (FlagEmbedding or CrossEncoder); graceful fallback
-- `FileWatcher` — watchdog-based directory monitor with 500 ms debounce, thread-safe async dispatch
-
-#### Interface Layer
-- `NexusRuntime` — singleton holding backend + per-project contexts; lazy init
-- **MCP server** (`nexus/mcp/`) — FastMCP with 9 tools:
-  - Search: `search`, `search_code`
-  - Symbols: `lookup_symbol`, `get_file_outline`, `find_references`
-  - Context: `get_context`, `get_related_context`
-  - Management: `index_status`, `list_projects`, `trigger_reindex`, `health_check`
-  - Supports stdio and HTTP (streamable-http) transports
-- **REST API** (`nexus/api/`) — FastAPI with 7 endpoints:
-  - `GET /v1/health`, `GET /v1/projects`, `GET /v1/status/{project}`
-  - `POST /v1/search`, `POST /v1/context`, `POST /v1/index`
-  - `POST /v1/chat/completions` — OpenAI-compatible, streaming SSE
-  - Optional Bearer token auth
-- **CLI** (`nexus/cli.py`) — Click commands: `index`, `query` (interactive REPL), `serve`, `mcp`, `status`, `init`; Rich output
-- **Agent config generator** (`nexus/agents/`) — writes `.claude/mcp.json`, `.continue/config.json`, `.cursor/mcp.json`
-
-#### Tests
-- 46 unit tests, 0 failures
-- Coverage: config, simple store, backends, BM25, RRF fusion, tree-sitter parser, node builder, indexer (incremental), API endpoints, agent generator, runtime singleton
-
-### Fixed
-- `pyproject.toml` build backend corrected from `setuptools.backends.legacy` to `setuptools.build_meta` (Python 3.14 compatibility)
-- BM25 `query()` no longer drops zero-score results (IDF=0 is expected with small corpora)
-
----
-
-## [0.1.0] — 2026-04-17
-
-### Added
-- Initial architecture and documentation
-- Project scaffolding: directory structure, `pyproject.toml`, config schema
-- Multi-backend design: LM Studio, oMLX/mlx-lm, Ollama
-- Hybrid retrieval design: vector + BM25 + RRF fusion
-- Tree-sitter code parser design (20+ languages)
-- MCP server specification
-- REST API specification
-- Agent integration documentation: Claude Code, Continue, Cline, Roo
-- Multi-project namespace design
-- `CLAUDE.md` for Claude Code integration
-
-### Migrated from LocalRAG v0.3
-- Code-aware symbol extraction concepts
-- MCP tool structure
-- Agent config templates
-- File filter and skip rules logic
-
----
-
-## LocalRAG History (predecessor)
-
-### [0.3.0] — 2026-04
-- Added MCP server (FastMCP, stdio transport)
-- Added multi-project index support
-- Added init_project.py for one-command setup
-
-### [0.2.0] — 2026-03
-- Added code-aware indexing (AST for Python, regex for TS/JS/C#)
-- Added symbol extraction with metadata
-- Added REST API server (FastAPI)
-- Added Continue HTTP context provider integration
-
-### [0.1.0] — 2026-02
-- Initial local RAG implementation
-- Ollama embedding + LLM integration
-- SimpleVectorStore with JSON persistence
-- Basic CLI for build and query
+#### Versioning
+- Set the initial V1 workspace version to `1.0.0`
+- Aligned `V1/` root and all Phase 0 package manifests to the same `1.0.0` baseline
+
+#### README
+- Updated `V1/README.md` to reflect that Phase 0 scaffolding already exists and V1 is now beyond the planning-only stage
+- Updated `V1/README.md` again to reflect active Phase 1/Phase 2 progress
+- Updated `V1/README.md` and the implementation roadmap to reflect that bottom-layer work now has:
+  - a first tool loop
+  - a first permission loop
+  - a first interactive approval/review loop in the TUI

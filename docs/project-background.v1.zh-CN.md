@@ -311,12 +311,12 @@ V1 设计时必须显式考虑：
 
 本文件是 V1 文档集中的背景层文档，建议阅读顺序为：
 
-1. `V1/docs/project-background.v1.zh-CN.md`
-2. `V1/docs/product-plan.v1.zh-CN.md`
-3. `V1/docs/design-system.v1.zh-CN.md`
-4. `V1/docs/event-protocol.v1.zh-CN.md`
-5. `V1/docs/task-state.v1.zh-CN.md`
-6. `V1/docs/permission-model.v1.zh-CN.md`
+1. `docs/project-background.v1.zh-CN.md`
+2. `docs/product-plan.v1.zh-CN.md`
+3. `docs/design-system.v1.zh-CN.md`
+4. `docs/event-protocol.v1.zh-CN.md`
+5. `docs/task-state.v1.zh-CN.md`
+6. `docs/permission-model.v1.zh-CN.md`
 
 随后再进入：
 

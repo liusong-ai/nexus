@@ -231,6 +231,6 @@ React 层建议只提供少量 provider：
 
 配套文档：
 
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/terminal-ui-architecture.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/terminal-ui-architecture.v1.zh-CN.md`

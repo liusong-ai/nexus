@@ -116,6 +116,6 @@ Skill 可由 plugin 提供，但不等价于 plugin。
 
 配套文档：
 
-- `V1/docs/tool-system.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/services-layer.v1.zh-CN.md`
+- `docs/tool-system.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/services-layer.v1.zh-CN.md`

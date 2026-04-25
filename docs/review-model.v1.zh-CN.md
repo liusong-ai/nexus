@@ -149,6 +149,6 @@ apply / revert 仍然可以进入权限流程，具体由权限策略决定。
 
 配套文档：
 
-- `V1/docs/tool-system.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/event-protocol.v1.zh-CN.md`
+- `docs/tool-system.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`

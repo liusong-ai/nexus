@@ -352,10 +352,10 @@ analytics 必须 fire-and-forget，不得阻塞 query 主链路。
 
 本文件与以下文档配套：
 
-- `V1/docs/product-plan.v1.zh-CN.md`
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/services-layer.v1.zh-CN.md`
+- `docs/product-plan.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/services-layer.v1.zh-CN.md`
 
 本文件解决的是：
 

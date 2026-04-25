@@ -509,7 +509,7 @@ V1 必须有独立设计文件，作为终端与 IDE UI 的统一规范源。
 
 推荐新增并长期维护：
 
-- `V1/docs/design-system.v1.zh-CN.md`
+- `docs/design-system.v1.zh-CN.md`
 
 该文件应覆盖：
 
@@ -791,11 +791,11 @@ packages/
 
 在开始任何 V1 代码之前，必须先补齐以下规范：
 
-1. `V1/docs/event-protocol.v1.zh-CN.md`
-2. `V1/docs/task-state.v1.zh-CN.md`
-3. `V1/docs/permission-model.v1.zh-CN.md`
-4. `V1/docs/review-model.v1.zh-CN.md`
-5. `V1/docs/plugin-sdk.v1.zh-CN.md`
+1. `docs/event-protocol.v1.zh-CN.md`
+2. `docs/task-state.v1.zh-CN.md`
+3. `docs/permission-model.v1.zh-CN.md`
+4. `docs/review-model.v1.zh-CN.md`
+5. `docs/plugin-sdk.v1.zh-CN.md`
 
 ### 18.2 各协议需要回答的问题
 

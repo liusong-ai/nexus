@@ -423,9 +423,9 @@ UI 不应：
 
 本文件配套使用：
 
-- `V1/docs/event-protocol.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/design-system.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/design-system.v1.zh-CN.md`
 
 职责划分：
 

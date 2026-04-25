@@ -169,6 +169,6 @@ QueryEngine 不应直接依赖外部 SDK。
 
 配套文档：
 
-- `V1/docs/bootstrap-runtime.v1.zh-CN.md`
-- `V1/docs/product-plan.v1.zh-CN.md`
-- `V1/docs/event-protocol.v1.zh-CN.md`
+- `docs/bootstrap-runtime.v1.zh-CN.md`
+- `docs/product-plan.v1.zh-CN.md`
+- `docs/event-protocol.v1.zh-CN.md`

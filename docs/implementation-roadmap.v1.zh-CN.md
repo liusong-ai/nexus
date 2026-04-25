@@ -50,7 +50,7 @@
 **目标：** 建立 V1 新工程，不做业务功能，只做基础设施。
 
 **交付物（已完成）：**
-- `V1/` 独立 Monorepo，Bun workspace，TypeScript strict 全开
+- 独立 Monorepo（已提升为仓库根目录），Bun workspace，TypeScript strict 全开
 - 包骨架：`apps/cli` + 所有 `packages/*`（types / event-protocol / task-state / query-engine / tool-runtime / permission-pipeline / project-routing / review-model / services / design-system / bootstrap-runtime / model-routing / state-store）
 - 根 workspace 与 TypeScript project references 全部接通
 - `bun run build / tui / doctor / models / ping` 等开发命令
@@ -86,7 +86,7 @@
 - `createGatewayMap` / `listRuntimeModels` / `probeRuntimeModel`
 - 真实 SSE 流式实现（stream:true，5 分钟 AbortController 超时）
 - `makeThinkFilter()` — Qwen3/DeepSeek-R1 思维链过滤状态机
-- 配置搜索路径：`$NEXUS_V1_RUNTIME_CONFIG` → `~/.config/nexus-v1/runtime.json` → `V1/config/runtime.json` → legacy `nexus.yaml`
+- 配置搜索路径：`$NEXUS_V1_RUNTIME_CONFIG` → `~/.config/nexus-v1/runtime.json` → `config/runtime.json` → legacy `nexus.yaml`
 
 **query-engine：**
 - 完整多轮 tool loop（chat=8轮, plan=10轮, agent=12轮）

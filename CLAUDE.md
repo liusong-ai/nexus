@@ -4,108 +4,88 @@ This file is read automatically by Claude Code when working in this repository.
 
 ## Project Overview
 
-Nexus is a local AI infrastructure platform providing RAG, MCP, and REST API services for AI agents. It is written in Python 3.11+ and uses LlamaIndex as the RAG framework.
+Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models (LM Studio, Ollama, MLX) with no cloud dependencies. The project provides a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, and a permission/review workflow.
+
+> The Python V0 prototype is preserved in `archive/` for reference only. All active development is in the TypeScript V1 codebase at the repository root.
 
 ## Repository Structure
 
 ```
 nexus/
-├── nexus/
-│   ├── core/
-│   │   ├── config.py          # NexusConfig dataclass and YAML loader
-│   │   ├── backends/          # LLM + embedding backend abstraction
-│   │   └── storage/           # Vector store abstraction
-│   ├── rag/
-│   │   ├── indexer.py         # Index orchestration
-│   │   ├── retriever.py       # HybridRetriever (vector + BM25)
-│   │   ├── reranker.py        # Optional cross-encoder reranking
-│   │   ├── watcher.py         # FileWatcher for incremental indexing
-│   │   └── code/              # Tree-sitter code parsing pipeline
-│   ├── mcp/
-│   │   ├── server.py          # FastMCP server entry point
-│   │   └── tools/             # MCP tool implementations
-│   ├── api/
-│   │   └── server.py          # FastAPI REST server
-│   └── agents/                # Agent config file generators
-├── scripts/                   # CLI entry points (nexus index/query/serve/init)
-├── config/                    # nexus.yaml and agent config templates
-└── docs/                      # Documentation
+├── apps/
+│   └── cli/                   # Terminal UI entry point (Ink + React)
+│       └── src/
+│           ├── index.ts        # Bootstrap, tool registry, RAG, render loop
+│           ├── App.tsx         # Root UI component
+│           ├── version.ts      # APP_VERSION constant
+│           └── ui/             # BottomBar, TopBar, Prompt, PermissionGate …
+├── packages/
+│   ├── types/                  # Shared branded types (TraceId, SessionId …)
+│   ├── event-protocol/         # QueryEvent union and stream contract
+│   ├── query-engine/           # LLM loop: tool dispatch, context compression
+│   ├── state-store/            # Immutable AppState + store
+│   ├── tool-runtime/           # ToolRegistry, ToolResult, defineTool()
+│   ├── permission-pipeline/    # Permission scopes and resolution
+│   ├── services/               # Runtime config, gateway adapters, model registry
+│   ├── rag-index/              # Native TS RAG: BM25 + LM Studio embeddings
+│   ├── bootstrap-runtime/      # Kernel assembly and config loading
+│   ├── design-system/          # Theme tokens and glyphs
+│   ├── model-routing/          # Profile → model ID routing
+│   ├── review-model/           # Diff review, apply/revert
+│   ├── task-state/             # Task lifecycle FSM
+│   └── project-routing/        # Project-level routing helpers
+├── docs/                       # Design docs and ADRs (zh-CN)
+├── config/                     # Runtime config templates
+├── skills/                     # Built-in skill templates (.md)
+├── stubs/                      # Type stubs for untyped deps
+├── vscode-extension/           # VS Code extension (IDE bridge)
+├── design_handoff_nexus_tui/   # UI design reference files
+└── archive/                    # Python V0 prototype (frozen, reference only)
 ```
 
 ## Key Conventions
 
-### Configuration
-All configuration flows through `NexusConfig` loaded from `config/nexus.yaml`. Never hardcode paths, model names, or URLs. Pass config explicitly through constructors.
+### Monorepo
+Bun workspaces. All packages live under `packages/`, the CLI app under `apps/cli/`. TypeScript project references are wired in root `tsconfig.json`.
 
-### Backend Abstraction
-All LLM and embedding calls go through `BackendBase`. Never import a specific backend (`LMStudioBackend`, `OllamaBackend`) outside of `nexus/core/backends/`. Use dependency injection via config.
+### TypeScript
+`strict: true` + `exactOptionalPropertyTypes: true`. Optional fields typed `T | undefined`; use conditional spreads `...(x !== undefined ? { field: x } : {})` instead of direct assignment when the field is optional.
 
-### Async First
-All backend calls (`embed`, `complete`, `stream_complete`) are `async`. MCP tools and API endpoints are also async. Use `asyncio.gather()` for parallel operations.
+### Event Stream
+All query engine output flows as `QueryEvent` — a discriminated union. Consumers call `for await (const event of engine.run(...))`. Never buffer the full response.
+
+### Tool System
+Tools are registered with `defineTool()` from `@nexus-v1/tool-runtime`. `ToolResult` has two content fields:
+- `summary` — short label shown in the UI tools panel
+- `output` — full content injected into model conversation context (up to 20k chars)
+
+### RAG
+`@nexus-v1/rag-index` provides BM25 + LM Studio embedding retrieval. The index is built at startup, vectors are generated in the background, and the cache is incremental (only changed files re-embed). Top-8 chunks are injected into each query's system prompt.
 
 ### No Side Effects at Import
-Module-level code must not start servers, open files, or make network calls. Everything is initialized lazily inside class constructors or explicit `async def setup()` methods.
+Module-level code must not start servers, open files, or make network calls. Everything is initialized lazily.
 
 ## Development Commands
 
 ```bash
-# Install in dev mode
-pip install -e ".[dev]"
+# Install dependencies
+bun install
 
-# Run MCP server (default project)
-python -m nexus.mcp.server
+# Type-check (no emit)
+bun run check
 
-# Run REST API server
-python -m nexus.api.server
+# Build + run TUI
+bun run tui
 
-# Build index for a project
-nexus index --root /path/to/project
+# Build standalone binary and install to ~/.local/bin/nexus
+bun run install-local
 
-# Run tests
-pytest tests/ -v
-
-# Type check
-mypy nexus/
+# Run doctor (runtime probe)
+bun run doctor
 ```
 
-## Adding a New Backend
+## Versioning
+Version is set in `apps/cli/src/version.ts`. Update it and add a CHANGELOG entry before every release commit.
 
-1. Create `nexus/core/backends/yourbackend.py`
-2. Subclass `BackendBase` and implement all abstract methods
-3. Register it in `nexus/core/backends/__init__.py` backend registry
-4. Add config schema entry in `NexusConfig`
-5. Add documentation in `docs/backends.md`
-
-## Adding a New MCP Tool
-
-1. Create or edit a file in `nexus/mcp/tools/`
-2. Decorate with `@mcp.tool()` (FastMCP)
-3. Tool functions must be async
-4. Return structured data (dict or Pydantic model), not raw strings
-5. Document the tool in `docs/mcp.md`
-
-## Adding a New Language to Code Parser
-
-1. Install the tree-sitter grammar: `pip install tree-sitter-yourlang`
-2. Add language entry in `nexus/rag/code/parser.py` language registry
-3. Implement symbol extraction rules in `nexus/rag/code/symbols.py`
-4. Add test fixtures in `tests/code/fixtures/`
-5. Update supported languages list in `docs/rag.md` and `ARCHITECTURE.md`
-
-## Testing
-
-- Unit tests: `tests/unit/` — pure Python, no external services
-- Integration tests: `tests/integration/` — require a running backend (tag with `@pytest.mark.integration`)
-- Fixtures for code parsing: `tests/code/fixtures/` — one file per language
-
-Run only unit tests (no backend needed):
-```bash
-pytest tests/unit/ -v
-```
-
-## Important Notes
-
-- The project uses `pyproject.toml` (not `setup.py`) with `[project.scripts]` for CLI entry points
-- All file paths in config are resolved relative to a configurable `base_dir`, never hardcoded
-- MCP server must support both stdio (for local agents) and HTTP (for remote agents)
-- Streaming is expected for all LLM completion calls — don't buffer the full response
+## Archive
+The Python V0 codebase lives in `archive/`. Do not modify it. It uses LlamaIndex + FastAPI + FastMCP. Refer to `archive/CLAUDE.md` for its conventions.

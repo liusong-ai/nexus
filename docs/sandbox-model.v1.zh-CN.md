@@ -76,6 +76,6 @@ V1 sandbox 至少考虑：
 
 配套文档：
 
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/tool-system.v1.zh-CN.md`
-- `V1/docs/bootstrap-runtime.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/tool-system.v1.zh-CN.md`
+- `docs/bootstrap-runtime.v1.zh-CN.md`

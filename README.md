@@ -1,487 +1,491 @@
-<div align="right">
-  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
-</div>
-
 # Nexus
 
-**Local AI Infrastructure Platform** — RAG · MCP · Agent Integration · Multi-Backend
+Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models (LM Studio, Ollama, MLX) and provides a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, and a permission/review workflow.
 
-Nexus is a fully local, backend-agnostic AI infrastructure layer. It provides semantic retrieval (RAG), a Model Context Protocol (MCP) server, and a REST API — designed for AI coding assistants, with all data staying on your machine.
-
----
-
-## Architecture
-
-```
-┌──────────────────────────────────────────────────────────┐
-│            AI Agents & Coding Assistants                 │
-│  Claude Code  │  Continue  │  Cursor  │  Cline  │  Roo  │
-└───────────────────────┬──────────────────────────────────┘
-                        │  MCP (stdio/HTTP) · REST API
-┌───────────────────────▼──────────────────────────────────┐
-│                     NEXUS                                │
-│  RAG Engine · MCP Server · Code Parser · Hybrid Search  │
-└───────────────────────┬──────────────────────────────────┘
-                        │  OpenAI-compatible API
-┌───────────────────────▼──────────────────────────────────┐
-│                Local LLM Backend                         │
-│      LM Studio  │  mlx-lm (Apple Silicon)  │  Ollama     │
-└──────────────────────────────────────────────────────────┘
-```
-
----
-
-## Key Features
-
-| Feature | Description |
-|---------|-------------|
-| **Hybrid Search** | Vector + BM25 dual-path retrieval, RRF fusion, optional cross-encoder reranking |
-| **Code-Aware Indexing** | tree-sitter AST parsing, symbol-level precision, 13 languages |
-| **MCP Server** | stdio and HTTP transports, 20+ tools covering search, symbols, context, git, terminal, web, SQL |
-| **REST API** | OpenAI-compatible completion + streaming SSE, agent/plan/cancel/approve endpoints, skills, memory |
-| **Web UI** | Chat-first browser UI — conversation, projects, skills, memory, backend config |
-| **Agent & Plan Modes** | Autonomous tool-calling loop and multi-step plan execution with streaming activity strip |
-| **Model Capability Detection** | Auto-detects whether a model supports function calling; falls back to text-mode ReAct for models without native tool use |
-| **Tool Approval Gate** | Sensitive tools (`run_command`, `write_file`, `str_replace`) can require explicit Allow / Deny before execution |
-| **Task Cancellation** | Stop button propagates server-side via `/v1/nexus/cancel`; cancels tool execution mid-stream |
-| **File Changeset + Rollback** | Session changeset panel accumulates all file edits; Accept all / Revert all restores to task-start git SHA |
-| **Skills System** | File-based skill library (engineering, architect, product, QA) with custom skill support |
-| **Persistent Memory** | Semantic memory recall injected into every conversation |
-| **Terminal Chat** | Rich-based interactive REPL (`nexus` by default) with chat/agent/plan modes |
-| **VS Code Extension** | In-editor sidebar: Chat / Agent / Plan, activity strip, changeset panel, approval card, session history, Markdown + syntax rendering, right-click code actions, diagnostics quick-fix |
-| **Multi-Backend** | LM Studio · mlx-lm · Ollama — switch with one config line |
-| **Multi-Project** | Per-project isolated index namespaces with shared routing helper |
-| **Incremental Indexing** | SHA-256 hash manifest, only re-embeds changed files |
-| **Fully Offline** | No cloud calls, no telemetry, data never leaves the machine |
-
----
-
-## Supported Agents
-
-| Agent | Protocol | Status |
-|-------|----------|--------|
-| **Claude Code** | MCP stdio | ✅ Supported |
-| **Cursor** | MCP stdio | ✅ Supported |
-| **Cline** | MCP stdio | ✅ Supported |
-| **Roo Code** | MCP stdio | ✅ Supported |
-| **Continue** | MCP + HTTP Context Provider | ✅ Supported |
-| **Custom Agents** | REST API | ✅ Supported |
-
----
-
-## Supported Backends
-
-| Backend | Embedding | LLM | Best For |
-|---------|-----------|-----|----------|
-| **LM Studio** | ✅ | ✅ | General use, GUI model management, Windows/Mac/Linux |
-| **mlx-lm** | ✅ (via LM Studio) | ✅ | Apple Silicon — fastest local inference on Mac |
-| **Ollama** | ✅ | ✅ | Simplest setup, cross-platform |
+> **Python V0** prototype is preserved in [`archive/`](archive/) for reference. This repository root is the V1 TypeScript project.
 
 ---
 
 ## Quick Start
 
-### Step 1 — Start a local LLM runtime
+### 1. Prerequisites
 
-#### Recommended: oMLX + LM Studio (Apple Silicon)
+- [Bun](https://bun.sh) runtime
+- A running local model server (LM Studio at `http://localhost:1234/v1` is the default)
+- Node 18+ (for type checking only; Bun is used for execution)
 
-**oMLX** (code LLM, port 8080)
+### 2. Build
 
-1. Download oMLX from the App Store or [GitHub](https://github.com/ml-explore/mlx-examples)
-2. Load `Qwen2.5-Coder-7B-4bit` (≈ 4 GB) — or any mlx-community model
-3. Start the server — it runs at `http://localhost:8080`
-
-**LM Studio** (embedding model, port 1234)
-
-1. Download [LM Studio](https://lmstudio.ai)
-2. Search and download `nomic-embed-text-v1.5` (274 MB)
-3. Local Server → Start (port 1234)
-
-#### Alternative A — LM Studio only (Windows / Linux / Mac)
-
-Use a single LM Studio instance for both embedding and LLM — load both models simultaneously (supported since LM Studio 0.3).
-
-#### Alternative B — Ollama (simplest install)
-
-```bash
-brew install ollama          # macOS; see https://ollama.com for other platforms
-ollama serve &
-ollama pull nomic-embed-text
-ollama pull qwen2.5-coder:7b
+```zsh
+bun install
+bun run build
 ```
 
-### Step 2 — Install Nexus
+### 3. First-time setup
 
-```bash
-git clone https://github.com/yourname/nexus
-cd nexus
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[all]"
+```zsh
+nexus init
 ```
 
-### Step 3 — Configure
+This interactive wizard will:
+1. Ask you to choose a runtime (LM Studio / Ollama / OpenAI / OpenAI-compatible / MLX)
+2. Configure the base URL and API key
+3. Probe the runtime and list available models
+4. Let you select a default model
+5. Write `~/.config/nexus-v1/runtime.json`
 
-```bash
-cp config/nexus.example.yaml config/nexus.yaml
-# Edit backend.type: lmstudio | mlx | ollama
-```
+Run `nexus init` again at any time to change your settings.
 
-See [full config examples](#configuration-examples) below.
+### 4. Start the TUI
 
-### Step 4 — Index a project
-
-```bash
-nexus index /path/to/your/project
-```
-
-### Step 5 — Connect an agent
-
-```bash
-# Claude Code / Cursor / Cline / Roo — generate MCP config files
-nexus init /path/to/your/project
-
-# Continue — start the REST API
-nexus serve
-
-# Nexus terminal chat — also auto-starts REST API + MCP companion services
+```zsh
+# After registering the system command (see below):
 nexus
+
+# Or directly:
+bun run tui
+
+# Or with the full path:
+/Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui
 ```
 
-### Step 6 — Test a query
+### 4. Register the system command
 
-```bash
-nexus query "how does authentication work?"
+A `nexus` launcher is pre-registered at `~/.local/bin/nexus` (which is on `$PATH`). You can also call it directly:
 
-# or interactive REPL
-nexus query
+```zsh
+nexus          # start TUI
+nexus doctor   # runtime health check
+nexus models   # list available models
+nexus ping     # probe default model
 ```
 
----
-
-## Configuration Examples
-
-### LM Studio
-
-```yaml
-backend:
-  type: lmstudio
-  base_url: "http://localhost:1234/v1"
-  api_key: "lm-studio"
-  llm_model: "qwen2.5-coder-7b-instruct"
-  embed_model: "nomic-embed-text-v1.5"
-  embed_dim: 768
-  embed_batch_size: 32
-  request_timeout: 120
-  max_retries: 3
-```
-
-### oMLX + LM Studio Embedding (Apple Silicon recommended)
-
-```yaml
-backend:
-  type: mlx
-  base_url: "http://localhost:8080/v1"        # oMLX
-  api_key: "mlx"
-  llm_model: "mlx-community/Qwen2.5-Coder-7B-Instruct-4bit"
-  embed_base_url: "http://localhost:1234/v1"  # LM Studio
-  embed_api_key: "lm-studio"
-  embed_model: "nomic-embed-text-v1.5"
-  embed_dim: 768
-  embed_batch_size: 32
-```
-
-### Ollama
-
-```yaml
-backend:
-  type: ollama
-  base_url: "http://localhost:11434"
-  api_key: ""
-  llm_model: "qwen2.5-coder:7b"
-  embed_model: "nomic-embed-text"
-  embed_dim: 768
-  embed_batch_size: 1    # Ollama does not support batching — must be 1
-```
-
-### Storage & Retrieval
-
-```yaml
-storage:
-  type: chroma           # chroma (recommended) | simple (no deps, small projects)
-  path: "~/.nexus/indexes"
-
-index:
-  skip_dirs: [node_modules, .git, .venv, __pycache__, dist, build]
-  min_symbol_lines: 3
-  max_symbol_tokens: 1024
-  include_file_summary: true
-
-query:
-  top_k: 5
-  dense_top_k: 20
-  sparse_top_k: 20
-  use_reranker: false    # enable for higher precision; requires nexus[reranker]
-
-mcp:
-  transport: stdio       # stdio | http
-  http_port: 3000
-
-api:
-  host: "127.0.0.1"
-  port: 8000
-```
+> **Note:** If the Python Nexus venv is active in your current terminal, `.venv/bin/nexus` takes priority on PATH. Open a new terminal (without the venv) and `nexus` will resolve to V1.
 
 ---
 
 ## CLI Commands
 
-```bash
-nexus index   <root>            # Build/update index (incremental by default)
-nexus index   <root> --rebuild  # Force full rebuild
-
-nexus query   [text]            # Single query or interactive REPL
-nexus query   -k 10             # Return 10 results
-
-nexus serve                     # Start REST API + Web UI (http://localhost:8000)
-nexus ui                        # Launch Web UI directly (http://localhost:7860/ui)
-nexus mcp                       # Start MCP server (stdio)
-nexus mcp     --transport http --port 3000
-
-nexus                           # Default terminal chat entry
-nexus --mode agent              # Start directly in Agent mode
-nexus --mode plan               # Start directly in Plan mode
-nexus chat                      # Interactive terminal chat (chat mode)
-nexus chat    --mode agent      # Agent mode — autonomous tool loop
-nexus chat    --mode plan       # Plan mode — generate plan then execute
-nexus chat    --project myproj  # Set active project
-
-nexus launch   claude           # Launch Claude against the local Nexus proxy
-nexus launch   codex            # Launch Codex against the local Nexus proxy
-
-nexus status                    # Show index statistics
-nexus init    <root>            # Generate agent configs (.claude/ .continue/ .cursor/)
-
-nexus skills list               # List built-in and user skills
-nexus skills run engineering/code-review --args "review this module"
-nexus skills sync <root>        # Export skills as Claude slash commands
-```
-
-Notes:
-- `nexus` and `nexus ui` now auto-start companion REST API / MCP services when needed.
-- If the preferred API or MCP port is occupied, Nexus automatically falls back to the next available port.
-- `nexus chat` remains available as an explicit alias, but `nexus` is the recommended entry point.
-
-## VS Code Extension
-
-Nexus now includes a local VS Code extension scaffold in [vscode-extension](</Users/aistation/AI/workspace/nexus/vscode-extension>) for in-editor chat and agent workflows.
-
-- Sidebar chat inside VS Code with `Chat`, `Agent`, and `Plan` modes
-- Active editor context, selection, and diagnostics injection
-- Streaming task timeline aligned with Nexus Web UI plan / agent flows
-- Patch preview, side-by-side diff opening, and apply-back actions
-- Per-answer worktree snapshot card for changed files
-- Explicit workspace project binding for Agent / Plan, avoiding accidental fallback into a stale `default` index
-
-Development run:
-
-```bash
-cd vscode-extension
-npm install
-```
-
-Then open `vscode-extension/` in VS Code and start the `Run Nexus Extension` launch configuration.
-
-See [vscode-extension/README.md](</Users/aistation/AI/workspace/nexus/vscode-extension/README.md>) for installation and packaging details.
-
-Indexing and project-routing notes:
-
-- Nexus now treats the active workspace folder name as the canonical project namespace unless you explicitly override it.
-- `Agent` and `Plan` requests send both the current `project` and `workspace_root`, so repository tools and semantic search stay bound to the same workspace.
-- Empty fallback namespaces are no longer injected into project lists, and invalid index roots are rejected instead of creating empty `0 files / 0 nodes` shells.
+| Command | Description |
+|---------|-------------|
+| `nexus init` | **First-time setup** — choose runtime, model, write config |
+| `nexus` | Start the terminal UI (default) |
+| `nexus tui` | Same as above |
+| `nexus doctor` | Show runtime bootstrap health and connectivity |
+| `nexus models` | List all configured runtimes and their models |
+| `nexus ping` | Probe the default model endpoint |
+| `nexus run "prompt"` | Run a single query without entering TUI |
+| `nexus --help` | Show command reference |
 
 ---
 
-## MCP Tools
+## TUI Operations Manual
 
-| Category | Tool | Description |
-|----------|------|-------------|
-| Search | `search` | Hybrid vector + BM25 retrieval |
-| Search | `search_code` | Code search with language/kind filters |
-| Symbols | `lookup_symbol` | Find symbol by exact or partial name |
-| Symbols | `get_file_outline` | All symbols in a file with line numbers |
-| Symbols | `find_references` | Find usages of a symbol |
-| Context | `get_context` | Formatted context block for prompt injection |
-| Context | `get_related_context` | Context related to a given file |
-| Management | `index_status` | Index statistics |
-| Management | `trigger_reindex` | Trigger index build |
-| Management | `health_check` | Backend reachability check |
-| Management | `list_projects` | List all project namespaces |
-| Git | `git_status` | Working tree status |
-| Git | `git_log` | Commit history |
-| Git | `git_diff` | File or staged diff |
-| Git | `git_blame` | Line-by-line authorship |
-| Git | `git_branches` | List branches |
-| Git | `git_show` | Show a specific commit |
-| Terminal | `run_command` | Run shell command (safe-mode whitelist) |
-| Terminal | `list_directory` | List files in a directory |
-| Web | `web_search` | DuckDuckGo search (no API key required) |
-| Web | `fetch_url` | Fetch and extract text from a URL |
-| Web | `search_docs` | Site-restricted documentation search |
-| SQL | `sql_query` | Execute SQL (SQLite / PostgreSQL / MySQL) |
-| SQL | `sql_schema` | Inspect database schema |
+### Layout Overview
+
+```
+┌─ TopBar ──────────────────────────────────────────────────────┐
+│ NEXUS  v1.2.0  /workspace/path  ⎇ main  model  status  sess  │
+├───────────────────────────────────────────────────────────────┤
+│                                                               │
+│  Messages / IdleScreen / HelpPane / PermissionGate /          │
+│  ReviewPane                                                   │
+│                                                               │
+│  ↳ sub-agents  (when agent.delegate is running)               │
+│  │ ◌ sub-task title [model]                                   │
+│                                                               │
+│  activity log  (last 2 events)                                │
+│  │ event text                                                  │
+│                                                               │
+├─ Prompt ──────────────────────────────────────────────────────┤
+│ ❯ your input here                                             │
+├─ BottomBar ───────────────────────────────────────────────────┤
+│ [context-sensitive key hints]                                 │
+└───────────────────────────────────────────────────────────────┘
+```
+
+### Idle Screen
+
+When you first open Nexus (no messages yet), the Idle Screen is shown. It displays the ASCII NEXUS logo, the current runtime label, and a quick-command grid.
+
+Type any message and press **Enter** to start.
 
 ---
 
-## REST API Endpoints
+### Modes
+
+Switch modes with slash commands at the prompt:
+
+| Command | Mode | Behaviour |
+|---------|------|-----------|
+| `/chat` | Chat (default) | Conversational responses, no tool loop |
+| `/plan` | Plan | Analysis and planning, limited tools |
+| `/agent` | Agent | Full multi-round tool loop (up to 8 rounds) |
+
+The prompt bar color changes to reflect the current mode:
+- **Cyan** — chat
+- **Yellow** — plan
+- **Green** — agent
+
+---
+
+### Slash Commands
+
+Type these at the prompt and press **Enter**:
+
+| Command | Action |
+|---------|--------|
+| `/help` | Show keyboard reference (press any key to dismiss) |
+| `/chat` | Switch to chat mode |
+| `/plan` | Switch to plan mode |
+| `/agent` | Switch to agent mode |
+| `/clear` | Clear all messages and reset to idle screen |
+
+---
+
+### Keyboard Reference
+
+#### Normal Input
+
+| Key | Action |
+|-----|--------|
+| Type text | Build up your message |
+| **Enter** | Submit message |
+| **Backspace** | Delete last character |
+| **Esc** | Clear current input |
+| **Ctrl+C** | Exit Nexus |
+
+#### Approval Mode
+
+When an agent tool call requires permission, a bordered approval panel appears. The BottomBar shows available options:
+
+| Key | Action |
+|-----|--------|
+| **Y** | Allow this call **once** |
+| **T** | Allow for the current **task** |
+| **S** | Allow for this **session** |
+| **W** | Allow for this **workspace** (persists across tasks) |
+| **N** | **Deny** this call |
+
+> Session-level and workspace-level approvals are cached: the same tool will not prompt again within the chosen scope.
+
+#### Review Mode
+
+After a tool writes or modifies files, the Review Pane appears showing a diff for each changed file. Navigate and accept/revert individually or all at once:
+
+| Key | Action |
+|-----|--------|
+| **j** / **↓** | Next file |
+| **k** / **↑** | Previous file |
+| **a** | Apply selected file change |
+| **r** | Revert selected file change |
+| **A** | Apply all pending changes |
+| **R** | Revert all pending changes |
+
+---
+
+### Tools
+
+The agent can use these built-in tools (in agent mode or when invoked directly):
+
+| Tool | What it does |
+|------|-------------|
+| `workspace.describe` | Describe the workspace root and top-level entries |
+| `workspace.list` | List entries in a subdirectory |
+| `file.read` | Read a file inside the workspace |
+| `file.write` | Write a file (triggers Review) |
+| `file.str_replace` | Replace text inside a file (triggers Review) |
+| `file.grep` | Search for a text pattern across workspace files |
+| `shell.run` | Run a shell command inside the workspace |
+| `agent.delegate` | Delegate a sub-task to a child agent |
+
+All file and shell tools operate **within the workspace root only**. Attempts to escape via `../../` paths are blocked.
+
+#### Direct Tool Invocation
+
+You can call a tool directly from the prompt using:
+
+```
+/tool workspace.list {"path": "src"}
+/tool file.grep {"pattern": "useState", "path": "src"}
+/tool shell.run {"command": "ls -la"}
+/tool agent.delegate {"task": "Summarize the API surface of query-engine"}
+```
+
+---
+
+### Sub-Agent Delegation
+
+In agent mode, the model can call `agent.delegate` to hand off a sub-task to a child agent:
+
+```
+/tool agent.delegate {"task": "Write unit tests for src/utils.ts"}
+/tool agent.delegate {"task": "Analyze API endpoints", "model": "qwen/qwen3.6-35b-a3b"}
+```
+
+While a sub-agent runs, the **SubtaskStrip** appears below the messages:
+
+```
+↳ sub-agents
+│ ◌ Write unit tests for src/utils.ts         ← running
+│ ✓ Analyze API endpoints                     ← completed
+│ ✗ Some other task                           ← failed
+```
+
+Sub-agents:
+- Run with `policyMode: auto` (no approval prompts)
+- Cannot delegate further (recursive delegation is blocked)
+- Return their final response (up to 500 chars) to the parent conversation
+
+---
+
+### Runtime Configuration
+
+Nexus V1 reads config from (in order):
+
+1. `$NEXUS_V1_RUNTIME_CONFIG` environment variable path
+2. `V1/config/runtime.json`
+3. `config/nexus.yaml` (legacy Python Nexus format)
+4. Built-in default (LM Studio at `http://localhost:1234/v1`)
+
+Example `V1/config/runtime.json`:
+
+```json
+{
+  "profile": "local-default",
+  "defaultRuntimeId": "lmstudio",
+  "runtimes": [
+    {
+      "id": "lmstudio",
+      "kind": "lmstudio",
+      "baseUrl": "http://localhost:1234/v1",
+      "role": "primary",
+      "apiKey": "1234",
+      "defaultModelId": "qwen/qwen3.6-35b-a3b"
+    }
+  ]
+}
+```
+
+Supported runtime kinds: `lmstudio`, `openai-compatible`, `ollama`, `mlx`.
+
+Before each submit, Nexus probes all configured runtimes and picks the first available one. Results are cached for 30 seconds.
+
+---
+
+## Packaging & Distribution
+
+Nexus V1 can be compiled into a single self-contained native binary using Bun's `--compile` flag. No Bun, Node, or npm installation required on the target machine.
+
+### Build a standalone binary
+
+```zsh
+bun run bundle
+# Output: bin/nexus  (~61 MB, macOS arm64)
+```
+
+### Install the binary locally
+
+```zsh
+bun run install-local
+# Compiles and installs to ~/.local/bin/nexus
+```
+
+### Distribute to another machine
+
+```zsh
+# Build
+bun run bundle
+
+# Copy to target machine (example)
+scp bin/nexus user@remote:~/.local/bin/nexus
+
+# Or create a release archive
+tar -czf nexus-macos-arm64.tar.gz -C bin nexus
+```
+
+> **Platform note:** The binary is platform-specific (macOS arm64 on Apple Silicon). To build for a different target, use `--target` — see [Bun cross-compilation docs](https://bun.sh/docs/bundler/executables).
+
+### How it works
+
+1. `tsc -b` compiles all TypeScript workspace packages to `dist/`
+2. `bun build --compile` bundles the compiled JS (148+ modules including workspace packages and npm deps) into a single native executable
+3. `react-devtools-core` (an ink dev-only dependency) is stubbed via `stubs/react-devtools-core/` workspace package
+
+---
+
+## API Bridge (IDE / VS Code)
+
+Nexus V1 includes an HTTP server that exposes the query engine over a REST+SSE interface. This is the integration point for the VS Code extension and any other IDE adapter.
+
+### Start the server
+
+```zsh
+cd V1
+bun run serve          # build + start API bridge on http://localhost:7860
+```
+
+Override the port with `NEXUS_API_PORT=8080 bun run serve`.
+
+### Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/v1/health` | Backend health check |
-| GET | `/v1/models` | List available models (proxied from backend) |
-| GET | `/v1/projects` | List all projects |
-| DELETE | `/v1/projects/{name}` | Delete a project |
-| GET | `/v1/status/{project}` | Index statistics with last-updated timestamp |
-| POST | `/v1/search` | Hybrid search |
-| POST | `/v1/context` | Formatted context (for prompt injection) |
-| POST | `/v1/index` | Trigger index build |
-| POST | `/v1/chat/completions` | OpenAI-compatible completion (streaming SSE) |
-| POST | `/v1/nexus/chat` | RAG + memory augmented chat (streaming SSE) |
-| POST | `/v1/nexus/agent` | Agent mode — autonomous tool loop (streaming SSE) |
-| POST | `/v1/nexus/plan` | Plan mode — generate plan + execute (streaming SSE) |
-| GET | `/v1/skills` | List all skills |
-| POST | `/v1/skills/{category}/{name}/run` | Run a skill |
-| GET | `/v1/memory` | List / search memories |
-| POST | `/v1/memory` | Add a memory |
-| DELETE | `/v1/memory/{id}` | Delete a memory |
+| `GET` | `/v1/health` | Server health — returns version, runtime config, and runtime list |
+| `GET` | `/v1/models` | List available models from all configured runtimes |
+| `GET` | `/v1/nexus/probe` | Probe model reachability across all configured runtimes |
+| `GET` | `/v1/projects/health` | Workspace path check (legacy VS Code extension compat) |
+| `POST` | `/v1/nexus/chat` | **Chat** — SSE stream in OpenAI delta format |
+| `POST` | `/v1/nexus/agent` | **Agent** — SSE stream of V1 QueryEvents |
+| `POST` | `/v1/nexus/plan` | **Plan** — SSE stream of V1 QueryEvents |
+| `POST` | `/v1/nexus/cancel` | Abort the active task |
+| `POST` | `/v1/nexus/approve` | Approve or deny a pending tool permission request |
+| `POST` | `/v1/nexus/review/apply` | Apply all pending file changes from the last review |
+| `POST` | `/v1/nexus/review/revert` | Revert all pending file changes from the last review |
 
-Swagger UI: `http://localhost:8000/docs`
+### Request format (agent / plan)
+
+```json
+POST /v1/nexus/agent
+{
+  "messages": [
+    { "role": "user", "content": "Refactor the auth module to use async/await" }
+  ],
+  "workspace_root": "/path/to/project",
+  "model": "qwen/qwen3.6-35b-a3b",
+  "require_approval": true
+}
+```
+
+The server extracts the last `user` message as the query text. `workspace_root` scopes all file tools to that directory. When `require_approval` is `true` (default), high-risk tool calls emit a `permission.request` event and block until `POST /v1/nexus/approve` is called.
+
+### Request format (chat)
+
+```json
+POST /v1/nexus/chat
+{
+  "messages": [
+    { "role": "user", "content": "Explain the query engine architecture" }
+  ],
+  "model": "qwen/qwen3.6-35b-a3b"
+}
+```
+
+### SSE stream — chat mode
+
+Chat mode emits OpenAI-compatible delta chunks so the legacy VS Code extension works without changes:
+
+```
+data: {"choices":[{"delta":{"content":"The query engine"}}]}
+data: {"choices":[{"delta":{"content":" is a..."}}]}
+data: [DONE]
+```
+
+### SSE stream — agent / plan mode
+
+Agent and plan modes emit V1 `QueryEvent` objects directly:
+
+```
+data: {"version":"v1","type":"task.created","payload":{"taskId":"task_abc","mode":"agent","title":"Refactor auth module",...}}
+data: {"version":"v1","type":"task.state","payload":{"from":"created","to":"running",...}}
+data: {"version":"v1","type":"tool.call","payload":{"toolName":"file.read","intent":"Read auth.ts",...}}
+data: {"version":"v1","type":"permission.request","payload":{"requestId":"req_xyz","toolName":"file.write",...}}
+data: {"version":"v1","type":"permission.resolved","payload":{"decision":"allow",...}}
+data: {"version":"v1","type":"tool.result","payload":{"status":"success",...}}
+data: {"version":"v1","type":"message.delta","payload":{"text":"I've refactored..."}}
+data: {"version":"v1","type":"task.completed","payload":{"outcome":"success","durationMs":4200}}
+```
+
+### Approve a pending tool call
+
+When a `permission.request` event arrives, the IDE must call approve before the stream continues:
+
+```json
+POST /v1/nexus/approve
+{ "request_id": "req_xyz", "approved": true }
+```
+
+### Cancel the active task
+
+```json
+POST /v1/nexus/cancel
+{}
+```
+
+### Apply or revert file changes
+
+After a `review.changes` event the IDE can accept or discard the proposed edits:
+
+```json
+POST /v1/nexus/review/apply    // write changes to disk
+POST /v1/nexus/review/revert   // discard, restore originals
+```
+
+### CORS
+
+All responses include `Access-Control-Allow-Origin: *`, so VS Code webviews can call the bridge directly without a proxy.
 
 ---
 
-## Supported Languages
+## Development Commands
 
-tree-sitter AST parsing extracts functions, methods, classes, structs, and more:
+```zsh
+cd V1
 
-`Python` · `TypeScript` · `TSX` · `JavaScript` · `JSX` · `Go` · `Rust` · `Java` · `C` · `C++` · `C#` · `Ruby` · `Bash`
-
----
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---------|-----|
-| `Backend healthy: False` | Ensure LM Studio / mlx-lm / Ollama is running |
-| `embed_dim` mismatch | Match `embed_dim` to the model's actual output dimension (nomic=768, bge-m3=1024) |
-| `nodes_added: 0` after indexing | Check `min_symbol_lines` (default 3), or verify file extension is in `include_extensions` |
-| MCP tools missing in Claude Code | Verify `.claude/mcp.json` path is correct; `python` must point to the venv |
-| ChromaDB import error | `pip install 'nexus-ai[chroma]'` or set `storage.type: simple` |
-| Ollama indexing very slow | `embed_batch_size` must be `1` (Ollama API limitation) |
+bun run build          # TypeScript compile (tsc -b)
+bun run tui            # build + start TUI
+bun run serve          # build + start API bridge (http://localhost:7860)
+bun run doctor         # build + show runtime health
+bun run models         # build + list models
+bun run ping           # build + probe default model
+bun run bundle         # build + compile standalone binary → bin/nexus
+bun run install-local  # bundle + install to ~/.local/bin/nexus
+bun run clean          # remove dist/ and .tsbuildinfo files
+```
 
 ---
 
 ## Project Structure
 
 ```
-nexus/
-├── nexus/
-│   ├── core/
-│   │   ├── config.py          # NexusConfig dataclass tree and YAML loader
-│   │   ├── backends/          # LLM + embedding backend abstraction
-│   │   └── storage/           # Vector store abstraction (Chroma / Simple)
-│   ├── rag/
-│   │   ├── indexer.py         # Index orchestration (discovery, hash manifest, batch embed)
-│   │   ├── retriever.py       # HybridRetriever (vector + BM25 + RRF)
-│   │   ├── bm25.py            # BM25Index (rank-bm25, pkl persistence)
-│   │   ├── reranker.py        # Optional cross-encoder reranking
-│   │   ├── watcher.py         # FileWatcher (watchdog + debounce)
-│   │   └── code/              # tree-sitter code parsing pipeline
-│   ├── mcp/
-│   │   ├── server.py          # FastMCP server entry point
-│   │   └── tools/             # search / symbols / context / git / terminal / web / sql
-│   ├── api/
-│   │   ├── server.py          # FastAPI REST server
-│   │   ├── agent.py           # Agent & Plan streaming loops with 12 built-in tools
-│   │   └── anthropic_proxy.py # Anthropic Messages API proxy
-│   ├── ui/
-│   │   └── web.py             # Browser management UI (chat, projects, memory, skills)
-│   ├── skills/
-│   │   ├── registry.py        # File-based skill registry
-│   │   ├── runner.py          # Skill execution engine
-│   │   └── builtin/           # Built-in skill library (engineering/architect/product/qa)
-│   ├── memory/
-│   │   └── manager.py         # Persistent memory store with semantic recall
-│   ├── terminal/
-│   │   └── chat.py            # Rich-based interactive terminal chat
-│   ├── agents/
-│   │   └── generator.py       # .claude/ .continue/ .cursor/ config generator
-│   ├── runtime.py             # NexusRuntime singleton
-│   └── cli.py                 # Click CLI entry point
-├── tests/unit/                # Unit tests, no external services required
+V1/
+├── apps/
+│   ├── api/                  # HTTP bridge server (IDE / VS Code integration)
+│   │   └── src/
+│   │       └── index.ts      # Bun HTTP server — REST + SSE endpoints
+│   └── cli/                  # Terminal UI entrypoint (React + Ink)
+│       └── src/
+│           ├── index.ts      # CLI entry, tool registry, TUI bootstrap
+│           ├── App.tsx       # Root TUI component
+│           └── ui/           # UI components
+│               ├── TopBar.tsx
+│               ├── BottomBar.tsx
+│               ├── Prompt.tsx
+│               ├── IdleScreen.tsx
+│               ├── MessagesPane.tsx
+│               ├── PermissionGate.tsx
+│               ├── ReviewPane.tsx
+│               ├── ActivityStrip.tsx
+│               ├── SubtaskStrip.tsx
+│               └── HelpPane.tsx
+├── packages/
+│   ├── types/                # Base types (IDs, timestamps)
+│   ├── event-protocol/       # QueryEvent stream contracts
+│   ├── task-state/           # Task lifecycle state machine
+│   ├── query-engine/         # Session loop + tool loop
+│   ├── tool-runtime/         # Tool registry + execution
+│   ├── permission-pipeline/  # Allow/deny/ask policy evaluator
+│   ├── review-model/         # Apply/revert review groups
+│   ├── state-store/          # AppState + event reducer
+│   ├── services/             # Model gateway + runtime adapters
+│   ├── bootstrap-runtime/    # Kernel + doctor
+│   ├── model-routing/        # Routing decisions + capability profiles
+│   ├── design-system/        # Midnight theme tokens + glyphs
+│   └── project-routing/      # Workspace/project identity
 ├── config/
-│   └── nexus.example.yaml
-└── docs/
-    ├── getting-started.md
-    ├── backends.md
-    ├── rag.md
-    ├── mcp.md
-    ├── api.md
-    ├── agents.md
-    ├── acceptance-matrix.md
-    ├── acceptance-matrix.zh-CN.md
-    ├── product-plan.md
-    └── product-plan.zh-CN.md
+│   ├── runtime.json          # Active runtime config
+│   └── runtime.example.json  # Example config
+├── docs/                     # Architecture docs
+├── nexus                     # Launcher script (symlinked to ~/.local/bin/nexus)
+└── CHANGELOG.md
 ```
-
----
-
-## Development
-
-```bash
-# Install dev dependencies
-pip install -e ".[dev]"
-
-# Run unit tests (no backend needed)
-pytest tests/unit/ -v
-
-# Type check
-mypy nexus/
-
-# Lint
-ruff check nexus/ tests/
-```
-
----
-
-## Documentation
-
-- [Getting Started](docs/getting-started.md)
-- [Backend Configuration](docs/backends.md)
-- [RAG Engine](docs/rag.md)
-- [MCP Server](docs/mcp.md)
-- [REST API Reference](docs/api.md)
-- [Agent Integration](docs/agents.md)
-- [Acceptance Matrix](docs/acceptance-matrix.md)
-- [Acceptance Matrix (Chinese)](docs/acceptance-matrix.zh-CN.md)
-- [Productization Plan](docs/product-plan.md)
-- [Productization Plan (Chinese)](docs/product-plan.zh-CN.md)
-- [Architecture](ARCHITECTURE.md)
-
----
-
-## Version
-
-**v0.5.0** — VS Code extension sessions · Workspace-aware project binding · Safer index / project routing
-
-See [CHANGELOG](CHANGELOG.md) for history.
-
----
-
-## License
-
-Nexus is released under the [MIT License](LICENSE).
-
----
-
-<div align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">中文</a>
-</div>

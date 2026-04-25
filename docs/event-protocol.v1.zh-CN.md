@@ -619,9 +619,9 @@ V1 所有关键路径测试都应优先基于事件协议断言，而不是只�
 
 本文件依赖以下文档共同形成完整规范：
 
-- `V1/docs/task-state.v1.zh-CN.md`
-- `V1/docs/permission-model.v1.zh-CN.md`
-- `V1/docs/review-model.v1.zh-CN.md`
+- `docs/task-state.v1.zh-CN.md`
+- `docs/permission-model.v1.zh-CN.md`
+- `docs/review-model.v1.zh-CN.md`
 
 其中：
 
