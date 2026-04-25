@@ -10,17 +10,18 @@
     "stubs/*"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "copy-assets": "cp -r apps/cli/src/skills apps/cli/dist/",
+    "build": "tsc -b && bun run copy-assets",
     "check": "tsc -b --pretty false",
     "clean": "find . -name '*.tsbuildinfo' -delete && find . -name 'dist' -type d -prune -exec rm -rf {} +",
-    "dev:cli": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui",
-    "doctor": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js doctor",
-    "models": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js models",
-    "ping": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js ping",
-    "tui": "tsc -b && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui",
+    "dev:cli": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui",
+    "doctor": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js doctor",
+    "models": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js models",
+    "ping": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js ping",
+    "tui": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui",
     "serve": "tsc -b && /Users/aistation/.bun/bin/bun apps/api/dist/index.js",
-    "bundle": "tsc -b && /Users/aistation/.bun/bin/bun build --compile apps/cli/dist/index.js --outfile bin/nexus",
-    "install-local": "bun run bundle && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'"
+    "bundle": "tsc -b && bun run copy-assets && /Users/aistation/.bun/bin/bun build --compile apps/cli/dist/index.js --outfile bin/nexus",
+    "install-local": "bun run bundle && cp -r apps/cli/src/skills . && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'"
   },
   "devDependencies": {
     "@types/node": "^24.12.2",

@@ -38,6 +38,8 @@ import { APP_VERSION } from "./version.js";
 import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
 import { generateSessionId, loadLastSession, listSessions, saveSession } from "./sessions.js";
 import { loadSkills, renderSkillPrompt } from "./skills.js";
+import { isTrusted, trustDir } from "./trust.js";
+import { TrustGate } from "./ui/TrustGate.js";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -1007,6 +1009,33 @@ async function main(): Promise<void> {
   }
 
   if (command === "tui" || command === "init") {
+    const cwd = process.cwd();
+
+    // ── Workspace trust gate ──────────────────────────────────────────────
+    if (!await isTrusted(cwd)) {
+      await new Promise<void>((resolve) => {
+        const { unmount } = render(
+          createElement(TrustGate, {
+            cwd,
+            onDecision: async (choice) => {
+              unmount();
+              if (choice === "exit") { process.exit(0); }
+              if (choice === "permanent") { await trustDir(cwd); }
+              resolve(); // session trust: just continue without saving
+            }
+          })
+        );
+      });
+      process.stdout.write("\x1b[2J\x1b[H");
+    }
+
+    // ── nexus.md project context ──────────────────────────────────────────
+    let projectContext: string | undefined;
+    try {
+      const nexusMd = await fs.readFile(path.join(cwd, "nexus.md"), "utf8");
+      if (nexusMd.trim()) projectContext = nexusMd.trim();
+    } catch { /* file doesn't exist — fine */ }
+
     const sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
@@ -1364,7 +1393,8 @@ async function main(): Promise<void> {
         tools: toolRegistry,
         policyMode: "interactive",
         permissionOverrides: approvalController.listOverrides(),
-        resolvePermission: (request, initial) => approvalController.request(request, initial)
+        resolvePermission: (request, initial) => approvalController.request(request, initial),
+        ...(projectContext !== undefined ? { projectContext } : {})
       });
 
       const effectiveText = skillPrompt

@@ -99,11 +99,15 @@ async function loadFromDir(dir: string): Promise<Skill[]> {
 }
 
 export async function loadSkills(extraDirs: string[] = []): Promise<Skill[]> {
-  // Builtin skills ship alongside this file in skills/builtin/
-  const __dir = path.dirname(fileURLToPath(import.meta.url));
-  const builtinDir = path.join(__dir, "skills", "builtin");
+  // In dev/interpreted mode, skills live next to this file in skills/builtin/.
+  // In a Bun compiled binary, import.meta.dirname is the virtual /$bunfs/root,
+  // so we fall back to process.execPath to locate the real binary directory.
+  const metaDir = path.dirname(fileURLToPath(import.meta.url));
+  const execDir = path.dirname(process.execPath);
+  const candidateDirs = [...new Set([metaDir, execDir])];
+  const builtinDirs = candidateDirs.map((d) => path.join(d, "skills", "builtin"));
 
-  const dirs = [builtinDir, ...extraDirs];
+  const dirs = [...builtinDirs, ...extraDirs];
   const seen = new Map<string, Skill>();
 
   for (const dir of dirs) {

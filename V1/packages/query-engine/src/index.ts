@@ -25,6 +25,7 @@ export type QueryExecutionContext = {
   tools?: ToolRegistry;
   policyMode?: PolicyMode;
   permissionOverrides?: readonly PermissionOverride[];
+  projectContext?: string | undefined;
   resolvePermission?: (
     request: PermissionRequest,
     initial: PermissionResolution,
@@ -95,14 +96,16 @@ const emitState = (
     }
   );
 
+const HEREDOC_OPEN = "<<<NEXUS";
+const HEREDOC_CLOSE = "NEXUS>>>";
+
 function parseToolInvocation(text: string): ParsedToolInvocation | null {
   const trimmed = text.trim();
-  const commandLine =
-    trimmed
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => line.startsWith("/tool ")) ?? (trimmed.startsWith("/tool ") ? trimmed : "");
-  if (!commandLine) return null;
+  const lines = trimmed.split(/\r?\n/).map((l) => l.trimEnd());
+
+  const toolLineIdx = lines.findIndex((l) => l.trimStart().startsWith("/tool "));
+  if (toolLineIdx < 0) return null;
+  const commandLine = (lines[toolLineIdx] ?? "").trim();
 
   const rest = commandLine.slice("/tool ".length).trim();
   if (!rest) return null;
@@ -112,6 +115,27 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
   const argStr = wsIdx >= 0 ? rest.slice(wsIdx).trim() : "";
 
   if (!toolName) return null;
+
+  // Heredoc format — avoids JSON escaping for large file content:
+  //   /tool file.write {"path": "out.html"}
+  //   <<<NEXUS
+  //   ...raw content, no escaping needed...
+  //   NEXUS>>>
+  const afterTool = lines.slice(toolLineIdx + 1);
+  const hdOpenIdx = afterTool.findIndex((l) => l.trim() === HEREDOC_OPEN);
+  if (hdOpenIdx >= 0) {
+    const hdCloseIdx = afterTool.findIndex((l, i) => i > hdOpenIdx && l.trim() === HEREDOC_CLOSE);
+    if (hdCloseIdx >= 0) {
+      const content = afterTool.slice(hdOpenIdx + 1, hdCloseIdx).join("\n");
+      let base: Record<string, unknown> = {};
+      if (argStr.startsWith("{")) {
+        try { base = JSON.parse(argStr) as Record<string, unknown>; } catch { /* use empty */ }
+      }
+      base.text = content;
+      const filePath = typeof base.path === "string" ? base.path : "";
+      return { toolName, input: base, summary: `${toolName}: ${filePath}` };
+    }
+  }
 
   // JSON argument format: /tool toolname {"key": "value"}
   if (argStr.startsWith("{")) {
@@ -149,7 +173,7 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
   }
 }
 
-function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number): string {
+function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number, projectContext?: string): string {
   const toolLines = tools
     ? tools.list().map((t) => `  /tool ${t.name} {...}  — ${t.description}`).join("\n")
     : "  (no tools registered)";
@@ -170,23 +194,31 @@ CRITICAL RULES — follow these exactly:
 1. After EVERY [tool-result], decide: do you need one more tool to complete the task, or can you answer now? Act accordingly — never stop in the middle of a multi-step task.
 2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT.
 3. For file editing tasks: you MUST read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
-4. One tool call per response. The /tool line must be alone on its own line, not inside code blocks.
-5. Use \\n inside JSON strings for newlines in file content.
-6. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
+4. One tool call per response. The /tool line must be the first line of the tool block, not inside code blocks.
+5. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
 
-To call a tool:
+To call a tool (small args):
   /tool <toolname> {"param": "value"}
+
+For file.write with any multi-line content, ALWAYS use heredoc format (avoids JSON escaping errors):
+  /tool file.write {"path": "out.html"}
+  <<<NEXUS
+  ...raw file content here, no escaping needed...
+  NEXUS>>>
 
 Examples:
   /tool workspace.list {"path": "."}
   /tool file.read {"path": "src/index.ts"}
   /tool file.grep {"pattern": "TODO", "path": "src"}
-  /tool file.write {"path": "out.txt", "text": "hello\\nworld"}
   /tool shell.run {"command": "ls -la"}
   /tool agent.delegate {"task": "Summarize the key API endpoints in this codebase"}
+  /tool file.write {"path": "hello.txt"}
+  <<<NEXUS
+  hello world
+  NEXUS>>>
 
 Available tools:
-${toolLines}`;
+${toolLines}${projectContext ? `\n\n---\n# Project Context (nexus.md)\n${projectContext}` : ""}`;
 }
 
 export function createQueryEngine(
@@ -378,28 +410,56 @@ export function createQueryEngine(
         }
 
         if (execution.result.status === "failed") {
-          yield createEvent(
-            "tool.failed",
-            {
-              timestamp: now(),
-              traceId,
-              sessionId,
-              taskId,
-              sequence: next(),
-              source: "tool-runtime"
-            },
-            {
-              callId,
-              toolName: toolInvocation.toolName,
-              errorCode: "tool-result-failed",
-              message: execution.result.summary,
-              recoverable: true
+          // Auto-retry file operations once — the content is already in the tool arguments,
+          // so a transient I/O error (timeout, lock) shouldn't force the LLM to regenerate.
+          const FILE_OP_TOOLS = new Set(["file.write", "file.str_replace"]);
+          let finalExecution = execution;
+          if (FILE_OP_TOOLS.has(toolInvocation.toolName)) {
+            await new Promise((r) => setTimeout(r, 1_000));
+            const retry = await executeTool(
+              { registry: context.tools, permissionEvaluator: () => finalPermission },
+              {
+                requestId: toolRequestId,
+                toolName: toolInvocation.toolName,
+                input: toolInvocation.input,
+                summary: toolInvocation.summary,
+                policyMode: context.policyMode ?? "interactive",
+                workspaceRoot: kernel.request.cwd
+              }
+            );
+            if (retry.result?.status === "success") {
+              finalExecution = retry;
             }
-          );
-          return {
-            ok: false,
-            errorMessage: `Tool "${toolInvocation.toolName}" failed: ${execution.result.summary}. Please try a different approach.`
-          };
+          }
+
+          if (finalExecution.result?.status !== "success") {
+            yield createEvent(
+              "tool.failed",
+              {
+                timestamp: now(),
+                traceId,
+                sessionId,
+                taskId,
+                sequence: next(),
+                source: "tool-runtime"
+              },
+              {
+                callId,
+                toolName: toolInvocation.toolName,
+                errorCode: "tool-result-failed",
+                message: finalExecution.result?.summary ?? execution.result.summary,
+                recoverable: true
+              }
+            );
+            return {
+              ok: false,
+              errorMessage: `Tool "${toolInvocation.toolName}" failed: ${finalExecution.result?.summary ?? execution.result.summary}. Please try a different approach.`
+            };
+          }
+
+          // Retry succeeded — fall through to normal tool.result handling below
+          // by replacing execution reference for the rest of the block.
+          Object.assign(execution, finalExecution);
         }
 
         yield createEvent(
@@ -607,7 +667,7 @@ export function createQueryEngine(
       }
 
       const maxRounds = input.mode === "agent" ? 12 : input.mode === "plan" ? 10 : 8;
-      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds);
+      const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds, context.projectContext);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
         { role: "user", content: input.text }
@@ -671,7 +731,7 @@ export function createQueryEngine(
       for (let round = 0; round < maxRounds; round += 1) {
         // Before each round: update rounds-remaining hint in system prompt.
         const roundsLeft = maxRounds - round;
-        conversation[0] = { role: "system", content: buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, roundsLeft) };
+        conversation[0] = { role: "system", content: buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, roundsLeft, context.projectContext) };
 
         // Check context size and compress if needed.
         const conversationChars = conversation.reduce((sum, m) => sum + m.content.length, 0);

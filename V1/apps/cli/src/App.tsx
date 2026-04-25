@@ -38,7 +38,7 @@ type AppProps = {
 };
 
 const SLASH_CMDS: Record<string, string> = {
-  "/help":     "Commands: /plan /chat /agent /clear /theme /model /sessions /help",
+  "/help":     "Commands: /plan /chat /agent /clear /theme /model /sessions /skill /help",
   "/plan":     "Switched to plan mode.",
   "/chat":     "Switched to chat mode.",
   "/agent":    "Switched to agent mode.",
@@ -46,6 +46,7 @@ const SLASH_CMDS: Record<string, string> = {
   "/theme":    "",
   "/model":    "",
   "/sessions": "",
+  "/skill":    "",
 };
 
 const SLASH_CMDS_LIST: Array<{ cmd: string; desc: string }> = [
@@ -56,6 +57,7 @@ const SLASH_CMDS_LIST: Array<{ cmd: string; desc: string }> = [
   { cmd: "/theme",    desc: "cycle theme — midnight, nord, ember, smoke" },
   { cmd: "/sessions", desc: "list recent saved sessions" },
   { cmd: "/clear",    desc: "clear conversation history" },
+  { cmd: "/skill",    desc: "use a skill template" },
   { cmd: "/help",     desc: "show command list" },
 ];
 
@@ -91,16 +93,19 @@ export function App({
   const [suggestionCursor, setSuggestionCursor] = useState(0);
   const [activeSkill, setActiveSkill] = useState<Skill | null>(null);
 
-  // Merge built-in commands + loaded skills into one suggestion list.
-  const skillCmds = skills.map((s) => ({ cmd: `/${s.name}`, desc: `[skill] ${s.description}`, skill: s }));
-  const allCmds = [
-    ...SLASH_CMDS_LIST.map((c) => ({ ...c, skill: undefined as Skill | undefined })),
-    ...skillCmds,
-  ];
+  // Top-level command list: built-ins only. Skills live under /skill <name>.
+  const allCmds = SLASH_CMDS_LIST.map((c) => ({ ...c, skill: undefined as Skill | undefined }));
 
-  // Derived: filter by current input prefix when input starts with "/"
+  // Derived suggestion list:
+  //   "/skill <prefix>" → show matching skills as sub-commands
+  //   "/<anything>"     → filter top-level built-ins
+  const skillSubMode = !submitting && input.startsWith("/skill ");
   const suggestions = !submitting && input.startsWith("/")
-    ? allCmds.filter(({ cmd }) => cmd.startsWith(input.toLowerCase()))
+    ? skillSubMode
+      ? skills
+          .filter((s) => s.name.startsWith(input.slice(7).trimStart()))
+          .map((s) => ({ cmd: `/skill ${s.name}`, desc: s.description, skill: s }))
+      : allCmds.filter(({ cmd }) => cmd.startsWith(input.toLowerCase()))
     : [];
 
   useEffect(() => store.subscribe(setState), [store]);
@@ -109,26 +114,41 @@ export function App({
   const activeReview = state.review.active;
   const hasMessages = state.messages.length > 0;
 
-  const handleSlashCommand = (text: string, skill?: Skill): boolean => {
-    // Skill slash command
+  // Returns:
+  //   "consumed"  — handled, caller should clear input
+  //   "sub-menu"  — handled by entering skill sub-menu, caller must NOT clear input
+  //   false       — not handled
+  const handleSlashCommand = (text: string, skill?: Skill): "consumed" | "sub-menu" | false => {
     if (skill) {
       setActiveSkill(skill);
-      return true;
+      return "consumed";
     }
-    const cmd = text.split(/\s+/)[0]?.toLowerCase() ?? "";
-    // Check built-in skill by name match
-    const matchedSkill = skills.find((s) => `/${s.name}` === cmd);
-    if (matchedSkill) { setActiveSkill(matchedSkill); return true; }
-    if (!(cmd in SLASH_CMDS)) return false;
+    const parts = text.split(/\s+/);
+    const cmd = parts[0]?.toLowerCase() ?? "";
 
-    if (cmd === "/plan") { setMode("plan"); return true; }
-    if (cmd === "/chat") { setMode("chat"); return true; }
-    if (cmd === "/agent") { setMode("agent"); return true; }
-    if (cmd === "/clear") { onClear(); return true; }
-    if (cmd === "/help") { setShowHelp(true); return true; }
-    if (cmd === "/sessions") { void onListSessions(); return true; }
+    // /skill <name> → activate named skill directly
+    // /skill        → enter sub-menu mode (set input to "/skill ")
+    if (cmd === "/skill") {
+      const skillArg = parts[1];
+      if (skillArg) {
+        const matched = skills.find((s) => s.name === skillArg);
+        if (matched) { setActiveSkill(matched); return "consumed"; }
+        return false;
+      }
+      setInput("/skill ");
+      setSuggestionCursor(0);
+      return "sub-menu";
+    }
+
+    if (!(cmd in SLASH_CMDS)) return false;
+    if (cmd === "/plan") { setMode("plan"); return "consumed"; }
+    if (cmd === "/chat") { setMode("chat"); return "consumed"; }
+    if (cmd === "/agent") { setMode("agent"); return "consumed"; }
+    if (cmd === "/clear") { onClear(); return "consumed"; }
+    if (cmd === "/help") { setShowHelp(true); return "consumed"; }
+    if (cmd === "/sessions") { void onListSessions(); return "consumed"; }
     if (cmd === "/theme") {
-      const arg = text.split(/\s+/)[1]?.toLowerCase();
+      const arg = parts[1]?.toLowerCase();
       if (arg && (THEME_NAMES as readonly string[]).includes(arg)) {
         setTheme(arg as ThemeName);
       } else {
@@ -136,7 +156,7 @@ export function App({
         setTheme(THEME_NAMES[(idx + 1) % THEME_NAMES.length]!);
       }
       setThemeTick((n) => n + 1);
-      return true;
+      return "consumed";
     }
     if (cmd === "/model") {
       if (availableModels.length > 0) {
@@ -144,7 +164,7 @@ export function App({
         setModelPickerCursor(currentIdx >= 0 ? currentIdx : 0);
         setShowModelPicker(true);
       }
-      return true;
+      return "consumed";
     }
     return false;
   };
@@ -173,8 +193,8 @@ export function App({
       if (key.return) {
         const selected = suggestions[suggestionCursor] ?? suggestions[0];
         if (selected) {
-          handleSlashCommand(selected.cmd, selected.skill);
-          setInput("");
+          const result = handleSlashCommand(selected.cmd, selected.skill);
+          if (result !== "sub-menu") setInput("");
           setSuggestionCursor(0);
         }
         return;
@@ -247,9 +267,10 @@ export function App({
       if (!text) return;
 
       // Handle TUI-level slash commands before sending to engine.
-      if (text.startsWith("/") && handleSlashCommand(text)) {
-        setInput("");
-        return;
+      if (text.startsWith("/")) {
+        const result = handleSlashCommand(text);
+        if (result === "consumed") { setInput(""); return; }
+        if (result === "sub-menu") { return; }
       }
 
       const skillPrompt = activeSkill?.prompt;

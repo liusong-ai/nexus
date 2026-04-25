@@ -7,6 +7,89 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.0] - 2026-04-24
+
+### Added
+
+#### Skill 系统（从旧 Python Nexus 迁移）
+
+- 新增 `apps/cli/src/skills.ts`：skill 加载器
+  - 解析 `.md` 文件 YAML 前置元数据（name / description / persona / tags / expose）
+  - 支持内置目录（打包二进制侧 `skills/builtin/`）+ 用户自定义目录（`~/.config/nexus-v1/skills/`）
+  - 编译二进制模式下通过 `process.execPath` 定位 skills 目录（绕过 Bun 虚拟文件系统 `$bunfs/root`）
+- 内置 skills：engineering（6）/ architect（3）/ qa（3）/ product（2）
+  - 新增通用高级工程师 skill：`engineer`（以资深工程师视角处理任意工程问题）
+- **Skill 二级子菜单 UX**：
+  - 输入 `/` 只显示内置命令 + `/skill` 入口，不再把全部 skill 混入顶层列表
+  - 选中 `/skill` → 输入框自动变为 `/skill `，补全列表切换为 skill 子列表
+  - 输入 `/skill co` → 过滤出 `code-review` 等，选中即激活
+  - `[skill-name]` 模式：输入框前缀显示激活的 skill，Esc 取消
+
+#### Workspace 信任确认流程
+
+- 新增 `apps/cli/src/trust.ts`：信任目录持久化模块
+  - `isTrusted(dir)` — 检查目录是否在信任列表
+  - `trustDir(dir)` — 写入 `~/.config/nexus-v1/trusted-dirs.json`
+- 新增 `apps/cli/src/ui/TrustGate.tsx`：启动时信任确认界面
+  - 选项：session 信任（本次会话，不保存）/ 永久信任（写配置）/ 退出
+  - ↑↓ 导航，Enter 确认，Esc 退出
+- TUI 启动时自动检查 `process.cwd()` 是否受信任，未信任则先显示确认界面
+
+#### nexus.md 项目记忆
+
+- TUI 启动时读取当前工作目录的 `nexus.md`
+- 内容作为 `# Project Context` 追加到系统 prompt 末尾，每轮对话均保持注入
+- 文件不存在时静默跳过，由用户手动创建维护（只读，不自动创建）
+- `QueryExecutionContext` 新增 `projectContext?: string` 字段
+
+#### file.write Heredoc 格式
+
+- `parseToolInvocation` 支持新的 heredoc 格式，彻底规避 JSON 转义失败问题：
+  ```
+  /tool file.write {"path": "index.html"}
+  <<<NEXUS
+  ...原始文件内容，无需任何转义...
+  NEXUS>>>
+  ```
+- 系统 prompt 更新：**强制要求**模型对所有多行文件写入使用 heredoc 格式
+- 旧 JSON 单行格式仍然支持（向后兼容）
+
+#### init 向导扩展
+
+- 新增 context 窗口大小配置步骤（2k→256k，9 档预设）
+- 新增 stream idle timeout 配置步骤（15/30/45/60/90/120s，6 档预设）
+- `RuntimeConfigDocument` / `ResolvedConfig` 新增 `contextLengthTokens` 字段
+- `BottomBar` ctx 进度条动态显示 `ctx/Nk`（如 `ctx/256k`）
+- init 完成后自动 clear 屏幕再启动 TUI
+
+### Fixed
+
+#### file.write 失败自动重试
+
+- `runToolInvocation`：`file.write` / `file.str_replace` 失败时等待 1 秒后自动重试一次
+- 重试成功则继续正常 `tool.result` 流程，LLM 感知不到失败；重试仍失败才上报
+- 根本原因：长时间模型生成（数十分钟）后的瞬时 I/O 失败不应强迫 LLM 重新生成内容
+
+#### 流式输出稳定性
+
+- 取消"整体请求超时"（300s）：只要 HTTP 响应已建立，取消 AbortController
+- 新增 per-token 空闲超时（`STREAM_IDLE_TIMEOUT_MS`，默认 45s）：只在 token 停止产生时触发
+- `MessagesPane` 流式显示时只展示末尾 8 行（`STREAM_TAIL_LINES`），长行从尾部截断保留最新内容
+- 右侧 tool pane 使用 `flexShrink={0}` + 固定宽度，防止长行把 pane 挤出屏幕
+
+#### 构建管线
+
+- `bun run install-local` / `bundle` 现在自动同步 `apps/cli/src/skills/` → 二进制同级目录
+- `copy-assets` 脚本同步 skills 目录到 `dist/`，开发模式（`bun run tui`）也不需要手动复制
+
+### Changed
+
+- `TopBar`：右上角显示当前模式 `[chat]` / `[plan]` / `[agent]`（accent 色）
+- `IdleScreen`：显示当前工作目录路径
+- `MessagesPane` 流式消息折叠行数（`STREAM_TAIL_LINES = 8`）、完成消息折叠行数（`COLLAPSE_LINES = 10`）
+
+---
+
 ## [1.6.0] - 2026-04-24
 
 ### Added
