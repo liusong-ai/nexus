@@ -1,8 +1,8 @@
 # Nexus
 
-Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models (LM Studio, Ollama, MLX) and provides a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, and a permission/review workflow.
+Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models — LM Studio, Ollama, or MLX — with no cloud dependencies. Features include a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, and a permission/review workflow.
 
-> **Python V0** prototype is preserved in [`archive/`](archive/) for reference. This repository root is the V1 TypeScript project.
+> **Python V0** prototype is preserved in [`archive/`](archive/) for reference only. All active development is in this TypeScript project.
 
 ---
 
@@ -10,11 +10,11 @@ Nexus is a TypeScript-first local AI coding agent. It runs entirely on local mod
 
 ### 1. Prerequisites
 
-- [Bun](https://bun.sh) runtime
-- A running local model server (LM Studio at `http://localhost:1234/v1` is the default)
-- Node 18+ (for type checking only; Bun is used for execution)
+- [Bun](https://bun.sh) runtime (`curl -fsSL https://bun.sh/install | bash`)
+- A running local model server — LM Studio at `http://localhost:1234/v1` is the default
+- Node 18+ (only needed by TypeScript language server; Bun handles everything else)
 
-### 2. Build
+### 2. Install dependencies & build
 
 ```zsh
 bun install
@@ -27,40 +27,24 @@ bun run build
 nexus init
 ```
 
-This interactive wizard will:
-1. Ask you to choose a runtime (LM Studio / Ollama / OpenAI / OpenAI-compatible / MLX)
-2. Configure the base URL and API key
+The interactive wizard will:
+1. Choose a runtime: LM Studio / Ollama / OpenAI-compatible / MLX
+2. Configure base URL and API key
 3. Probe the runtime and list available models
-4. Let you select a default model
-5. Write `~/.config/nexus-v1/runtime.json`
+4. Select a default model
+5. Write config to `~/.config/nexus-v1/runtime.json`
 
-Run `nexus init` again at any time to change your settings.
+Run `nexus init` again at any time to change settings.
 
-### 4. Start the TUI
+### 4. Install & run
 
 ```zsh
-# After registering the system command (see below):
+# Build a standalone binary and install to ~/.local/bin/nexus
+bun run install-local
+
+# Start the TUI
 nexus
-
-# Or directly:
-bun run tui
-
-# Or with the full path:
-/Users/aistation/.bun/bin/bun apps/cli/dist/index.js tui
 ```
-
-### 4. Register the system command
-
-A `nexus` launcher is pre-registered at `~/.local/bin/nexus` (which is on `$PATH`). You can also call it directly:
-
-```zsh
-nexus          # start TUI
-nexus doctor   # runtime health check
-nexus models   # list available models
-nexus ping     # probe default model
-```
-
-> **Note:** If the Python Nexus venv is active in your current terminal, `.venv/bin/nexus` takes priority on PATH. Open a new terminal (without the venv) and `nexus` will resolve to V1.
 
 ---
 
@@ -68,142 +52,151 @@ nexus ping     # probe default model
 
 | Command | Description |
 |---------|-------------|
-| `nexus init` | **First-time setup** — choose runtime, model, write config |
-| `nexus` | Start the terminal UI (default) |
-| `nexus tui` | Same as above |
-| `nexus doctor` | Show runtime bootstrap health and connectivity |
+| `nexus init` | First-time setup wizard |
+| `nexus` / `nexus tui` | Start the terminal UI |
+| `nexus doctor` | Runtime health check and connectivity probe |
 | `nexus models` | List all configured runtimes and their models |
 | `nexus ping` | Probe the default model endpoint |
-| `nexus run "prompt"` | Run a single query without entering TUI |
-| `nexus --help` | Show command reference |
+| `nexus run "prompt"` | Run a single query without entering the TUI |
 
 ---
 
-## TUI Operations Manual
+## Build Commands
 
-### Layout Overview
+Run from the repository root:
 
-```
-┌─ TopBar ──────────────────────────────────────────────────────┐
-│ NEXUS  v1.2.0  /workspace/path  ⎇ main  model  status  sess  │
-├───────────────────────────────────────────────────────────────┤
-│                                                               │
-│  Messages / IdleScreen / HelpPane / PermissionGate /          │
-│  ReviewPane                                                   │
-│                                                               │
-│  ↳ sub-agents  (when agent.delegate is running)               │
-│  │ ◌ sub-task title [model]                                   │
-│                                                               │
-│  activity log  (last 2 events)                                │
-│  │ event text                                                  │
-│                                                               │
-├─ Prompt ──────────────────────────────────────────────────────┤
-│ ❯ your input here                                             │
-├─ BottomBar ───────────────────────────────────────────────────┤
-│ [context-sensitive key hints]                                 │
-└───────────────────────────────────────────────────────────────┘
+```zsh
+bun run build          # TypeScript compile (tsc -b)
+bun run check          # Type-check only (no emit)
+bun run tui            # Build + start TUI (dev mode)
+bun run serve          # Build + start API bridge (http://localhost:7860)
+bun run doctor         # Build + show runtime health
+bun run models         # Build + list models
+bun run bundle         # Build + compile standalone binary → bin/nexus
+bun run install-local  # Bundle + install to ~/.local/bin/nexus
+bun run reinstall      # Clean build from scratch + reinstall (use after upgrades)
+bun run clean          # Remove dist/ and *.tsbuildinfo files
 ```
 
-### Idle Screen
-
-When you first open Nexus (no messages yet), the Idle Screen is shown. It displays the ASCII NEXUS logo, the current runtime label, and a quick-command grid.
-
-Type any message and press **Enter** to start.
+**Clean reinstall** (use when upgrading or after major changes):
+```zsh
+bun run reinstall
+```
+This removes the old binary, does a full clean build, and installs the new one.
 
 ---
 
-### Modes
+## TUI Layout
 
-Switch modes with slash commands at the prompt:
+```
+┌─ TopBar ────────────────────────────────────────────────────────┐
+│ NEXUS  v1.8.1  ~/workspace/nexus  ⎇ main  [mode]  model  sess  │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  Messages / IdleScreen / HelpPane / PermissionGate / ReviewPane │
+│                                                                 │
+│  ↳ sub-agents  (when agent.delegate is running)                 │
+│  │ ◌ sub-task title [model]                                     │
+│                                                                 │
+│  activity log  (last 2 events)                                  │
+│  │ event text                                                   │
+│                                                                 │
+├─ Prompt ────────────────────────────────────────────────────────┤
+│ ❯ your input here                                               │
+├─ BottomBar ─────────────────────────────────────────────────────┤
+│ [/] cmds  [?] help  [^C] exit          rag:vec  ctx/8k ████ 12% │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+The **BottomBar** shows:
+- Context-sensitive key hints (changes during approval / review / streaming)
+- **RAG status badge**: `rag:bm25` (keyword only) · `rag:…` (embedding in progress) · `rag:vec` (semantic search ready)
+- **Context window bar**: percentage of context window used; turns yellow at 70%, red at 90%
+
+---
+
+## Modes
+
+Switch with slash commands at the prompt:
 
 | Command | Mode | Behaviour |
 |---------|------|-----------|
-| `/chat` | Chat (default) | Conversational responses, no tool loop |
+| `/chat` | Chat (default) | Conversational, no tool loop |
 | `/plan` | Plan | Analysis and planning, limited tools |
 | `/agent` | Agent | Full multi-round tool loop (up to 8 rounds) |
 
-The prompt bar color changes to reflect the current mode:
-- **Cyan** — chat
-- **Yellow** — plan
-- **Green** — agent
+Prompt color reflects mode: **Cyan** chat · **Yellow** plan · **Green** agent
 
 ---
 
-### Slash Commands
-
-Type these at the prompt and press **Enter**:
+## Slash Commands
 
 | Command | Action |
 |---------|--------|
-| `/help` | Show keyboard reference (press any key to dismiss) |
-| `/chat` | Switch to chat mode |
-| `/plan` | Switch to plan mode |
-| `/agent` | Switch to agent mode |
-| `/clear` | Clear all messages and reset to idle screen |
+| `/chat` `/plan` `/agent` | Switch mode |
+| `/model` | Switch active model at runtime |
+| `/theme` | Cycle themes: midnight · nord · ember · smoke |
+| `/sessions` | List and restore recent sessions |
+| `/skill` | Use a skill template |
+| `/clear` | Clear conversation and return to idle |
+| `/help` | Show keyboard reference |
+
+Start typing `/` to see a suggestion list with descriptions.
 
 ---
 
-### Keyboard Reference
+## Keyboard Reference
 
-#### Normal Input
-
-| Key | Action |
-|-----|--------|
-| Type text | Build up your message |
-| **Enter** | Submit message |
-| **Backspace** | Delete last character |
-| **Esc** | Clear current input |
-| **Ctrl+C** | Exit Nexus |
-
-#### Approval Mode
-
-When an agent tool call requires permission, a bordered approval panel appears. The BottomBar shows available options:
+### Normal input
 
 | Key | Action |
 |-----|--------|
-| **Y** | Allow this call **once** |
-| **T** | Allow for the current **task** |
-| **S** | Allow for this **session** |
-| **W** | Allow for this **workspace** (persists across tasks) |
-| **N** | **Deny** this call |
+| Enter | Submit message |
+| Esc | Clear current input |
+| ↑ / ↓ | Navigate slash command suggestions |
+| Tab | Accept highlighted suggestion |
+| Ctrl+C | Exit Nexus |
 
-> Session-level and workspace-level approvals are cached: the same tool will not prompt again within the chosen scope.
+### Approval mode
 
-#### Review Mode
-
-After a tool writes or modifies files, the Review Pane appears showing a diff for each changed file. Navigate and accept/revert individually or all at once:
+When a tool call requires permission, a panel appears with these options:
 
 | Key | Action |
 |-----|--------|
-| **j** / **↓** | Next file |
-| **k** / **↑** | Previous file |
-| **a** | Apply selected file change |
-| **r** | Revert selected file change |
-| **A** | Apply all pending changes |
-| **R** | Revert all pending changes |
+| Y | Allow **once** |
+| T | Allow for this **task** |
+| S | Allow for this **session** |
+| W | Allow for this **workspace** (persists on disk) |
+| N | Deny |
+
+### Review mode
+
+After file writes, the Review Pane shows a diff. Navigate and accept/revert:
+
+| Key | Action |
+|-----|--------|
+| j / k | Next / previous file |
+| a / r | Apply / revert selected file |
+| A / R | Apply / revert all |
 
 ---
 
-### Tools
-
-The agent can use these built-in tools (in agent mode or when invoked directly):
+## Tools
 
 | Tool | What it does |
 |------|-------------|
-| `workspace.describe` | Describe the workspace root and top-level entries |
+| `workspace.describe` | Describe workspace root and top-level entries |
 | `workspace.list` | List entries in a subdirectory |
-| `file.read` | Read a file inside the workspace |
+| `file.read` | Read a file (full content injected into model context) |
 | `file.write` | Write a file (triggers Review) |
 | `file.str_replace` | Replace text inside a file (triggers Review) |
-| `file.grep` | Search for a text pattern across workspace files |
+| `file.grep` | Search for a pattern across workspace files |
 | `shell.run` | Run a shell command inside the workspace |
 | `agent.delegate` | Delegate a sub-task to a child agent |
 
-All file and shell tools operate **within the workspace root only**. Attempts to escape via `../../` paths are blocked.
+All file and shell tools operate within the workspace root only. Path escape attempts are blocked.
 
-#### Direct Tool Invocation
-
-You can call a tool directly from the prompt using:
+### Direct tool invocation
 
 ```
 /tool workspace.list {"path": "src"}
@@ -214,278 +207,188 @@ You can call a tool directly from the prompt using:
 
 ---
 
-### Sub-Agent Delegation
+## RAG (Codebase Retrieval)
 
-In agent mode, the model can call `agent.delegate` to hand off a sub-task to a child agent:
+Nexus automatically builds a semantic index of your workspace and injects relevant code chunks into every query.
+
+### How it works
+
+1. **Startup**: scans the workspace and builds a BM25 keyword index (~1s for most projects)
+2. **Background**: if a LM Studio embedding model is configured, generates vector embeddings asynchronously
+3. **Per query**: retrieves top-8 most relevant chunks (semantic if vectors ready, BM25 fallback) and injects them into the system prompt as `# Relevant Code`
+4. **Cache**: index is persisted to `~/.local/share/nexus-v1/index/<hash>/` with per-file mtime tracking — only changed files are re-embedded on next startup
+
+### RAG status (BottomBar)
+
+| Badge | Meaning |
+|-------|---------|
+| `rag:bm25` | Keyword search active (no embedding model configured or embedding failed) |
+| `rag:…` | Vectors generating in background — BM25 active in the meantime |
+| `rag:vec` | Full semantic search active |
+
+### Embedding model setup
+
+In `~/.config/nexus-v1/runtime.json`, add `embeddingModelId`:
+
+```json
+{
+  "defaultRuntimeId": "lmstudio",
+  "embeddingModelId": "text-embedding-nomic-embed-text-v1.5",
+  "runtimes": [...]
+}
+```
+
+The default is `text-embedding-nomic-embed-text-v1.5` (load it in LM Studio). Any OpenAI-compatible `/v1/embeddings` endpoint works.
+
+---
+
+## Skills
+
+Skills are prompt templates stored in `skills/builtin/` and `~/.config/nexus-v1/skills/`. Use them with `/skill`:
+
+```
+/skill engineer      # engineering assistant persona
+/skill code-review   # structured code review
+/skill debug         # systematic debugging
+/skill refactor      # refactoring with explanation
+/skill adr           # architecture decision record
+```
+
+---
+
+## Sub-Agent Delegation
+
+In agent mode, the model can call `agent.delegate` to hand off a sub-task:
 
 ```
 /tool agent.delegate {"task": "Write unit tests for src/utils.ts"}
 /tool agent.delegate {"task": "Analyze API endpoints", "model": "qwen/qwen3.6-35b-a3b"}
 ```
 
-While a sub-agent runs, the **SubtaskStrip** appears below the messages:
-
+While running, the **SubtaskStrip** shows progress:
 ```
 ↳ sub-agents
-│ ◌ Write unit tests for src/utils.ts         ← running
-│ ✓ Analyze API endpoints                     ← completed
-│ ✗ Some other task                           ← failed
+│ ◌ Write unit tests for src/utils.ts   ← running
+│ ✓ Analyze API endpoints               ← done
 ```
 
-Sub-agents:
-- Run with `policyMode: auto` (no approval prompts)
-- Cannot delegate further (recursive delegation is blocked)
-- Return their final response (up to 500 chars) to the parent conversation
+Sub-agents run with `policyMode: auto` (no approval prompts) and cannot delegate further.
 
 ---
 
-### Runtime Configuration
+## Runtime Configuration
 
-Nexus V1 reads config from (in order):
+Config is loaded in this order:
 
-1. `$NEXUS_V1_RUNTIME_CONFIG` environment variable path
-2. `V1/config/runtime.json`
-3. `config/nexus.yaml` (legacy Python Nexus format)
+1. `$NEXUS_V1_RUNTIME_CONFIG` (env var path)
+2. `~/.config/nexus-v1/runtime.json`
+3. `config/runtime.json` (local project override)
 4. Built-in default (LM Studio at `http://localhost:1234/v1`)
 
-Example `V1/config/runtime.json`:
+Example `~/.config/nexus-v1/runtime.json`:
 
 ```json
 {
   "profile": "local-default",
   "defaultRuntimeId": "lmstudio",
+  "embeddingModelId": "text-embedding-nomic-embed-text-v1.5",
   "runtimes": [
     {
       "id": "lmstudio",
       "kind": "lmstudio",
       "baseUrl": "http://localhost:1234/v1",
       "role": "primary",
-      "apiKey": "1234",
+      "apiKey": "lm-studio",
       "defaultModelId": "qwen/qwen3.6-35b-a3b"
     }
   ]
 }
 ```
 
-Supported runtime kinds: `lmstudio`, `openai-compatible`, `ollama`, `mlx`.
-
-Before each submit, Nexus probes all configured runtimes and picks the first available one. Results are cached for 30 seconds.
+Supported runtime kinds: `lmstudio` · `openai-compatible` · `ollama` · `mlx`
 
 ---
 
-## Packaging & Distribution
+## API Bridge (IDE Integration)
 
-Nexus V1 can be compiled into a single self-contained native binary using Bun's `--compile` flag. No Bun, Node, or npm installation required on the target machine.
-
-### Build a standalone binary
+Nexus includes an HTTP server for VS Code and other IDE integrations.
 
 ```zsh
-bun run bundle
-# Output: bin/nexus  (~61 MB, macOS arm64)
+bun run serve          # starts on http://localhost:7860
+NEXUS_API_PORT=8080 bun run serve   # custom port
 ```
-
-### Install the binary locally
-
-```zsh
-bun run install-local
-# Compiles and installs to ~/.local/bin/nexus
-```
-
-### Distribute to another machine
-
-```zsh
-# Build
-bun run bundle
-
-# Copy to target machine (example)
-scp bin/nexus user@remote:~/.local/bin/nexus
-
-# Or create a release archive
-tar -czf nexus-macos-arm64.tar.gz -C bin nexus
-```
-
-> **Platform note:** The binary is platform-specific (macOS arm64 on Apple Silicon). To build for a different target, use `--target` — see [Bun cross-compilation docs](https://bun.sh/docs/bundler/executables).
-
-### How it works
-
-1. `tsc -b` compiles all TypeScript workspace packages to `dist/`
-2. `bun build --compile` bundles the compiled JS (148+ modules including workspace packages and npm deps) into a single native executable
-3. `react-devtools-core` (an ink dev-only dependency) is stubbed via `stubs/react-devtools-core/` workspace package
-
----
-
-## API Bridge (IDE / VS Code)
-
-Nexus V1 includes an HTTP server that exposes the query engine over a REST+SSE interface. This is the integration point for the VS Code extension and any other IDE adapter.
-
-### Start the server
-
-```zsh
-cd V1
-bun run serve          # build + start API bridge on http://localhost:7860
-```
-
-Override the port with `NEXUS_API_PORT=8080 bun run serve`.
 
 ### Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/v1/health` | Server health — returns version, runtime config, and runtime list |
-| `GET` | `/v1/models` | List available models from all configured runtimes |
-| `GET` | `/v1/nexus/probe` | Probe model reachability across all configured runtimes |
-| `GET` | `/v1/projects/health` | Workspace path check (legacy VS Code extension compat) |
-| `POST` | `/v1/nexus/chat` | **Chat** — SSE stream in OpenAI delta format |
-| `POST` | `/v1/nexus/agent` | **Agent** — SSE stream of V1 QueryEvents |
-| `POST` | `/v1/nexus/plan` | **Plan** — SSE stream of V1 QueryEvents |
-| `POST` | `/v1/nexus/cancel` | Abort the active task |
-| `POST` | `/v1/nexus/approve` | Approve or deny a pending tool permission request |
-| `POST` | `/v1/nexus/review/apply` | Apply all pending file changes from the last review |
-| `POST` | `/v1/nexus/review/revert` | Revert all pending file changes from the last review |
+| GET | `/v1/health` | Server health, version, runtime list |
+| GET | `/v1/models` | Available models across all runtimes |
+| GET | `/v1/nexus/probe` | Model reachability probe |
+| POST | `/v1/nexus/chat` | Chat — SSE stream (OpenAI delta format) |
+| POST | `/v1/nexus/agent` | Agent — SSE stream of QueryEvents |
+| POST | `/v1/nexus/plan` | Plan — SSE stream of QueryEvents |
+| POST | `/v1/nexus/cancel` | Abort active task |
+| POST | `/v1/nexus/approve` | Approve/deny pending tool permission |
+| POST | `/v1/nexus/review/apply` | Apply all pending file changes |
+| POST | `/v1/nexus/review/revert` | Revert all pending file changes |
 
-### Request format (agent / plan)
-
-```json
-POST /v1/nexus/agent
-{
-  "messages": [
-    { "role": "user", "content": "Refactor the auth module to use async/await" }
-  ],
-  "workspace_root": "/path/to/project",
-  "model": "qwen/qwen3.6-35b-a3b",
-  "require_approval": true
-}
-```
-
-The server extracts the last `user` message as the query text. `workspace_root` scopes all file tools to that directory. When `require_approval` is `true` (default), high-risk tool calls emit a `permission.request` event and block until `POST /v1/nexus/approve` is called.
-
-### Request format (chat)
-
-```json
-POST /v1/nexus/chat
-{
-  "messages": [
-    { "role": "user", "content": "Explain the query engine architecture" }
-  ],
-  "model": "qwen/qwen3.6-35b-a3b"
-}
-```
-
-### SSE stream — chat mode
-
-Chat mode emits OpenAI-compatible delta chunks so the legacy VS Code extension works without changes:
-
-```
-data: {"choices":[{"delta":{"content":"The query engine"}}]}
-data: {"choices":[{"delta":{"content":" is a..."}}]}
-data: [DONE]
-```
-
-### SSE stream — agent / plan mode
-
-Agent and plan modes emit V1 `QueryEvent` objects directly:
-
-```
-data: {"version":"v1","type":"task.created","payload":{"taskId":"task_abc","mode":"agent","title":"Refactor auth module",...}}
-data: {"version":"v1","type":"task.state","payload":{"from":"created","to":"running",...}}
-data: {"version":"v1","type":"tool.call","payload":{"toolName":"file.read","intent":"Read auth.ts",...}}
-data: {"version":"v1","type":"permission.request","payload":{"requestId":"req_xyz","toolName":"file.write",...}}
-data: {"version":"v1","type":"permission.resolved","payload":{"decision":"allow",...}}
-data: {"version":"v1","type":"tool.result","payload":{"status":"success",...}}
-data: {"version":"v1","type":"message.delta","payload":{"text":"I've refactored..."}}
-data: {"version":"v1","type":"task.completed","payload":{"outcome":"success","durationMs":4200}}
-```
-
-### Approve a pending tool call
-
-When a `permission.request` event arrives, the IDE must call approve before the stream continues:
-
-```json
-POST /v1/nexus/approve
-{ "request_id": "req_xyz", "approved": true }
-```
-
-### Cancel the active task
-
-```json
-POST /v1/nexus/cancel
-{}
-```
-
-### Apply or revert file changes
-
-After a `review.changes` event the IDE can accept or discard the proposed edits:
-
-```json
-POST /v1/nexus/review/apply    // write changes to disk
-POST /v1/nexus/review/revert   // discard, restore originals
-```
-
-### CORS
-
-All responses include `Access-Control-Allow-Origin: *`, so VS Code webviews can call the bridge directly without a proxy.
-
----
-
-## Development Commands
-
-```zsh
-cd V1
-
-bun run build          # TypeScript compile (tsc -b)
-bun run tui            # build + start TUI
-bun run serve          # build + start API bridge (http://localhost:7860)
-bun run doctor         # build + show runtime health
-bun run models         # build + list models
-bun run ping           # build + probe default model
-bun run bundle         # build + compile standalone binary → bin/nexus
-bun run install-local  # bundle + install to ~/.local/bin/nexus
-bun run clean          # remove dist/ and .tsbuildinfo files
-```
+All responses include `Access-Control-Allow-Origin: *` for VS Code webview compatibility.
 
 ---
 
 ## Project Structure
 
 ```
-V1/
+nexus/
 ├── apps/
-│   ├── api/                  # HTTP bridge server (IDE / VS Code integration)
+│   ├── cli/                   # Terminal UI (React + Ink)
 │   │   └── src/
-│   │       └── index.ts      # Bun HTTP server — REST + SSE endpoints
-│   └── cli/                  # Terminal UI entrypoint (React + Ink)
-│       └── src/
-│           ├── index.ts      # CLI entry, tool registry, TUI bootstrap
-│           ├── App.tsx       # Root TUI component
-│           └── ui/           # UI components
-│               ├── TopBar.tsx
-│               ├── BottomBar.tsx
-│               ├── Prompt.tsx
-│               ├── IdleScreen.tsx
-│               ├── MessagesPane.tsx
-│               ├── PermissionGate.tsx
-│               ├── ReviewPane.tsx
-│               ├── ActivityStrip.tsx
-│               ├── SubtaskStrip.tsx
-│               └── HelpPane.tsx
+│   │       ├── index.ts       # Bootstrap, tool registry, RAG, render loop
+│   │       ├── App.tsx        # Root component
+│   │       ├── version.ts     # APP_VERSION
+│   │       └── ui/            # TopBar, BottomBar, Prompt, MessagesPane …
+│   └── api/                   # HTTP bridge server (IDE integration)
+│       └── src/index.ts       # Bun HTTP server — REST + SSE
 ├── packages/
-│   ├── types/                # Base types (IDs, timestamps)
-│   ├── event-protocol/       # QueryEvent stream contracts
-│   ├── task-state/           # Task lifecycle state machine
-│   ├── query-engine/         # Session loop + tool loop
-│   ├── tool-runtime/         # Tool registry + execution
-│   ├── permission-pipeline/  # Allow/deny/ask policy evaluator
-│   ├── review-model/         # Apply/revert review groups
-│   ├── state-store/          # AppState + event reducer
-│   ├── services/             # Model gateway + runtime adapters
-│   ├── bootstrap-runtime/    # Kernel + doctor
-│   ├── model-routing/        # Routing decisions + capability profiles
-│   ├── design-system/        # Midnight theme tokens + glyphs
-│   └── project-routing/      # Workspace/project identity
-├── config/
-│   ├── runtime.json          # Active runtime config
-│   └── runtime.example.json  # Example config
-├── docs/                     # Architecture docs
-├── nexus                     # Launcher script (symlinked to ~/.local/bin/nexus)
+│   ├── types/                 # Branded types (TraceId, SessionId …)
+│   ├── event-protocol/        # QueryEvent union and stream contract
+│   ├── query-engine/          # LLM session loop, tool dispatch, ctx compression
+│   ├── state-store/           # Immutable AppState + event reducer
+│   ├── tool-runtime/          # ToolRegistry, ToolResult, defineTool()
+│   ├── permission-pipeline/   # Permission scopes and resolution
+│   ├── review-model/          # Diff review, apply/revert
+│   ├── rag-index/             # Native TS RAG: BM25 + LM Studio embeddings
+│   ├── services/              # Runtime config, gateway adapters, model registry
+│   ├── bootstrap-runtime/     # Kernel assembly, config loading, doctor
+│   ├── design-system/         # Theme tokens and glyphs
+│   ├── model-routing/         # Profile → model ID routing
+│   ├── task-state/            # Task lifecycle FSM
+│   └── project-routing/       # Workspace identity helpers
+├── config/                    # Runtime config templates
+├── docs/                      # Architecture and design docs (zh-CN)
+├── skills/                    # Built-in skill templates
+├── stubs/                     # Type stubs for untyped deps
+├── archive/                   # Python V0 prototype (frozen)
+├── package.json               # Bun workspace root
+├── tsconfig.json              # TypeScript project references
 └── CHANGELOG.md
 ```
+
+---
+
+## Packaging
+
+Nexus compiles to a single self-contained native binary — no Bun, Node, or npm required on the target.
+
+```zsh
+bun run bundle                          # → bin/nexus (~61 MB, macOS arm64)
+bun run install-local                   # install to ~/.local/bin/nexus
+bun run reinstall                       # clean rebuild + reinstall
+
+# Distribute
+scp bin/nexus user@remote:~/.local/bin/nexus
+tar -czf nexus-macos-arm64.tar.gz -C bin nexus
+```
+
+Cross-compilation: use `--target` flag — see [Bun bundler docs](https://bun.sh/docs/bundler/executables).
