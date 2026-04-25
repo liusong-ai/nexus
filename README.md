@@ -1,6 +1,8 @@
 # Nexus
 
-Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models — LM Studio, Ollama, or MLX — with no cloud dependencies. Features include a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, and a permission/review workflow.
+[中文文档](README.zh-CN.md)
+
+Nexus is a TypeScript-first local AI coding agent. It runs entirely on local models — LM Studio, Ollama, or MLX — with no cloud dependencies. Features include a full-featured terminal UI, multi-round tool execution, RAG-based codebase retrieval, multi-agent delegation, session management, and a permission/review workflow.
 
 > **Python V0** prototype is preserved in [`archive/`](archive/) for reference only. All active development is in this TypeScript project.
 
@@ -54,10 +56,34 @@ nexus
 |---------|-------------|
 | `nexus init` | First-time setup wizard |
 | `nexus` / `nexus tui` | Start the terminal UI |
+| `nexus run "prompt"` | Run a single query without entering the TUI |
+| `nexus index` | Rebuild the RAG index for the current workspace |
 | `nexus doctor` | Runtime health check and connectivity probe |
 | `nexus models` | List all configured runtimes and their models |
 | `nexus ping` | Probe the default model endpoint |
-| `nexus run "prompt"` | Run a single query without entering the TUI |
+
+### nexus run — non-interactive mode
+
+`nexus run` is designed for scripting and CI pipelines. Assistant output goes to `stdout`; tool/task metadata goes to `stderr` so pipes stay clean.
+
+```zsh
+nexus run "explain this codebase"
+nexus run --quiet "summarize README.md"
+nexus run --output json "list all API endpoints" | jq .
+nexus run --mode agent "fix the failing test"
+nexus run --readonly "what does this function do?"
+echo "explain the auth flow" | nexus run
+cat issue.txt | nexus run --quiet
+```
+
+| Flag | Description |
+|------|-------------|
+| `--quiet`, `-q` | Only print the final response (no `[tool]`/`[task]` lines) |
+| `--output text\|json` | `text` streams response (default); `json` emits newline-delimited JSON events |
+| `--mode chat\|agent\|plan` | Override auto-detected mode |
+| `--readonly` | Allow read-only tools only (safe for untrusted pipelines) |
+
+When no text is given and stdin is not a TTY, `nexus run` reads from stdin automatically. Pass `-` to force stdin mode.
 
 ---
 
@@ -90,7 +116,7 @@ This removes the old binary, does a full clean build, and installs the new one.
 
 ```
 ┌─ TopBar ────────────────────────────────────────────────────────┐
-│ NEXUS  v1.8.1  ~/workspace/nexus  ⎇ main  [mode]  model  sess  │
+│ NEXUS  v1.9.0  ~/workspace/nexus  ⎇ main  [mode]  model  sess  │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
 │  Messages / IdleScreen / HelpPane / PermissionGate / ReviewPane │
@@ -110,18 +136,18 @@ This removes the old binary, does a full clean build, and installs the new one.
 
 The **BottomBar** shows:
 - Context-sensitive key hints (changes during approval / review / streaming)
-- **RAG status badge**: `rag:bm25` (keyword only) · `rag:…` (embedding in progress) · `rag:vec` (semantic search ready)
-- **Context window bar**: percentage of context window used; turns yellow at 70%, red at 90%
+- **RAG status badge**: `rag:bm25` · `rag:240/1200` (embedding) · `rag:vec` (semantic ready)
+- **Context window bar**: turns yellow at 70%, red at 90%
 
 ---
 
 ## Modes
 
-Switch with slash commands at the prompt:
+Switch with slash commands at the prompt. In chat mode, the query is **automatically classified** to pick the best model profile.
 
 | Command | Mode | Behaviour |
 |---------|------|-----------|
-| `/chat` | Chat (default) | Conversational, no tool loop |
+| `/chat` | Chat (default) | Conversational — auto-routes to best profile per query |
 | `/plan` | Plan | Analysis and planning, limited tools |
 | `/agent` | Agent | Full multi-round tool loop (up to 8 rounds) |
 
@@ -136,12 +162,27 @@ Prompt color reflects mode: **Cyan** chat · **Yellow** plan · **Green** agent
 | `/chat` `/plan` `/agent` | Switch mode |
 | `/model` | Switch active model at runtime |
 | `/theme` | Cycle themes: midnight · nord · ember · smoke |
-| `/sessions` | List and restore recent sessions |
+| `/sessions` | List recent sessions |
+| `/sessions <n>` | Restore session number n |
+| `/index` | Rebuild RAG index for current workspace |
 | `/skill` | Use a skill template |
 | `/clear` | Clear conversation and return to idle |
 | `/help` | Show keyboard reference |
 
-Start typing `/` to see a suggestion list with descriptions.
+Start typing `/` to see a suggestion list with descriptions. Use ↑↓ or Tab to navigate, Enter to confirm.
+
+---
+
+## Session Management
+
+Nexus automatically saves every conversation to `~/.local/share/nexus-v1/sessions/`.
+
+```
+/sessions          → list the 10 most recent sessions with timestamps
+/sessions 2        → restore session #2 (replays all messages, continues saving to that session)
+```
+
+When a session is restored, the full message history is injected into the conversation store and used as context for all subsequent queries.
 
 ---
 
@@ -152,7 +193,7 @@ Start typing `/` to see a suggestion list with descriptions.
 | Key | Action |
 |-----|--------|
 | Enter | Submit message |
-| Esc | Clear current input |
+| Esc | Clear current input / cancel active skill |
 | ↑ / ↓ | Navigate slash command suggestions |
 | Tab | Accept highlighted suggestion |
 | Ctrl+C | Exit Nexus |
@@ -175,7 +216,8 @@ After file writes, the Review Pane shows a diff. Navigate and accept/revert:
 
 | Key | Action |
 |-----|--------|
-| j / k | Next / previous file |
+| j / k | Scroll diff content |
+| [ / ] | Previous / next file |
 | a / r | Apply / revert selected file |
 | A / R | Apply / revert all |
 
@@ -196,15 +238,6 @@ After file writes, the Review Pane shows a diff. Navigate and accept/revert:
 
 All file and shell tools operate within the workspace root only. Path escape attempts are blocked.
 
-### Direct tool invocation
-
-```
-/tool workspace.list {"path": "src"}
-/tool file.grep {"pattern": "useState", "path": "src"}
-/tool shell.run {"command": "ls -la"}
-/tool agent.delegate {"task": "Summarize the API surface of query-engine"}
-```
-
 ---
 
 ## RAG (Codebase Retrieval)
@@ -214,17 +247,26 @@ Nexus automatically builds a semantic index of your workspace and injects releva
 ### How it works
 
 1. **Startup**: scans the workspace and builds a BM25 keyword index (~1s for most projects)
-2. **Background**: if a LM Studio embedding model is configured, generates vector embeddings asynchronously
+2. **Background**: if an embedding model is configured, generates vector embeddings asynchronously
 3. **Per query**: retrieves top-8 most relevant chunks (semantic if vectors ready, BM25 fallback) and injects them into the system prompt as `# Relevant Code`
-4. **Cache**: index is persisted to `~/.local/share/nexus-v1/index/<hash>/` with per-file mtime tracking — only changed files are re-embedded on next startup
+4. **Incremental cache**: persisted to `~/.local/share/nexus-v1/index/<hash>/` with per-file mtime tracking — only changed files are re-embedded on restart
+5. **File watcher**: monitors workspace changes at runtime, updates index without restarting
 
 ### RAG status (BottomBar)
 
 | Badge | Meaning |
 |-------|---------|
-| `rag:bm25` | Keyword search active (no embedding model configured or embedding failed) |
-| `rag:…` | Vectors generating in background — BM25 active in the meantime |
+| `rag:bm25` | Keyword search active (no embedding model or embedding failed) |
+| `rag:240/1200` | Vectors generating in background — progress counter |
 | `rag:vec` | Full semantic search active |
+
+### Manual index rebuild
+
+```zsh
+nexus index               # rebuild from CLI (shows embedding progress)
+# or inside TUI:
+/index                    # rebuild while TUI is running
+```
 
 ### Embedding model setup
 
@@ -239,6 +281,35 @@ In `~/.config/nexus-v1/runtime.json`, add `embeddingModelId`:
 ```
 
 The default is `text-embedding-nomic-embed-text-v1.5` (load it in LM Studio). Any OpenAI-compatible `/v1/embeddings` endpoint works.
+
+---
+
+## Multi-model Routing
+
+Nexus can route different types of queries to different models based on task profile. Configure per-profile model bindings in `runtime.json`:
+
+```json
+{
+  "profiles": {
+    "coder":        { "runtimeId": "lmstudio", "modelId": "qwen/qwen3-coder-30b" },
+    "planner":      { "runtimeId": "lmstudio", "modelId": "qwen/qwen3.6-35b-a3b" },
+    "summarizer":   { "runtimeId": "lmstudio", "modelId": "qwen/qwen3.6-35b-a3b" },
+    "fast-checker": { "runtimeId": "lmstudio", "modelId": "qwen/qwen3-4b" }
+  }
+}
+```
+
+In **chat mode**, each query is automatically classified using keyword heuristics:
+
+| Profile | Triggered by |
+|---------|-------------|
+| `coder` | Code blocks, file paths, implement/fix/debug/refactor… |
+| `planner` | plan/outline/roadmap/steps/strategy… |
+| `summarizer` | summarize/explain/what is/describe… |
+| `fast-checker` | Short queries (< 45 chars), check/verify… |
+| `fallback-general` | Anything that doesn't score ≥ 2 signals |
+
+In `/plan` and `/agent` mode, the user's explicit choice always overrides auto-classification. Falls back gracefully to the default runtime if no profile binding is configured.
 
 ---
 
@@ -261,8 +332,9 @@ Skills are prompt templates stored in `skills/builtin/` and `~/.config/nexus-v1/
 In agent mode, the model can call `agent.delegate` to hand off a sub-task:
 
 ```
-/tool agent.delegate {"task": "Write unit tests for src/utils.ts"}
-/tool agent.delegate {"task": "Analyze API endpoints", "model": "qwen/qwen3.6-35b-a3b"}
+agent.delegate {"task": "Write unit tests for src/utils.ts"}
+agent.delegate {"task": "Analyze API endpoints", "model": "qwen/qwen3.6-35b-a3b"}
+agent.delegate {"task": "Refactor auth module", "profile": "coder"}
 ```
 
 While running, the **SubtaskStrip** shows progress:
@@ -301,7 +373,10 @@ Example `~/.config/nexus-v1/runtime.json`:
       "apiKey": "lm-studio",
       "defaultModelId": "qwen/qwen3.6-35b-a3b"
     }
-  ]
+  ],
+  "profiles": {
+    "coder": { "runtimeId": "lmstudio", "modelId": "qwen/qwen3-coder-30b" }
+  }
 }
 ```
 
@@ -362,7 +437,7 @@ nexus/
 │   ├── services/              # Runtime config, gateway adapters, model registry
 │   ├── bootstrap-runtime/     # Kernel assembly, config loading, doctor
 │   ├── design-system/         # Theme tokens and glyphs
-│   ├── model-routing/         # Profile → model ID routing
+│   ├── model-routing/         # Profile → model ID routing + auto-classification
 │   ├── task-state/            # Task lifecycle FSM
 │   └── project-routing/       # Workspace identity helpers
 ├── config/                    # Runtime config templates

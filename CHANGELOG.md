@@ -7,6 +7,63 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.0] - 2026-04-25
+
+### Added
+
+#### `nexus index` — 手动重建 RAG 索引
+
+新增 `nexus index` CLI 命令与 `/index` TUI 斜杠指令，支持对当前工作区做全量 RAG 重建，无需重启 TUI。
+
+- `nexus index`：终端命令，扫描工作区 → 构建 BM25 → 生成嵌入（若已配置嵌入模型），实时打印 `Embedding: N/total` 进度，完成后写入磁盘缓存
+- `/index`（TUI 内）：触发 `onReindex` — 将 BottomBar 状态切换为 `rag:N/total` 进度，完成后恢复 `rag:vec` 或 `rag:bm25`
+- `nexus help` 已更新以显示 `index` 命令
+
+#### Session 恢复 — `/sessions <n>`
+
+`/sessions` 指令现在支持按编号恢复历史会话：
+
+- `/sessions`：列出最近 10 条会话，末尾显示 "Type /sessions <n> to restore"
+- `/sessions 2`：清空当前对话，将第 2 条历史会话的所有 user/assistant 消息注入 store，切换 `sessionId` 使后续保存延续该会话，最后显示确认系统消息
+- 新增 `loadSessionById(id)` 至 `sessions.ts`
+- 提取 `dispatchSystemMessage()` 辅助函数，消除重复的事件分发样板
+
+#### 多模型自动路由 — `classifyQueryProfile`
+
+在 `@nexus-v1/model-routing` 新增 `classifyQueryProfile(text: string): ModelProfile`：
+
+- 对用户查询文本做关键词评分，自动选择最匹配的模型 profile
+- `coder`：代码块、文件扩展名、动词（implement / fix / debug / refactor …）
+- `planner`：规划类关键词（plan / outline / roadmap / steps …）
+- `summarizer`：解释类请求（summarize / explain / what is …）
+- `fast-checker`：短查询（< 45 chars）+ 验证类动词（check / verify …）
+- 需 ≥ 2 个信号才能赢得分类，否则回退 `fallback-general`
+- **TUI**：`/chat` 模式下每次提交前自动分类；`/plan` / `/agent` 模式尊重用户显式选择
+- **`agent.delegate` 工具**：未指定 profile 时也自动分类子任务
+- `config/runtime.example.json` 新增 `fast-checker` profile 示例
+
+#### `nexus run` 非交互模式全面升级
+
+`nexus run` 完成管道友好改造，适用于脚本和 CI 场景：
+
+| 用法 | 效果 |
+|------|------|
+| `nexus run "问题"` | 响应文本 → stdout；[tool]/[task] 元数据 → stderr |
+| `echo "..." \| nexus run` | 自动从 stdin 读取（检测非 TTY） |
+| `nexus run -` | 显式从 stdin 读取 |
+| `nexus run --quiet "..."` | 只输出最终回答 |
+| `nexus run --output json "..."` | 逐行 JSON 事件（适合 `jq` 管道） |
+| `nexus run --mode agent "..."` | 强制指定模式（否则自动分类） |
+| `nexus run --readonly "..."` | 只允许只读工具 |
+
+其他改进：
+- 自动 profile 分类（与 TUI 逻辑一致）
+- BM25 RAG 支持（加载磁盘缓存或快速重建，不做嵌入）
+- 非交互模式下权限升级自动拒绝（`resolvedBy: "system"`）
+- 失败时 `process.exit(1)`，返回非零退出码
+
+---
+
 ## [1.8.1] - 2026-04-24
 
 ### Changed

@@ -35,8 +35,8 @@ import {
 import { App, type QueryMode } from "./App.js";
 import { runInit } from "./Init.js";
 import { APP_VERSION } from "./version.js";
-import { modeToProfile, type ModelProfile } from "@nexus-v1/model-routing";
-import { generateSessionId, loadLastSession, listSessions, saveSession } from "./sessions.js";
+import { modeToProfile, classifyQueryProfile, type ModelProfile } from "@nexus-v1/model-routing";
+import { generateSessionId, loadLastSession, loadSessionById, listSessions, saveSession } from "./sessions.js";
 import { loadSkills, renderSkillPrompt } from "./skills.js";
 import { isTrusted, trustDir } from "./trust.js";
 import { TrustGate } from "./ui/TrustGate.js";
@@ -814,13 +814,26 @@ function printHelp(): void {
   console.log(`${V1_RUNTIME_NAME}`);
   console.log("Usage: nexus [command]\n");
   console.log("Commands:");
-  console.log("  (none)   Start the terminal UI  (same as tui)");
-  console.log("  init     First-time setup: choose runtime and model");
-  console.log("  tui      Start the terminal UI");
-  console.log("  doctor   Show runtime bootstrap health");
-  console.log("  models   List configured model runtimes");
-  console.log("  ping     Probe the default model endpoint");
-  console.log("  run      Execute one query without entering TUI");
+  console.log("  (none)      Start the terminal UI  (same as tui)");
+  console.log("  init        First-time setup: choose runtime and model");
+  console.log("  tui         Start the terminal UI");
+  console.log("  index       Rebuild RAG index for current workspace");
+  console.log("  doctor      Show runtime bootstrap health");
+  console.log("  models      List configured model runtimes");
+  console.log("  ping        Probe the default model endpoint");
+  console.log("  run         Execute one query without entering TUI");
+  console.log("");
+  console.log("run options:");
+  console.log("  --quiet, -q              Only output the final response");
+  console.log("  --output text|json, -o   Output format (default: text)");
+  console.log("  --mode chat|agent|plan   Override auto-detected mode");
+  console.log("  --readonly               Allow read-only tools only");
+  console.log("");
+  console.log("Examples:");
+  console.log("  nexus run \"explain this codebase\"");
+  console.log("  nexus run --quiet \"summarize README.md\"");
+  console.log("  nexus run --output json \"list files\" | jq .");
+  console.log("  echo \"what does this do?\" | nexus run");
 }
 
 function resolveDefaultRouting(container: RuntimeContainer) {
@@ -973,7 +986,7 @@ async function main(): Promise<void> {
   registry.register(createMLXAdapter());
 
   // Parse command before loading config so `init` can write config first.
-  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run", "init", "help", "--help", "-h"]);
+  const knownCommands = new Set(["tui", "doctor", "models", "ping", "run", "index", "init", "help", "--help", "-h"]);
   const argv = process.argv.slice(2);
   const commandIndex = argv.findIndex((value) => knownCommands.has(value));
   const command = commandIndex >= 0 ? argv[commandIndex] : "tui";
@@ -1038,43 +1051,107 @@ async function main(): Promise<void> {
   const kernel = createRuntimeKernel(container, request);
   const routing = resolveDefaultRouting(kernel.container);
 
-  async function runQuery(text: string): Promise<void> {
+  type RunOptions = {
+    quiet: boolean;
+    outputFormat: "text" | "json";
+    mode: "chat" | "agent" | "plan";
+    readonly: boolean;
+  };
+
+  async function runQuery(text: string, opts: RunOptions = { quiet: false, outputFormat: "text", mode: "chat", readonly: false }): Promise<void> {
     if (!routing) {
-      console.log("No default routing decision is available.");
+      process.stderr.write("No default routing decision is available.\n");
+      process.exit(1);
       return;
     }
+
+    // Auto-classify or use explicit mode flag
+    const profile = opts.mode !== "chat"
+      ? modeToProfile(opts.mode)
+      : classifyQueryProfile(text);
+
+    // Attempt profile-specific routing, fall back to default
+    let activeRouting: import("@nexus-v1/model-routing").RoutingDecision | null = routing;
+    const profileBinding = (loaded.document.profiles ?? {})[profile];
+    if (profileBinding) {
+      const rt = kernel.container.config.runtimes.find((r) => r.id === profileBinding.runtimeId);
+      if (rt) {
+        activeRouting = {
+          taskId: `task_run_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
+          profile,
+          modelId: profileBinding.modelId,
+          runtime: rt.kind,
+          reason: "profile-binding",
+          decidedAt: asTimestampIso(new Date().toISOString()),
+        };
+      }
+    }
+
+    // Quick BM25 RAG (no embedding in non-interactive mode — too slow)
+    let ragContext: string | undefined;
+    try {
+      const runCwd = process.cwd();
+      const idx = await loadIndexCache(runCwd) ?? await buildRagIndex(runCwd);
+      const chunks = await retrieveChunks(idx, text, 8, undefined);
+      const formatted = formatChunksForPrompt(chunks, 10_000);
+      if (formatted.trim()) ragContext = formatted;
+    } catch { /* non-fatal */ }
+
+    const policyMode = opts.readonly ? "readonly" : "auto";
     const engine = createQueryEngine({
       kernel,
-      routing,
+      routing: activeRouting,
       tools: toolRegistry,
-      policyMode: "interactive"
+      policyMode,
+      // In non-interactive mode, escalated permissions are auto-denied
+      resolvePermission: (request: PermissionRequest, _initial: PermissionResolution) =>
+        createPermissionResolution("deny", request, {
+          reason: "Non-interactive mode: permission escalation not supported.",
+          resolvedBy: "system",
+        }),
+      ...(ragContext !== undefined ? { ragContext } : {}),
     });
 
-    for await (const event of engine.run({
-      text,
-      mode: "chat",
-      title: text.slice(0, 80)
-    })) {
-      if (event.type === "task.state") {
-        console.log(`[task] ${event.payload.to}${event.payload.summary ? ` · ${event.payload.summary}` : ""}`);
-      } else if (event.type === "tool.call") {
-        console.log(`[tool] ${event.payload.toolName} · ${event.payload.intent}`);
-      } else if (event.type === "permission.request") {
-        console.log(`[permission] request · ${event.payload.toolName} · ${event.payload.summary}`);
-      } else if (event.type === "permission.resolved") {
-        console.log(`[permission] resolved · ${event.payload.decision} (${event.payload.policyMode})`);
-      } else if (event.type === "tool.result") {
-        console.log(`[tool-result] ${event.payload.summary}`);
-      } else if (event.type === "review.changes") {
-        console.log(`[review] ${event.payload.summary.filesChanged} file(s), +${event.payload.summary.insertions} -${event.payload.summary.deletions}`);
-      } else if (event.type === "message.delta") {
+    let failed = false;
+
+    for await (const event of engine.run({ text, mode: opts.mode, title: text.slice(0, 80) })) {
+      if (opts.outputFormat === "json") {
+        process.stdout.write(JSON.stringify(event) + "\n");
+        continue;
+      }
+
+      // Text mode: assistant output → stdout; metadata → stderr (pipe-safe)
+      if (event.type === "message.delta") {
         process.stdout.write(event.payload.text);
       } else if (event.type === "message.completed") {
         process.stdout.write("\n");
       } else if (event.type === "task.failed") {
-        console.log(`[failed] ${event.payload.message}`);
+        failed = true;
+        process.stderr.write(`[failed] ${event.payload.message}\n`);
+      } else if (!opts.quiet) {
+        if (event.type === "task.state") {
+          process.stderr.write(`[task] ${event.payload.to}${event.payload.summary ? ` · ${event.payload.summary}` : ""}\n`);
+        } else if (event.type === "tool.call") {
+          process.stderr.write(`[tool] ${event.payload.toolName} · ${event.payload.intent}\n`);
+        } else if (event.type === "tool.result") {
+          process.stderr.write(`[tool-result] ${event.payload.summary}\n`);
+        } else if (event.type === "review.changes") {
+          process.stderr.write(`[review] ${event.payload.summary.filesChanged} file(s), +${event.payload.summary.insertions} -${event.payload.summary.deletions}\n`);
+        }
       }
     }
+
+    if (failed) process.exit(1);
+  }
+
+  async function readStdin(): Promise<string> {
+    return new Promise((resolve, reject) => {
+      let data = "";
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (chunk: string) => { data += chunk; });
+      process.stdin.on("end", () => resolve(data.trim()));
+      process.stdin.on("error", reject);
+    });
   }
 
   if (loaded.source === "in-memory-default" && command !== "init") {
@@ -1197,7 +1274,7 @@ async function main(): Promise<void> {
       watchWorkspace(indexRef, embedFn ?? undefined, () => rerenderApp());
     }
 
-    const sessionId = generateSessionId();
+    let sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
     const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
@@ -1394,9 +1471,8 @@ async function main(): Promise<void> {
             return { status: "failed", summary: "agent.delegate requires a non-empty 'task' string." };
           }
 
-          let delegateRouting = requestedProfile
-            ? await selectProfileRouting(requestedProfile)
-            : await selectBestRouting();
+          const delegateProfile = requestedProfile ?? classifyQueryProfile(taskText);
+          let delegateRouting = await selectProfileRouting(delegateProfile);
 
           if (requestedModelId && delegateRouting) {
             const matchingRuntime = kernel.container.config.runtimes.find(
@@ -1472,29 +1548,64 @@ async function main(): Promise<void> {
       })
     );
 
-    const onListSessions = async (): Promise<void> => {
-      const sessions = await listSessions(10);
+    const dispatchSystemMessage = (text: string): void => {
       const now = asTimestampIso(new Date().toISOString());
-      const traceId = `trace_sessions_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId;
+      const traceId = `trace_system_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId;
       const sid = (store.getState().session.id ?? sessionId) as import("@nexus-v1/types").SessionId;
-
-      if (sessions.length === 0) {
-        const msgId = `msg_system_sessions_empty_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
-        store.dispatch(createEvent("message.started", { timestamp: now, traceId, sessionId: sid, sequence: 1, source: "surface" }, { messageId: msgId, role: "system" }));
-        store.dispatch(createEvent("message.delta", { timestamp: now, traceId, sessionId: sid, sequence: 2, source: "surface" }, { messageId: msgId, text: "No saved sessions found." }));
-        store.dispatch(createEvent("message.completed", { timestamp: now, traceId, sessionId: sid, sequence: 3, source: "surface" }, { messageId: msgId, finalTextLength: 23 }));
-        return;
-      }
-
-      const lines = ["Recent sessions:", ...sessions.map((s, i) => {
-        const date = s.updatedAt.slice(0, 16).replace("T", " ");
-        return `  ${i + 1}. [${date}] ${s.title}`;
-      })];
-      const text = lines.join("\n");
-      const msgId = `msg_system_sessions_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
+      const msgId = `msg_system_${Date.now().toString(36)}` as import("@nexus-v1/types").MessageId;
       store.dispatch(createEvent("message.started", { timestamp: now, traceId, sessionId: sid, sequence: 1, source: "surface" }, { messageId: msgId, role: "system" }));
       store.dispatch(createEvent("message.delta", { timestamp: now, traceId, sessionId: sid, sequence: 2, source: "surface" }, { messageId: msgId, text }));
       store.dispatch(createEvent("message.completed", { timestamp: now, traceId, sessionId: sid, sequence: 3, source: "surface" }, { messageId: msgId, finalTextLength: text.length }));
+    };
+
+    const onListSessions = async (restoreIndex?: number): Promise<void> => {
+      const sessions = await listSessions(10);
+
+      // Restore a session by 1-based index
+      if (restoreIndex !== undefined) {
+        const target = sessions[restoreIndex - 1];
+        if (!target) {
+          dispatchSystemMessage(`No session #${restoreIndex}. Run /sessions to see the list.`);
+          return;
+        }
+        const loaded = await loadSessionById(target.id);
+        if (!loaded) {
+          dispatchSystemMessage(`Could not load session "${target.title}".`);
+          return;
+        }
+        // Clear current conversation, then replay saved messages
+        store.setState(createInitialState());
+        sessionId = loaded.id;
+        const restoreMessages = loaded.messages.filter((m) => m.role === "user" || m.role === "assistant");
+        for (const msg of restoreMessages) {
+          const now = asTimestampIso(new Date().toISOString());
+          const traceId = `trace_restore_${Date.now().toString(36)}` as import("@nexus-v1/types").TraceId;
+          const sid = sessionId as import("@nexus-v1/types").SessionId;
+          const msgId = `msg_restore_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}` as import("@nexus-v1/types").MessageId;
+          store.dispatch(createEvent("message.started", { timestamp: now, traceId, sessionId: sid, sequence: 1, source: "surface" }, { messageId: msgId, role: msg.role as "user" | "assistant" }));
+          store.dispatch(createEvent("message.delta", { timestamp: now, traceId, sessionId: sid, sequence: 2, source: "surface" }, { messageId: msgId, text: msg.text }));
+          store.dispatch(createEvent("message.completed", { timestamp: now, traceId, sessionId: sid, sequence: 3, source: "surface" }, { messageId: msgId, finalTextLength: msg.text.length }));
+        }
+        dispatchSystemMessage(`Restored session: "${loaded.title}" (${restoreMessages.length} messages)`);
+        return;
+      }
+
+      // List sessions
+      if (sessions.length === 0) {
+        dispatchSystemMessage("No saved sessions found.");
+        return;
+      }
+
+      const lines = [
+        "Recent sessions:",
+        ...sessions.map((s, i) => {
+          const date = s.updatedAt.slice(0, 16).replace("T", " ");
+          return `  ${i + 1}. [${date}] ${s.title}`;
+        }),
+        "",
+        "Type /sessions <n> to restore a session.",
+      ];
+      dispatchSystemMessage(lines.join("\n"));
     };
 
     let currentGenerator: AsyncGenerator<import("@nexus-v1/event-protocol").QueryEvent> | null = null;
@@ -1526,21 +1637,29 @@ async function main(): Promise<void> {
     const onSubmit = async (text: string, mode: QueryMode, skillPrompt?: string): Promise<void> => {
       let activeRouting: import("@nexus-v1/model-routing").RoutingDecision | null;
 
+      // In chat mode, classify the query text to auto-select the best profile.
+      // In plan/agent mode, the user's explicit choice always wins.
+      const effectiveProfile = modelOverride
+        ? modeToProfile(mode)
+        : mode === "chat"
+          ? classifyQueryProfile(text)
+          : modeToProfile(mode);
+
       if (modelOverride) {
         // User explicitly picked a model — use it directly, ignoring profile routing.
         const rt = kernel.container.config.runtimes.find((r) => r.id === modelOverride!.runtimeId);
         activeRouting = rt
           ? {
               taskId: `task_${Date.now().toString(36)}` as import("@nexus-v1/types").TaskId,
-              profile: modeToProfile(mode),
+              profile: effectiveProfile,
               modelId: modelOverride.modelId,
               runtime: rt.kind,
               reason: "user-model-override",
               decidedAt: asTimestampIso(new Date().toISOString()),
             }
-          : await selectProfileRouting(modeToProfile(mode));
+          : await selectProfileRouting(effectiveProfile);
       } else {
-        activeRouting = await selectProfileRouting(modeToProfile(mode));
+        activeRouting = await selectProfileRouting(effectiveProfile);
       }
 
       if (!activeRouting) return;
@@ -1600,12 +1719,39 @@ async function main(): Promise<void> {
     const modelId = routing?.modelId;
     const runtimeLabel = routing?.runtime ?? "local";
 
+    const onReindex = async (): Promise<void> => {
+      ragStatus = "embedding";
+      ragProgress = { done: 0, total: 0 };
+      rerenderApp();
+      try {
+        const freshIndex = await buildRagIndex(cwd);
+        ragIndex = freshIndex;
+        ragProgress = { done: 0, total: freshIndex.chunks.length };
+        rerenderApp();
+        if (embedFn) {
+          await embedIndex(freshIndex, embedFn, embeddingModelId, (done, total) => {
+            ragProgress = { done, total };
+            rerenderApp();
+          });
+          await saveIndexCache(freshIndex);
+          ragStatus = "ready";
+        } else {
+          ragStatus = "bm25";
+        }
+      } catch {
+        ragStatus = ragIndex ? "bm25" : "off";
+      }
+      ragProgress = undefined;
+      rerenderApp();
+    };
+
     const buildAppProps = () => ({
       store,
       onSubmit,
       onInterrupt,
       onClear,
       onListSessions,
+      onReindex,
       onModelSwitch,
       onResolvePermission,
       onPreviewReview,
@@ -1626,13 +1772,84 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === "index") {
+    const cwd = process.cwd();
+    const primaryRuntime = loaded.document.runtimes.find(
+      (rt) => rt.id === loaded.document.defaultRuntimeId
+    ) ?? loaded.document.runtimes[0];
+    const embModelId = loaded.document.embeddingModelId ?? "text-embedding-nomic-embed-text-v1.5";
+    let embedFnCli: EmbedFn | undefined;
+    if (primaryRuntime?.baseUrl) {
+      embedFnCli = createEmbedFn({
+        baseUrl: primaryRuntime.baseUrl,
+        modelId: embModelId,
+        apiKey: primaryRuntime.apiKey,
+      });
+    }
+    console.log(`Building RAG index for: ${cwd}`);
+    const idx = await buildRagIndex(cwd);
+    console.log(`  Indexed ${idx.chunks.length} chunks.`);
+    if (embedFnCli) {
+      console.log(`  Embedding with model: ${embModelId}`);
+      await embedIndex(idx, embedFnCli, embModelId, (done, total) => {
+        process.stdout.write(`\r  Embedding: ${done}/${total}`);
+      });
+      process.stdout.write("\n");
+      await saveIndexCache(idx);
+      console.log("  Index saved. RAG status: ready.");
+    } else {
+      await saveIndexCache(idx);
+      console.log("  No embedding runtime configured — BM25 index saved.");
+    }
+    return;
+  }
+
   if (command === "run") {
-    const text = commandArgs.join(" ").trim();
+    const opts = { quiet: false, outputFormat: "text" as "text" | "json", mode: "chat" as "chat" | "agent" | "plan", readonly: false };
+    const textParts: string[] = [];
+    let i = 0;
+    while (i < commandArgs.length) {
+      const arg = commandArgs[i]!;
+      if (arg === "--quiet" || arg === "-q") { opts.quiet = true; }
+      else if (arg === "--readonly") { opts.readonly = true; }
+      else if ((arg === "--output" || arg === "-o") && commandArgs[i + 1]) {
+        const val = commandArgs[++i]!;
+        if (val === "json" || val === "text") opts.outputFormat = val;
+      } else if (arg.startsWith("--output=")) {
+        const val = arg.slice(9);
+        if (val === "json" || val === "text") opts.outputFormat = val;
+      } else if ((arg === "--mode" || arg === "-m") && commandArgs[i + 1]) {
+        const val = commandArgs[++i]!;
+        if (val === "chat" || val === "agent" || val === "plan") opts.mode = val;
+      } else if (arg.startsWith("--mode=")) {
+        const val = arg.slice(7);
+        if (val === "chat" || val === "agent" || val === "plan") opts.mode = val;
+      } else {
+        textParts.push(arg);
+      }
+      i++;
+    }
+
+    let text = textParts.join(" ").trim();
+
+    // Read from stdin: explicit "-" arg, or piped input (no TTY) with no text
+    if (text === "-" || (!text && !process.stdin.isTTY)) {
+      text = await readStdin();
+    }
+
     if (!text) {
-      console.log("Usage: nexus run \"your prompt\"");
+      process.stderr.write("Usage: nexus run [options] \"prompt\"\n");
+      process.stderr.write("       echo \"prompt\" | nexus run\n");
+      process.stderr.write("\nOptions:\n");
+      process.stderr.write("  --quiet, -q              Only output the final response\n");
+      process.stderr.write("  --output text|json, -o   Output format (default: text)\n");
+      process.stderr.write("  --mode chat|agent|plan   Mode (default: auto-detect)\n");
+      process.stderr.write("  --readonly               Allow read-only tools only\n");
+      process.exit(1);
       return;
     }
-    await runQuery(text);
+
+    await runQuery(text, opts);
     return;
   }
 

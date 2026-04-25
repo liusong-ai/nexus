@@ -31,7 +31,8 @@ type AppProps = {
   onSubmit(text: string, mode: QueryMode, skillPrompt?: string): Promise<void>;
   onInterrupt(): void;
   onClear(): void;
-  onListSessions(): Promise<void>;
+  onListSessions(restoreIndex?: number): Promise<void>;
+  onReindex?(): Promise<void>;
   onModelSwitch?(option: ModelOption): void;
   onResolvePermission(decision: "allow" | "deny", scope?: PermissionScope): void;
   onPreviewReview(reviewId: string, itemId: string): void;
@@ -40,7 +41,7 @@ type AppProps = {
 };
 
 const SLASH_CMDS: Record<string, string> = {
-  "/help":     "Commands: /plan /chat /agent /clear /theme /model /sessions /skill /help",
+  "/help":     "Commands: /plan /chat /agent /clear /theme /model /sessions /skill /index /help",
   "/plan":     "Switched to plan mode.",
   "/chat":     "Switched to chat mode.",
   "/agent":    "Switched to agent mode.",
@@ -49,6 +50,7 @@ const SLASH_CMDS: Record<string, string> = {
   "/model":    "",
   "/sessions": "",
   "/skill":    "",
+  "/index":    "",
 };
 
 const SLASH_CMDS_LIST: Array<{ cmd: string; desc: string }> = [
@@ -60,6 +62,7 @@ const SLASH_CMDS_LIST: Array<{ cmd: string; desc: string }> = [
   { cmd: "/sessions", desc: "list recent saved sessions" },
   { cmd: "/clear",    desc: "clear conversation history" },
   { cmd: "/skill",    desc: "use a skill template" },
+  { cmd: "/index",    desc: "rebuild RAG index for current workspace" },
   { cmd: "/help",     desc: "show command list" },
 ];
 
@@ -77,6 +80,7 @@ export function App({
   onInterrupt,
   onClear,
   onListSessions,
+  onReindex,
   onModelSwitch,
   onResolvePermission,
   onPreviewReview,
@@ -150,7 +154,11 @@ export function App({
     if (cmd === "/agent") { setMode("agent"); return "consumed"; }
     if (cmd === "/clear") { onClear(); return "consumed"; }
     if (cmd === "/help") { setShowHelp(true); return "consumed"; }
-    if (cmd === "/sessions") { void onListSessions(); return "consumed"; }
+    if (cmd === "/sessions") {
+      const n = parts[1] ? parseInt(parts[1], 10) : undefined;
+      void onListSessions(Number.isFinite(n) && n! > 0 ? n : undefined);
+      return "consumed";
+    }
     if (cmd === "/theme") {
       const arg = parts[1]?.toLowerCase();
       if (arg && (THEME_NAMES as readonly string[]).includes(arg)) {
@@ -170,6 +178,7 @@ export function App({
       }
       return "consumed";
     }
+    if (cmd === "/index") { void onReindex?.(); return "consumed"; }
     return false;
   };
 

@@ -93,6 +93,15 @@ export async function loadLastSession(): Promise<SavedSession | null> {
   }
 }
 
+export async function loadSessionById(id: string): Promise<SavedSession | null> {
+  try {
+    const raw = await fs.readFile(sessionPath(id), "utf8");
+    return JSON.parse(raw) as SavedSession;
+  } catch {
+    return null;
+  }
+}
+
 export async function listSessions(limit = 10): Promise<SavedSession[]> {
   const dir = sessionsDir();
 
