@@ -32,10 +32,16 @@ export type QueryExecutionContext = {
   ) => Promise<PermissionResolution> | PermissionResolution;
 };
 
+export type ConversationTurn = {
+  role: "user" | "assistant";
+  content: string;
+};
+
 export type QueryRunInput = {
   text: string;
   mode: "chat" | "agent" | "plan";
   title?: string;
+  history?: ConversationTurn[];
 };
 
 export type QueryEngineDependencies = {
@@ -670,6 +676,7 @@ export function createQueryEngine(
       const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds, context.projectContext);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
+        ...(input.history ?? []),
         { role: "user", content: input.text }
       ];
 

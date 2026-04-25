@@ -214,7 +214,7 @@
 
 | 任务 | 优先级 | 状态 |
 |------|--------|------|
-| **多轮对话历史传递**：`QueryRunInput` 新增 `history` 字段；`engine.run()` 将历史插入 conversation；`onSubmit` 从 state.messages 提取并传入，使模型在整个会话内保持完整上下文 | **P0-CRITICAL** | 📋 待做 |
+| **多轮对话历史传递**：`QueryRunInput` 新增 `history` 字段；`engine.run()` 将历史插入 conversation；`onSubmit` 从 state.messages 提取并传入，使模型在整个会话内保持完整上下文 | **P0-CRITICAL** | ✅ 已完成 |
 
 ### 10.1 会话持久化
 
@@ -379,7 +379,7 @@
 
 | 项目 | 状态 |
 |------|------|
-| 当前版本 | v1.7.0 |
+| 当前版本 | v1.7.1 |
 | 当前 Phase | Phase 6（增强层）启动 |
 | TUI 入口 | `bun run tui` |
 | API Bridge | `bun run serve`（port 7860） |

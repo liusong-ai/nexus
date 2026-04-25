@@ -1400,7 +1400,20 @@ async function main(): Promise<void> {
       const effectiveText = skillPrompt
         ? `${skillPrompt}\n\n---\n\n${text}`
         : text;
-      const gen = engine.run({ text: effectiveText, mode, title: text.slice(0, 80) });
+
+      // Build conversation history from completed messages in the store.
+      // Exclude system messages and the current user message (engine appends input.text).
+      // Cap at 20 messages (~10 turns) to prevent unbounded context growth.
+      const completedMessages = store.getState().messages.filter((m) => m.completed && m.role !== "system");
+      const history = completedMessages
+        .slice(0, -1)  // drop the current user message we just dispatched
+        .filter((m): m is typeof m & { role: "user" | "assistant" } =>
+          m.role === "user" || m.role === "assistant"
+        )
+        .slice(-20)    // keep only the most recent 20 messages
+        .map((m) => ({ role: m.role, content: m.text }));
+
+      const gen = engine.run({ text: effectiveText, mode, title: text.slice(0, 80), history });
       currentGenerator = gen;
       for await (const event of gen) {
         store.dispatch(event);
