@@ -3,7 +3,6 @@
   "version": "1.9.0",
   "description": "Local AI coding agent — LM Studio / Ollama / MLX, terminal UI, RAG, multi-agent",
   "type": "module",
-  "main": "./dist/index.js",
   "bin": {
     "nexus": "./dist/nexus.js"
   },
@@ -34,7 +33,7 @@
     "type": "git",
     "url": "https://gitlab.arnas.fun/lsproject/applications/nexus.git"
   },
-  "dependencies": {
+  "devDependencies": {
     "@nexus-v1/bootstrap-runtime": "workspace:*",
     "@nexus-v1/design-system": "workspace:*",
     "@nexus-v1/query-engine": "workspace:*",
