@@ -40,6 +40,17 @@ import { generateSessionId, loadLastSession, listSessions, saveSession } from ".
 import { loadSkills, renderSkillPrompt } from "./skills.js";
 import { isTrusted, trustDir } from "./trust.js";
 import { TrustGate } from "./ui/TrustGate.js";
+import {
+  buildRagIndex,
+  loadIndexCache,
+  saveIndexCache,
+  createEmbedFn,
+  embedIndex,
+  retrieveChunks,
+  formatChunksForPrompt,
+  type RagIndex,
+  type EmbedFn,
+} from "@nexus-v1/rag-index";
 
 const request = createBootstrapRequest({
   surface: "cli",
@@ -1114,6 +1125,49 @@ async function main(): Promise<void> {
       if (map.trim()) workspaceMap = map.trim();
     } catch { /* non-fatal */ }
 
+    // ── RAG index ─────────────────────────────────────────────────────────
+    // 1. Try loading from disk cache (instant if valid).
+    // 2. Otherwise build BM25 index in-memory (fast, ~1-5s).
+    // 3. Kick off background embedding via LM Studio /v1/embeddings.
+    // 4. Each onSubmit retrieves top-K chunks and passes as ragContext.
+    let ragIndex: RagIndex | null = null;
+    let embedFn: EmbedFn | undefined;
+
+    // Detect embedding model from runtime config
+    const primaryRuntime = loaded.document.runtimes.find(
+      (rt) => rt.id === loaded.document.defaultRuntimeId
+    ) ?? loaded.document.runtimes[0];
+    const embeddingModelId = loaded.document.embeddingModelId
+      ?? "text-embedding-nomic-embed-text-v1.5";
+
+    if (primaryRuntime?.baseUrl) {
+      embedFn = createEmbedFn({
+        baseUrl: primaryRuntime.baseUrl,
+        modelId: embeddingModelId,
+        apiKey: primaryRuntime.apiKey,
+      });
+    }
+
+    // Load cache or build BM25 index (synchronous enough at startup)
+    try {
+      ragIndex = await loadIndexCache(cwd);
+      if (!ragIndex) {
+        ragIndex = await buildRagIndex(cwd);
+      }
+    } catch { /* non-fatal — RAG disabled */ }
+
+    // Start background embedding if not already embedded
+    if (ragIndex && embedFn && !ragIndex.vectors) {
+      const indexSnapshot = ragIndex;
+      const embedSnapshot = embedFn;
+      void (async () => {
+        try {
+          await embedIndex(indexSnapshot, embedSnapshot, embeddingModelId);
+          await saveIndexCache(indexSnapshot);
+        } catch { /* embedding failed — BM25 fallback still active */ }
+      })();
+    }
+
     const sessionId = generateSessionId();
     const lastSession = await loadLastSession();
 
@@ -1461,6 +1515,17 @@ async function main(): Promise<void> {
       }
 
       if (!activeRouting) return;
+
+      // Retrieve relevant code chunks for this query
+      let ragContext: string | undefined;
+      if (ragIndex) {
+        try {
+          const chunks = await retrieveChunks(ragIndex, text, 8, embedFn);
+          const formatted = formatChunksForPrompt(chunks, 10_000);
+          if (formatted.trim()) ragContext = formatted;
+        } catch { /* non-fatal — continue without RAG */ }
+      }
+
       const submittedAt = asTimestampIso(new Date().toISOString());
       for (const event of createSurfaceUserMessageEvents(text, submittedAt, 1)) {
         store.dispatch(event);
@@ -1474,6 +1539,7 @@ async function main(): Promise<void> {
         resolvePermission: (request, initial) => approvalController.request(request, initial),
         ...(projectContext !== undefined ? { projectContext } : {}),
         ...(workspaceMap !== undefined ? { workspaceMap } : {}),
+        ...(ragContext !== undefined ? { ragContext } : {}),
         ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
       });
 

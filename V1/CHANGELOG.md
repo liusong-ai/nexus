@@ -7,6 +7,45 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.8.0] - 2026-04-24
+
+### Added
+
+#### RAG Phase C：原生 TypeScript RAG 系统
+
+新增 `@nexus-v1/rag-index` 包，提供完整的本地 RAG 能力，不依赖任何 Python 服务。
+
+**新包 `V1/packages/rag-index/`**
+
+- `collectFiles(root)`：递归收集工作区代码文件（跳过 node_modules / .git / dist 等，支持 30+ 扩展名，上限 3000 文件）
+- `chunkFile(rel, content, startId)`：60 行窗口 / 10 行重叠，生成带行号的 `RagChunk`
+- `buildBm25(chunks)`：BM25 倒排索引（Map<term, Map<chunkId, tf>>），camelCase / snake_case 拆词
+- `buildRagIndex(root)`：全量扫描 + BM25 构建，纯同步、无网络依赖
+- `createEmbedFn(config)`：调用 LM Studio `/v1/embeddings` 接口（OpenAI 兼容格式）
+- `embedIndex(index, embed, modelId)`：批量 32 个 chunk，后台异步嵌入，不阻塞启动
+- `saveIndexCache` / `loadIndexCache`：磁盘持久化（`meta.json` + `chunks.json` + 二进制 `vectors.bin`），mtime 检测自动失效
+- `retrieveChunks(index, query, topK, embed?)`：优先余弦相似度检索，fallback BM25
+- `formatChunksForPrompt(chunks, maxChars)`：格式化为 `// file:line-line\ncode` 块，注入系统 prompt
+
+**CLI 集成（`apps/cli`）**
+
+- 启动时加载/构建 RAG 索引（先尝试磁盘缓存，缓存失效则重建 BM25 索引）
+- 若配置了 LM Studio 嵌入模型（默认 `text-embedding-nomic-embed-text-v1.5`），后台异步生成向量并持久化
+- 每次用户提问前检索 Top-8 相关 chunk，注入系统 prompt `# Relevant Code (semantic search)` 节
+- 支持通过 `embeddingModelId` 字段配置自定义嵌入模型 ID
+
+**查询引擎**
+
+- `QueryExecutionContext` 新增 `ragContext?: string` 字段
+- `buildSystemPrompt` 将 RAG 检索结果注入 prompt（优先余弦，fallback BM25）
+
+### Changed
+
+- `services` 包 `RuntimeConfigDocument` 新增 `embeddingModelId?: string` 配置字段
+- 路线图更新：Phase C 状态从"规划中"更新为"已实施"
+
+---
+
 ## [1.7.5] - 2026-04-24
 
 ### Added

@@ -12,6 +12,7 @@
     "@nexus-v1/review-model": "workspace:*",
     "@nexus-v1/services": "workspace:*",
     "@nexus-v1/state-store": "workspace:*",
+    "@nexus-v1/rag-index": "workspace:*",
     "@nexus-v1/tool-runtime": "workspace:*",
     "@nexus-v1/types": "workspace:*",
     "ink": "^7.0.1",

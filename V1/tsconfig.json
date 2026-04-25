@@ -13,6 +13,7 @@
     { "path": "./packages/design-system" },
     { "path": "./packages/services" },
     { "path": "./packages/tool-runtime" },
+    { "path": "./packages/rag-index" },
     { "path": "./packages/query-engine" },
     { "path": "./apps/cli" },
     { "path": "./apps/api" }

@@ -15,6 +15,7 @@
     { "path": "../../packages/query-engine" },
     { "path": "../../packages/review-model" },
     { "path": "../../packages/tool-runtime" },
+    { "path": "../../packages/rag-index" },
     { "path": "../../packages/design-system" }
   ]
 }

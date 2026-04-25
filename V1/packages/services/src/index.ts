@@ -89,6 +89,8 @@ export type RuntimeConfigDocument = {
   profiles?: Partial<Record<import("@nexus-v1/model-routing").ModelProfile, ProfileBinding>>;
   streamIdleTimeoutSec?: number;
   contextLengthTokens?: number;
+  /** Embedding model ID loaded in the primary runtime (for RAG). */
+  embeddingModelId?: string;
 };
 
 export type ListedModel = {

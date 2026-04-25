@@ -1,0 +1,387 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
+// ── Types ────────────────────────────────────────────────────────────────────
+
+export type RagChunk = {
+  id: number;
+  file: string;   // relative path from workspace root
+  startLine: number;
+  endLine: number;
+  text: string;
+};
+
+export type RagIndex = {
+  root: string;
+  builtAt: number;
+  chunks: RagChunk[];
+  /** Parallel array to chunks — undefined until embeddings are built. */
+  vectors?: Float32Array[];
+  /** BM25 inverted index: term → Map<chunkId, tf> */
+  bm25: Map<string, Map<number, number>>;
+  avgTermCount: number;
+  embeddingModel?: string;
+  embeddingDims?: number;
+};
+
+export type EmbedFn = (texts: string[]) => Promise<Float32Array[]>;
+
+export type RagConfig = {
+  /** LM Studio / OpenAI-compatible base URL, e.g. http://localhost:1234/v1 */
+  baseUrl: string;
+  /** Embedding model ID loaded in LM Studio */
+  modelId: string;
+  /** Optional api key (LM Studio typically accepts any value) */
+  apiKey?: string | undefined;
+};
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const SKIP_DIRS = new Set([
+  "node_modules", ".git", "dist", ".next", "build", ".turbo",
+  "__pycache__", ".cache", ".nyc_output", "coverage", ".venv",
+  "venv", ".tox", "target", ".gradle", "vendor", ".yarn",
+]);
+
+const CODE_EXTENSIONS = new Set([
+  ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+  ".py", ".rs", ".go", ".java", ".kt", ".swift",
+  ".c", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php",
+  ".vue", ".svelte", ".astro",
+  ".json", ".yaml", ".yml", ".toml",
+  ".md", ".mdx",
+  ".html", ".css", ".scss", ".less",
+  ".sh", ".zsh", ".bash", ".fish",
+  ".sql", ".graphql", ".proto",
+]);
+
+const MAX_FILE_BYTES = 150_000;
+const MAX_FILES      = 3_000;
+const CHUNK_LINES    = 60;
+const CHUNK_OVERLAP  = 10;
+const BM25_K1        = 1.5;
+const BM25_B         = 0.75;
+const CACHE_VERSION  = 2;
+
+// ── Tokenizer ────────────────────────────────────────────────────────────────
+
+function tokenize(text: string): string[] {
+  const result = new Set<string>();
+  // Split on whitespace + common punctuation
+  const raw = text.split(/[\s\W]+/).filter((w) => w.length >= 2 && w.length <= 50);
+  for (const word of raw) {
+    const lower = word.toLowerCase();
+    result.add(lower);
+    // camelCase split: HTTPSRequest → https, request
+    const camel = lower.replace(/([a-z])([A-Z])/g, "$1 $2").split(" ");
+    if (camel.length > 1) camel.filter((p) => p.length >= 2).forEach((p) => result.add(p));
+    // snake_case split
+    const snake = lower.split("_");
+    if (snake.length > 1) snake.filter((p) => p.length >= 2).forEach((p) => result.add(p));
+  }
+  return [...result];
+}
+
+// ── File Collection ───────────────────────────────────────────────────────────
+
+async function collectFiles(root: string): Promise<string[]> {
+  const files: string[] = [];
+  async function walk(dir: string): Promise<void> {
+    if (files.length >= MAX_FILES) return;
+    let entries: import("node:fs").Dirent[];
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); }
+    catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name)) await walk(abs);
+      } else if (e.isFile() && CODE_EXTENSIONS.has(path.extname(e.name))) {
+        files.push(abs);
+      }
+    }
+  }
+  await walk(root);
+  return files;
+}
+
+// ── Chunker ───────────────────────────────────────────────────────────────────
+
+function chunkFile(rel: string, content: string, startId: number): RagChunk[] {
+  const lines = content.split("\n");
+  const chunks: RagChunk[] = [];
+  let id = startId;
+  let i = 0;
+  while (i < lines.length) {
+    const end = Math.min(i + CHUNK_LINES, lines.length);
+    const text = lines.slice(i, end).join("\n").trim();
+    if (text.length >= 20) {
+      chunks.push({ id: id++, file: rel, startLine: i + 1, endLine: end, text });
+    }
+    i += CHUNK_LINES - CHUNK_OVERLAP;
+  }
+  return chunks;
+}
+
+// ── BM25 Index ────────────────────────────────────────────────────────────────
+
+function buildBm25(chunks: RagChunk[]): { bm25: Map<string, Map<number, number>>; avgTermCount: number } {
+  const bm25 = new Map<string, Map<number, number>>();
+  let totalTerms = 0;
+  for (const chunk of chunks) {
+    const tokens = tokenize(chunk.text);
+    totalTerms += tokens.length;
+    const tf = new Map<string, number>();
+    for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
+    for (const [term, count] of tf) {
+      let postings = bm25.get(term);
+      if (!postings) { postings = new Map(); bm25.set(term, postings); }
+      postings.set(chunk.id, count);
+    }
+  }
+  return { bm25, avgTermCount: chunks.length > 0 ? totalTerms / chunks.length : 1 };
+}
+
+// ── Index Builder ─────────────────────────────────────────────────────────────
+
+export async function buildRagIndex(root: string): Promise<RagIndex> {
+  const files = await collectFiles(root);
+  const chunks: RagChunk[] = [];
+
+  for (const absPath of files) {
+    const rel = path.relative(root, absPath);
+    try {
+      const stat = await fs.stat(absPath);
+      if (stat.size > MAX_FILE_BYTES) continue;
+      const content = await fs.readFile(absPath, "utf8");
+      chunks.push(...chunkFile(rel, content, chunks.length));
+    } catch { /* skip unreadable files */ }
+  }
+
+  const { bm25, avgTermCount } = buildBm25(chunks);
+  return { root, builtAt: Date.now(), chunks, bm25, avgTermCount };
+}
+
+// ── Disk Cache ────────────────────────────────────────────────────────────────
+
+type CacheMeta = {
+  version: number;
+  builtAt: number;
+  chunkCount: number;
+  embeddingModel?: string | undefined;
+  embeddingDims?: number | undefined;
+};
+
+function cacheDir(root: string): string {
+  // Simple hash: sum of char codes of root path
+  let h = 0;
+  for (let i = 0; i < root.length; i++) h = (h * 31 + root.charCodeAt(i)) >>> 0;
+  const home = process.env.HOME ?? process.env.USERPROFILE ?? "/tmp";
+  return path.join(home, ".local", "share", "nexus-v1", "index", h.toString(16));
+}
+
+export async function saveIndexCache(index: RagIndex): Promise<void> {
+  if (!index.vectors || index.vectors.length === 0) return;
+  const dir = cacheDir(index.root);
+  await fs.mkdir(dir, { recursive: true });
+
+  const meta: CacheMeta = {
+    version: CACHE_VERSION,
+    builtAt: index.builtAt,
+    chunkCount: index.chunks.length,
+    ...(index.embeddingModel !== undefined ? { embeddingModel: index.embeddingModel } : {}),
+    ...(index.embeddingDims !== undefined ? { embeddingDims: index.embeddingDims } : {}),
+  };
+
+  await fs.writeFile(path.join(dir, "meta.json"), JSON.stringify(meta), "utf8");
+  await fs.writeFile(
+    path.join(dir, "chunks.json"),
+    JSON.stringify(index.chunks.map(({ id, file, startLine, endLine, text }) => ({ id, file, startLine, endLine, text }))),
+    "utf8",
+  );
+
+  // Pack all vectors into one binary buffer
+  const firstVec = index.vectors[0];
+  const dims = index.embeddingDims ?? firstVec?.length ?? 0;
+  const buf = Buffer.alloc(index.vectors.length * dims * 4);
+  index.vectors.forEach((v, i) => {
+    for (let d = 0; d < dims; d++) {
+      buf.writeFloatLE(v[d] ?? 0, (i * dims + d) * 4);
+    }
+  });
+  await fs.writeFile(path.join(dir, "vectors.bin"), buf);
+}
+
+export async function loadIndexCache(root: string): Promise<RagIndex | null> {
+  const dir = cacheDir(root);
+  try {
+    const meta: CacheMeta = JSON.parse(await fs.readFile(path.join(dir, "meta.json"), "utf8"));
+    if (meta.version !== CACHE_VERSION) return null;
+
+    // Invalidate if any file in workspace is newer than the cache
+    const files = await collectFiles(root);
+    for (const f of files) {
+      const st = await fs.stat(f);
+      if (st.mtimeMs > meta.builtAt) return null;
+    }
+
+    const chunks: RagChunk[] = JSON.parse(await fs.readFile(path.join(dir, "chunks.json"), "utf8"));
+    const { bm25, avgTermCount } = buildBm25(chunks);
+
+    const dims = meta.embeddingDims ?? 0;
+    let vectors: Float32Array[] | undefined;
+    if (dims > 0 && meta.chunkCount > 0) {
+      const buf = await fs.readFile(path.join(dir, "vectors.bin"));
+      vectors = [];
+      for (let i = 0; i < meta.chunkCount; i++) {
+        const v = new Float32Array(dims);
+        for (let d = 0; d < dims; d++) {
+          v[d] = buf.readFloatLE((i * dims + d) * 4);
+        }
+        vectors.push(v);
+      }
+    }
+
+    return {
+      root,
+      builtAt: meta.builtAt,
+      chunks,
+      bm25,
+      avgTermCount,
+      ...(vectors !== undefined ? { vectors } : {}),
+      ...(meta.embeddingModel !== undefined ? { embeddingModel: meta.embeddingModel } : {}),
+      ...(meta.embeddingDims !== undefined ? { embeddingDims: meta.embeddingDims } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ── Embedder ──────────────────────────────────────────────────────────────────
+
+export function createEmbedFn(config: RagConfig): EmbedFn {
+  const url = `${config.baseUrl.replace(/\/$/, "")}/embeddings`;
+  return async (texts: string[]): Promise<Float32Array[]> => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.apiKey ?? "lm-studio"}`,
+      },
+      body: JSON.stringify({ model: config.modelId, input: texts }),
+    });
+    if (!res.ok) throw new Error(`Embedding API ${res.status}: ${await res.text()}`);
+    const json = (await res.json()) as { data: Array<{ embedding: number[] }> };
+    return json.data.map((d) => new Float32Array(d.embedding));
+  };
+}
+
+// ── Embed Index (background) ──────────────────────────────────────────────────
+
+const EMBED_BATCH = 32;
+
+export async function embedIndex(
+  index: RagIndex,
+  embed: EmbedFn,
+  modelId: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<void> {
+  const vectors: Float32Array[] = [];
+  const total = index.chunks.length;
+  let done = 0;
+
+  for (let i = 0; i < total; i += EMBED_BATCH) {
+    const batch = index.chunks.slice(i, i + EMBED_BATCH);
+    // Prepend file path so the embedding carries file context
+    const texts = batch.map((c) => `File: ${c.file}\n${c.text}`);
+    const vecs = await embed(texts);
+    vectors.push(...vecs);
+    done += batch.length;
+    onProgress?.(done, total);
+  }
+
+  index.vectors = vectors;
+  index.embeddingModel = modelId;
+  const firstDim = vectors[0]?.length;
+  if (firstDim !== undefined) index.embeddingDims = firstDim;
+}
+
+// ── Retrieval ─────────────────────────────────────────────────────────────────
+
+function cosine(a: Float32Array, b: Float32Array): number {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    const ai = a[i] ?? 0, bi = b[i] ?? 0;
+    dot += ai * bi; na += ai * ai; nb += bi * bi;
+  }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb) + 1e-8);
+}
+
+function bm25Score(
+  index: RagIndex,
+  queryTokens: string[],
+  topK: number,
+): number[] {
+  const N = index.chunks.length;
+  const scores = new Float64Array(N);
+  for (const term of queryTokens) {
+    const postings = index.bm25.get(term);
+    if (!postings) continue;
+    const df = postings.size;
+    const idf = Math.log((N - df + 0.5) / (df + 0.5) + 1);
+    for (const [chunkId, tf] of postings) {
+      const chunk = index.chunks[chunkId];
+      if (!chunk) continue;
+      const termCount = tokenize(chunk.text).length;
+      const norm = 1 - BM25_B + BM25_B * (termCount / index.avgTermCount);
+      scores[chunkId] = (scores[chunkId] ?? 0) + idf * ((tf * (BM25_K1 + 1)) / (tf + BM25_K1 * norm));
+    }
+  }
+  return [...scores]
+    .map((s, i) => [i, s] as [number, number])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, topK)
+    .map(([id]) => id);
+}
+
+export async function retrieveChunks(
+  index: RagIndex,
+  query: string,
+  topK = 8,
+  embed?: EmbedFn,
+): Promise<RagChunk[]> {
+  const queryTokens = tokenize(query);
+
+  // If vectors are available: use embedding-based retrieval
+  if (index.vectors && index.vectors.length === index.chunks.length && embed) {
+    try {
+      const [queryVec] = await embed([query]);
+      if (!queryVec) throw new Error("no vector");
+      const scored = index.vectors
+        .map((v, i) => [i, cosine(queryVec, v)] as [number, number])
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, topK);
+      return scored.map(([i]) => index.chunks[i]!);
+    } catch {
+      // Fall through to BM25
+    }
+  }
+
+  // BM25 fallback
+  const ids = bm25Score(index, queryTokens, topK);
+  return ids.map((id) => index.chunks[id]!);
+}
+
+// ── Format for Injection ──────────────────────────────────────────────────────
+
+export function formatChunksForPrompt(chunks: RagChunk[], maxChars = 10_000): string {
+  const parts: string[] = [];
+  let used = 0;
+  for (const c of chunks) {
+    const block = `// ${c.file}:${c.startLine}-${c.endLine}\n${c.text}`;
+    if (used + block.length > maxChars) break;
+    parts.push(block);
+    used += block.length;
+  }
+  return parts.join("\n\n---\n\n");
+}
