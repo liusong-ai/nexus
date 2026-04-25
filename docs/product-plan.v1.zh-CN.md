@@ -942,4 +942,206 @@ V1 立项时，建议最少补这些 ADR：
 6. 为什么权限系统必须 fail-closed
 7. 为什么 debug/disclosure 与日常用户模式分层
 
-这些 ADR 不是文书工作，而是为了避免后续又回到“边做边猜”的状态。
+这些 ADR 不是文书工作，而是为了避免后续又回到”边做边猜”的状态。
+
+---
+
+## 22. 发布与分发计划（Release & Distribution）
+
+### 22.1 目标
+
+让任何人可以通过一条命令安装 Nexus，无需手动克隆仓库、安装依赖或构建源码。
+
+目标用户场景：
+- 开发者：`curl | sh` 直接下载二进制
+- Node/Bun 生态：`npm install -g nexus-ai` 或 `npx nexus-ai`
+- 自动化/CI：`nexus run` 脚本调用，无 TUI 依赖
+
+---
+
+### 22.2 包名决策（待确认）
+
+当前内部包名 `@nexus-v1/cli` 为私有，发布前需确认公开包名。候选方案：
+
+| 候选名 | 说明 |
+|--------|------|
+| `nexus-ai` | 简洁，语义清晰；需查 npm 是否占用 |
+| `@nexus-ai/cli` | scoped 包，避免平包名冲突 |
+| `nexus-agent` | 更强调 agent 属性 |
+
+**决策前置条件**：在 npmjs.com 查询可用性 + 商标/域名规划。
+
+---
+
+### 22.3 分发策略
+
+采用双轨并行：**二进制优先 + npm 辅助**。
+
+#### 轨道 A：预编译二进制（主推）
+
+- 用 `bun build --compile` 为各平台编译独立二进制（零运行时依赖）
+- 上传到 GitLab Releases / GitHub Releases 作为资产
+- 提供 `install.sh` 一键安装脚本
+
+支持平台：
+
+| 平台 | Bun 目标 | 二进制名 |
+|------|----------|---------|
+| macOS Apple Silicon | `bun-darwin-arm64` | `nexus-darwin-arm64` |
+| macOS Intel | `bun-darwin-x64` | `nexus-darwin-x64` |
+| Linux x64 | `bun-linux-x64` | `nexus-linux-x64` |
+| Linux arm64 | `bun-linux-arm64` | `nexus-linux-arm64` |
+
+用户安装命令：
+```sh
+curl -fsSL https://gitlab.arnas.fun/lsproject/applications/nexus/-/releases/latest/downloads/install.sh | sh
+```
+
+#### 轨道 B：npm 包（JS 运行时方案）
+
+- 发布编译后的 JS 产物（非二进制），用户需本地已安装 Bun
+- 包体积小（约 2–3 MB），安装快
+- 适合已有 Bun/Node 环境的开发者
+
+```sh
+npm install -g nexus-ai       # 全局安装
+npx nexus-ai “你的问题”       # 免安装运行
+```
+
+`package.json` 修改点：
+- 移除 `”private”: true`
+- 添加 `”bin”: { “nexus”: “./dist/index.js” }`
+- 添加 `”engines”: { “bun”: “>=1.0.0” }`
+- 添加 `”files”: [“dist”, “skills”]`
+- 添加 `”publishConfig”: { “access”: “public” }`
+
+---
+
+### 22.4 GitLab CI/CD 流水线
+
+文件：`.gitlab-ci.yml`
+
+#### 阶段设计
+
+```
+stages:
+  - check      # 类型检查（所有 MR）
+  - build      # 多平台二进制构建（tag 触发）
+  - release    # 上传到 GitLab Releases + npm publish（tag 触发）
+```
+
+#### 触发条件
+
+- `check`：每次 push 和 MR
+- `build` / `release`：仅在推送 `v*` 格式 tag 时触发（如 `v1.9.0`）
+
+#### 关键 job 伪代码
+
+```yaml
+build-darwin-arm64:
+  stage: build
+  tags: [macos-arm64]          # GitLab runner 需有 macOS arm64 实例
+  script:
+    - bun install
+    - bun run build
+    - bun build --compile --target=bun-darwin-arm64 apps/cli/dist/index.js --outfile bin/nexus-darwin-arm64
+  artifacts:
+    paths: [bin/nexus-darwin-arm64]
+
+build-linux-x64:
+  stage: build
+  image: oven/bun:latest
+  script:
+    - bun install
+    - bun run build
+    - bun build --compile --target=bun-linux-x64 apps/cli/dist/index.js --outfile bin/nexus-linux-x64
+  artifacts:
+    paths: [bin/nexus-linux-x64]
+
+release:
+  stage: release
+  needs: [build-darwin-arm64, build-linux-x64, ...]
+  script:
+    - upload binaries to GitLab Releases via API
+    - npm publish (if package name confirmed)
+  only: [tags]
+```
+
+---
+
+### 22.5 install.sh 安装脚本
+
+逻辑：平台检测 → 从 Releases 下载对应二进制 → 安装到 `~/.local/bin/nexus`
+
+```sh
+#!/bin/sh
+set -e
+
+REPO=”https://gitlab.arnas.fun/lsproject/applications/nexus”
+VERSION=”${NEXUS_VERSION:-latest}”
+
+# 检测平台
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m)
+case “${OS}-${ARCH}” in
+  darwin-arm64)  BINARY=”nexus-darwin-arm64” ;;
+  darwin-x86_64) BINARY=”nexus-darwin-x64”   ;;
+  linux-x86_64)  BINARY=”nexus-linux-x64”    ;;
+  linux-aarch64) BINARY=”nexus-linux-arm64”  ;;
+  *) echo “Unsupported platform: ${OS}-${ARCH}”; exit 1 ;;
+esac
+
+# 下载并安装
+DEST=”${HOME}/.local/bin/nexus”
+mkdir -p “$(dirname “$DEST”)”
+curl -fsSL “${REPO}/-/releases/${VERSION}/downloads/${BINARY}” -o “$DEST”
+chmod +x “$DEST”
+echo “nexus installed to $DEST”
+```
+
+---
+
+### 22.6 版本管理工作流
+
+```
+1. 开发完成 → 更新 apps/cli/src/version.ts + CHANGELOG.md
+2. git commit + git push
+3. git tag v1.9.0 && git push origin v1.9.0
+4. GitLab CI 自动触发：
+   ├── 构建各平台二进制
+   ├── 创建 GitLab Release（含二进制资产）
+   └── npm publish（包名确认后启用）
+```
+
+版本号遵循 SemVer：`major.minor.patch`
+- `patch`：bug fix、文档更新
+- `minor`：新功能（向后兼容）
+- `major`：破坏性变更或重大架构调整
+
+---
+
+### 22.7 任务分解（优先级排序）
+
+| 优先级 | 任务 | 说明 |
+|--------|------|------|
+| P0 | 确认公开包名 | npmjs.com 查询可用性 |
+| P0 | 编写 `.gitlab-ci.yml` | check + build-linux-x64 最小版本 |
+| P1 | 编写 `install.sh` | 平台检测 + 下载逻辑 |
+| P1 | 调整 `apps/cli/package.json` | 移除 private、添加 bin/files |
+| P1 | macOS arm64 CI runner 配置 | 本机或 CI 服务 |
+| P2 | npm publish 接入 | 依赖 P0 包名决策 |
+| P2 | Linux arm64 构建 | 低优先级，覆盖 ARM 服务器 |
+| P3 | Homebrew formula | macOS 用户友好，但维护成本高 |
+| P3 | Windows 支持 | Bun 支持 Windows，但 Ink TUI 兼容性待验证 |
+
+---
+
+### 22.8 已知风险与前置条件
+
+| 风险 | 应对 |
+|------|------|
+| npm 包名已被占用 | 提前查询，备选 scoped 包名 |
+| macOS 二进制需代码签名 | Apple Notarization；若无签名，用户需手动 `xattr -d com.apple.quarantine nexus` |
+| Bun 跨平台编译稳定性 | 用 `bun build --compile --target` 验证，Linux 可用 Docker |
+| GitLab CI runner 无 macOS 实例 | 可临时用本机 runner 或购买 macOS CI 服务 |
+| 二进制体积 ~61 MB | npm 单包限制 ~100 MB，可接受；轨道 B（JS 包）体积更小 |
