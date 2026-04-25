@@ -437,6 +437,10 @@ export function createOpenAICompatibleGateway(runtime: RuntimeDescriptor): Model
           throw new Error(`OpenAI-compatible stream failed: ${response.status} ${response.statusText}`);
         }
 
+        // Connection established — cancel the overall timeout. The per-token idle
+        // watchdog below is the only hang-detection needed for the streaming phase.
+        clearTimeout(timeoutId);
+
         const reader = response.body?.getReader();
         if (!reader) throw new Error("Stream body is null.");
 

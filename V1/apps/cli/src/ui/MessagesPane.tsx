@@ -9,14 +9,16 @@ const STREAM_TAIL_LINES = 8;   // max lines shown while streaming
 const FULL_SHOW_RECENT = 2;
 const TOOL_PANE_WIDTH = 42;
 
-// Truncate a single line to fit within a column width.
-function truncLine(line: string, maxCols: number): string {
+// For completed text: clip from the front so the line fits the column.
+// For streaming text: show the TAIL so the latest characters are always visible.
+function truncLine(line: string, maxCols: number, streaming = false): string {
   if (line.length <= maxCols) return line;
+  if (streaming) return "…" + line.slice(-(maxCols - 1));
   return line.slice(0, maxCols - 1) + "…";
 }
 
-function prepareLines(text: string, maxCols: number): string[] {
-  return text.split("\n").map((l) => truncLine(l, maxCols));
+function prepareLines(text: string, maxCols: number, streaming = false): string[] {
+  return text.split("\n").map((l) => truncLine(l, maxCols, streaming));
 }
 
 type UserProps = { message: MessageState; maxCols: number };
@@ -39,7 +41,7 @@ function AssistantTurn({ message, collapse = false, maxCols }: AssistantProps): 
   const cursorVisible = useBlink(streaming);
   const elapsedMs = useElapsed(streaming);
 
-  const allLines = prepareLines(message.text, maxCols - 2);
+  const allLines = prepareLines(message.text, maxCols - 2, streaming);
   const tokenEst = Math.round(message.text.length / 4);
   const elapsedSec = (elapsedMs / 1000).toFixed(1);
 
