@@ -271,7 +271,7 @@ toolRegistry.register(
         .map((entry) => `${entry.name}${entry.isDirectory() ? "/" : ""}`);
       return {
         status: "success",
-        summary: `Listed ${relativePath} (${visibleEntries.length} entries).`,
+        summary: `${relativePath}/: ${visibleEntries.join("  ")}`,
         data: {
           path: resolved,
           entries: visibleEntries
@@ -415,11 +415,14 @@ toolRegistry.register(
         });
       }
 
+      const matchLines = matches.slice(0, 30)
+        .map((m) => `  ${m.path}:${m.line}: ${m.text}`)
+        .join("\n");
       return {
         status: "success",
         summary:
           matches.length > 0
-            ? `Found ${matches.length} match(es) for '${pattern}'.`
+            ? `Found ${matches.length} match(es) for '${pattern}':\n${matchLines}`
             : `No matches found for '${pattern}'.`,
         data: {
           pattern,
@@ -456,9 +459,14 @@ toolRegistry.register(
       }
       const resolved = assertWorkspacePath(root, relativePath);
       const content = await fs.readFile(resolved, "utf8");
+      // Include actual file content so the model can see it in conversation context.
+      const MAX_INLINE = 6_000;
+      const inline = content.length <= MAX_INLINE
+        ? content
+        : content.slice(0, MAX_INLINE) + `\n[... +${content.length - MAX_INLINE} chars truncated, use file.grep for specific sections]`;
       return {
         status: "success",
-        summary: `Read ${relativePath} (${content.length} chars).`,
+        summary: `${relativePath} (${content.length} chars):\n${inline}`,
         data: {
           path: resolved,
           content
@@ -1014,19 +1022,23 @@ async function main(): Promise<void> {
     // ── Workspace trust gate ──────────────────────────────────────────────
     if (!await isTrusted(cwd)) {
       await new Promise<void>((resolve) => {
-        const { unmount } = render(
+        const { unmount, clear } = render(
           createElement(TrustGate, {
             cwd,
             onDecision: async (choice) => {
+              // clear() erases Ink's rendered output before unmounting,
+              // so TrustGate disappears cleanly without leaving residue.
+              clear();
               unmount();
               if (choice === "exit") { process.exit(0); }
               if (choice === "permanent") { await trustDir(cwd); }
-              resolve(); // session trust: just continue without saving
+              resolve();
             }
           })
         );
       });
-      process.stdout.write("\x1b[2J\x1b[H");
+      // \x1b[3J clears scrollback; \x1b[2J clears visible screen; \x1b[H resets cursor.
+      process.stdout.write("\x1b[3J\x1b[2J\x1b[H");
     }
 
     // ── nexus.md project context ──────────────────────────────────────────

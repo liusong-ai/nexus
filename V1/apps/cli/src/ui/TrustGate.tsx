@@ -5,8 +5,8 @@ import { theme, glyphs } from "@nexus-v1/design-system";
 type Choice = "session" | "permanent" | "exit";
 
 const CHOICES: Array<{ id: Choice; label: string }> = [
-  { id: "session",   label: "Yes, trust this workspace (this session only)" },
   { id: "permanent", label: "Trust permanently (save to config)" },
+  { id: "session",   label: "Yes, trust this workspace (this session only)" },
   { id: "exit",      label: "No, exit" },
 ];
 

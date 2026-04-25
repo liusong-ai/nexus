@@ -7,6 +7,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.3] - 2026-04-24
+
+### Fixed
+
+#### 工具结果内容注入（P0 — 模型无法读取文件）
+
+- `file.read` summary 现在包含实际文件内容（最多 6000 字符，超出自动截断并提示使用 file.grep）
+  - 修复前：模型只能看到 `"Read index.html (721 chars)."` → 不知道内容 → 不断 grep → 耗尽轮数
+  - 修复后：模型直接在 tool result 中读到文件内容，可正常创建/修改文件
+- `workspace.list` summary 现在列出所有可见条目（`./: file1  dir/ file2`）
+- `file.grep` summary 现在包含最多 30 条匹配行（`path:line: content`）
+
+#### TrustGate UX
+
+- 默认选中项从 "session only" 改为 "Trust permanently"：首次访问目录时直接按 Enter 即可永久信任，不再每次重启都弹确认框
+- TrustGate unmount 时调用 Ink 的 `clear()` 方法正确擦除渲染内容，并用 `\x1b[3J\x1b[2J\x1b[H` 清除 scrollback
+
+---
+
 ## [1.7.2] - 2026-04-24
 
 ### Fixed
