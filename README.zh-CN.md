@@ -41,7 +41,13 @@ nexus init
 ### 4. 安装并启动
 
 ```zsh
-# 编译独立二进制文件并安装到 ~/.local/bin/nexus
+# 方式 A — 预编译二进制（推荐，目标机器无需 Bun）
+curl -fsSL https://gitlab.arnas.fun/lsproject/applications/nexus/-/raw/main/install.sh | sh
+
+# 方式 B — npm（需要 Bun 运行时）
+npm install -g @liusong-ai/nexus
+
+# 方式 C — 从源码构建
 bun run install-local
 
 # 启动终端 UI

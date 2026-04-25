@@ -1,0 +1,166 @@
+stages:
+  - check
+  - build
+  - release
+
+default:
+  interruptible: true
+
+# ── 公共规则 ──────────────────────────────────────────────────────
+.tag-only:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+
+# ── Stage 1: 类型检查（每次 push / MR 都跑）─────────────────────
+type-check:
+  stage: check
+  image: oven/bun:1.2.12-alpine
+  cache:
+    key:
+      files:
+        - bun.lockb
+    paths:
+      - node_modules/
+  script:
+    - bun install --frozen-lockfile
+    - bun run check
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# ── Stage 2: 构建（仅 v*.*.* tag 触发）──────────────────────────
+
+# Linux x64 + arm64 二进制（用于 GitLab Release 直接下载）
+build-binaries:
+  stage: build
+  extends: .tag-only
+  image: oven/bun:1.2.12
+  cache:
+    key:
+      files:
+        - bun.lockb
+    paths:
+      - node_modules/
+  script:
+    - bun install --frozen-lockfile
+    - bun run build
+    - mkdir -p dist-release
+    - bun build --compile --target=bun-linux-x64
+        apps/cli/dist/index.js --outfile dist-release/nexus-linux-x64
+    - bun build --compile --target=bun-linux-arm64
+        apps/cli/dist/index.js --outfile dist-release/nexus-linux-arm64
+  artifacts:
+    name: "nexus-binaries-${CI_COMMIT_TAG}"
+    paths:
+      - dist-release/
+    expire_in: 30 days
+
+# macOS 二进制（需要本机 macOS runner，未配置时跳过）
+build-binaries-macos:
+  stage: build
+  extends: .tag-only
+  tags:
+    - macos-arm64   # 在本机注册 GitLab runner 后启用
+  allow_failure: true
+  script:
+    - bun install --frozen-lockfile
+    - bun run build
+    - mkdir -p dist-release
+    - bun build --compile --target=bun-darwin-arm64
+        apps/cli/dist/index.js --outfile dist-release/nexus-darwin-arm64
+    - bun build --compile --target=bun-darwin-x64
+        apps/cli/dist/index.js --outfile dist-release/nexus-darwin-x64
+  artifacts:
+    name: "nexus-binaries-macos-${CI_COMMIT_TAG}"
+    paths:
+      - dist-release/
+    expire_in: 30 days
+
+# npm 包：用 bun build 把所有 workspace 依赖打成单 JS 文件
+build-npm-bundle:
+  stage: build
+  extends: .tag-only
+  image: oven/bun:1.2.12
+  cache:
+    key:
+      files:
+        - bun.lockb
+    paths:
+      - node_modules/
+  script:
+    - bun install --frozen-lockfile
+    - bun run build
+    - bun run copy-assets
+    # 把所有 workspace 包和 npm 依赖打包进单一 JS（target=bun 保留 Bun API）
+    - bun build apps/cli/dist/index.js --target=bun --outfile apps/cli/dist/nexus.js
+    # 加上 shebang，让 npm 安装后可直接作为 bin 执行
+    - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
+    - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
+    - chmod +x apps/cli/dist/nexus.js
+  artifacts:
+    paths:
+      - apps/cli/dist/nexus.js
+      - apps/cli/dist/skills/
+    expire_in: 7 days
+
+# ── Stage 3: 发布（仅 tag）───────────────────────────────────────
+
+# 上传二进制到 GitLab Package Registry + 创建 Release
+gitlab-release:
+  stage: release
+  extends: .tag-only
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs:
+    - build-binaries
+  before_script:
+    - apk add --no-cache curl
+  script:
+    # 上传到 GitLab Generic Package Registry（给 Release 提供稳定下载链接）
+    - |
+      for binary in dist-release/nexus-linux-x64 dist-release/nexus-linux-arm64; do
+        [ -f "$binary" ] || continue
+        name=$(basename "$binary")
+        curl --silent --fail \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "$binary" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/nexus/${CI_COMMIT_TAG}/${name}"
+        echo "Uploaded: $name"
+      done
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Nexus $CI_COMMIT_TAG"
+    description: |
+      ## 安装
+
+      **Linux 一键安装：**
+      ```sh
+      curl -fsSL $CI_PROJECT_URL/-/raw/main/install.sh | sh
+      ```
+
+      **npm（需要 Bun 运行时）：**
+      ```sh
+      npm install -g @liusong-ai/nexus
+      ```
+
+      查看 [CHANGELOG.md]($CI_PROJECT_URL/-/blob/main/CHANGELOG.md) 了解本版本变更。
+    assets:
+      links:
+        - name: nexus-linux-x64
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-x64"
+          link_type: package
+        - name: nexus-linux-arm64
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-arm64"
+          link_type: package
+
+# 发布到 npmjs.com
+npm-publish:
+  stage: release
+  extends: .tag-only
+  image: node:lts-alpine
+  needs:
+    - build-npm-bundle
+  script:
+    - echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+    - cd apps/cli
+    - npm publish --access public

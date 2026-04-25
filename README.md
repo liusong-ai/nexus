@@ -41,7 +41,13 @@ Run `nexus init` again at any time to change settings.
 ### 4. Install & run
 
 ```zsh
-# Build a standalone binary and install to ~/.local/bin/nexus
+# Option A — pre-built binary (recommended, no Bun required on target)
+curl -fsSL https://gitlab.arnas.fun/lsproject/applications/nexus/-/raw/main/install.sh | sh
+
+# Option B — npm (requires Bun on the machine)
+npm install -g @liusong-ai/nexus
+
+# Option C — build from source
 bun run install-local
 
 # Start the TUI

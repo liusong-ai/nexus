@@ -5,11 +5,11 @@
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
-    "nexus": "./dist/index.js"
+    "nexus": "./dist/nexus.js"
   },
   "files": [
-    "dist",
-    "skills"
+    "dist/nexus.js",
+    "dist/skills"
   ],
   "engines": {
     "bun": ">=1.1.0"
