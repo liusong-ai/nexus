@@ -3,10 +3,11 @@ stages:
   - build
   - release
 
+variables:
+  BUN_INSTALL: "$CI_PROJECT_DIR/.bun"
+
 default:
   interruptible: true
-  variables:
-    BUN_INSTALL: "$CI_PROJECT_DIR/.bun"
   cache:
     key:
       files:
