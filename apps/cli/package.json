@@ -4,7 +4,7 @@
   "description": "Local AI coding agent — LM Studio / Ollama / MLX, terminal UI, RAG, multi-agent",
   "type": "module",
   "bin": {
-    "nexus": "./dist/nexus.js"
+    "nexus": "dist/nexus.js"
   },
   "files": [
     "dist/nexus.js",
