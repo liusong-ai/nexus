@@ -32,7 +32,7 @@ type-check:
 build-binaries:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: oven/bun:1.3.13
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
@@ -52,7 +52,7 @@ build-binaries:
 build-npm-bundle:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: oven/bun:1.3.13
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
