@@ -27,11 +27,11 @@ build-binaries:
     - rm -rf node_modules apps/cli/node_modules packages/*/node_modules
     - bun install --frozen-lockfile --linker hoisted
     - mkdir -p dist-release
-    - cd apps/cli && bun build --compile --target=bun-linux-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-x64
-    - cd apps/cli && bun build --compile --target=bun-linux-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-arm64
-    - cd apps/cli && bun build --compile --target=bun-darwin-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-arm64
-    - cd apps/cli && bun build --compile --target=bun-darwin-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-x64
-    - cd apps/cli && bun build --compile --target=bun-windows-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-windows-x64.exe
+    - (cd apps/cli && bun build --compile --target=bun-linux-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-x64)
+    - (cd apps/cli && bun build --compile --target=bun-linux-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-arm64)
+    - (cd apps/cli && bun build --compile --target=bun-darwin-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-arm64)
+    - (cd apps/cli && bun build --compile --target=bun-darwin-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-x64)
+    - (cd apps/cli && bun build --compile --target=bun-windows-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-windows-x64.exe)
     - ls -lh dist-release/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
@@ -47,7 +47,7 @@ build-npm-bundle:
     - rm -rf node_modules apps/cli/node_modules packages/*/node_modules
     - bun install --frozen-lockfile --linker hoisted
     - mkdir -p apps/cli/dist
-    - cd apps/cli && bun build src/index.ts --target=bun --external react-devtools-core --outfile dist/nexus.js
+    - (cd apps/cli && bun build src/index.ts --target=bun --external react-devtools-core --outfile dist/nexus.js)
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
     - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
     - chmod +x apps/cli/dist/nexus.js
