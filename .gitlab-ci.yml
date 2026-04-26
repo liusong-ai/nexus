@@ -5,6 +5,15 @@ stages:
 
 default:
   interruptible: true
+  variables:
+    BUN_INSTALL: "$CI_PROJECT_DIR/.bun"
+  cache:
+    key:
+      files:
+        - bun.lock
+    paths:
+      - .bun/install/cache/
+    policy: pull-push
 
 .tag-only:
   rules:
@@ -13,17 +22,16 @@ default:
 type-check:
   stage: check
   extends: .tag-only
-  image: oven/bun:latest
+  image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
-    - bun add -d typescript@5.9.3
-    - bunx --bun tsc -b --pretty false
+    - bun run check
 
 build-binaries:
   stage: build
   extends: .tag-only
-  image: oven/bun:latest
+  image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
@@ -43,7 +51,7 @@ build-binaries:
 build-npm-bundle:
   stage: build
   extends: .tag-only
-  image: oven/bun:latest
+  image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
