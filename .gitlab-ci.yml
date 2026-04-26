@@ -26,13 +26,12 @@ build-binaries:
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
-    - bun install --frozen-lockfile --cwd apps/cli
     - mkdir -p dist-release
-    - bun build --compile --target=bun-linux-x64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
-    - bun build --compile --target=bun-linux-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
-    - bun build --compile --target=bun-darwin-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-darwin-arm64
-    - bun build --compile --target=bun-darwin-x64 apps/cli/src/index.ts --outfile dist-release/nexus-darwin-x64
-    - bun build --compile --target=bun-windows-x64 apps/cli/src/index.ts --outfile dist-release/nexus-windows-x64.exe
+    - cd apps/cli && bun build --compile --target=bun-linux-x64 src/index.ts --outfile ../../dist-release/nexus-linux-x64
+    - cd apps/cli && bun build --compile --target=bun-linux-arm64 src/index.ts --outfile ../../dist-release/nexus-linux-arm64
+    - cd apps/cli && bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile ../../dist-release/nexus-darwin-arm64
+    - cd apps/cli && bun build --compile --target=bun-darwin-x64 src/index.ts --outfile ../../dist-release/nexus-darwin-x64
+    - cd apps/cli && bun build --compile --target=bun-windows-x64 src/index.ts --outfile ../../dist-release/nexus-windows-x64.exe
     - ls -lh dist-release/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
@@ -47,9 +46,8 @@ build-npm-bundle:
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
-    - bun install --frozen-lockfile --cwd apps/cli
     - mkdir -p apps/cli/dist
-    - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
+    - cd apps/cli && bun build src/index.ts --target=bun --outfile dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
     - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
     - chmod +x apps/cli/dist/nexus.js
