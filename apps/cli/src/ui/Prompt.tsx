@@ -13,6 +13,10 @@ type Props = {
 };
 
 export function Prompt({ input, submitting, suggestions = [], suggestionCursor = 0, activeSkill }: Props): React.JSX.Element {
+  const cmdColWidth = suggestions.length > 0
+    ? Math.max(...suggestions.map((s) => s.cmd.length)) + 1
+    : 18;
+
   return (
     <Box flexDirection="column">
       {/* Suggestion list — floats above the input line */}
@@ -28,7 +32,7 @@ export function Prompt({ input, submitting, suggestions = [], suggestionCursor =
                 <Text color={sel ? theme.accent : theme.fgDim}>
                   {sel ? glyphs.prompt : " "}
                 </Text>
-                <Box width={18}>
+                <Box width={cmdColWidth}>
                   <Text bold={sel} color={sel ? theme.accent : theme.fgMuted}>
                     {typed}
                   </Text>

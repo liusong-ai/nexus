@@ -11,7 +11,7 @@ import { MessagesPane } from "./ui/MessagesPane.js";
 import { PermissionGate } from "./ui/PermissionGate.js";
 import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
-import { SubtaskStrip } from "./ui/SubtaskStrip.js";
+import { TaskPanel } from "./ui/TaskPanel.js";
 import { HelpPane } from "./ui/HelpPane.js";
 import { ModelPicker, type ModelOption } from "./ui/ModelPicker.js";
 import type { Skill } from "./skills.js";
@@ -311,41 +311,48 @@ export function App({
 
   const showIdle = !hasMessages && !submitting && !pendingApproval && !activeReview;
   const showPermission = Boolean(pendingApproval);
+  const showTaskPanel = !showIdle && !showModelPicker && !showHelp
+    && (submitting || state.subtasks.length > 0 || state.task.lifecycle !== null);
 
   return (
     <Box flexDirection="column">
       <TopBar state={state} mode={mode} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
 
-      <Box flexDirection="column" flexGrow={1}>
-        {showModelPicker ? (
-          <ModelPicker
-            options={availableModels}
-            currentModelId={activeModelId}
-            cursor={modelPickerCursor}
-            onCursorChange={setModelPickerCursor}
-            onSelect={(opt) => {
-              setActiveModelId(opt.modelId);
-              onModelSwitch?.(opt);
-              setShowModelPicker(false);
-            }}
-            onCancel={() => setShowModelPicker(false)}
-          />
-        ) : showHelp ? (
-          <HelpPane />
-        ) : (
-          <>
-            {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
-            {!showIdle && !showPermission && <MessagesPane state={state} />}
-            {!showIdle && !showPermission && state.subtasks.length > 0 && (
-              <SubtaskStrip subtasks={state.subtasks} />
-            )}
-            {!showIdle && !showPermission && state.activityLog.length > 0 && (
-              <ActivityStrip entries={state.activityLog} submitting={submitting} />
-            )}
-            {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
-            {activeReview && !showPermission && <ReviewPane review={state.review} scrollOffset={reviewScroll} />}
-          </>
-        )}
+      <Box flexDirection="row" flexGrow={1}>
+        {/* Left: main content column */}
+        <Box flexDirection="column" flexGrow={1}>
+          {showModelPicker ? (
+            <ModelPicker
+              options={availableModels}
+              currentModelId={activeModelId}
+              cursor={modelPickerCursor}
+              onCursorChange={setModelPickerCursor}
+              onSelect={(opt) => {
+                setActiveModelId(opt.modelId);
+                onModelSwitch?.(opt);
+                setShowModelPicker(false);
+              }}
+              onCancel={() => setShowModelPicker(false)}
+            />
+          ) : showHelp ? (
+            <HelpPane />
+          ) : (
+            <>
+              {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
+              {!showIdle && !showPermission && (
+                <MessagesPane state={state} reservedRight={showTaskPanel ? 30 : 0} />
+              )}
+              {!showIdle && !showPermission && state.activityLog.length > 0 && (
+                <ActivityStrip entries={state.activityLog} submitting={submitting} />
+              )}
+              {showPermission && pendingApproval && <PermissionGate request={pendingApproval} />}
+              {activeReview && !showPermission && <ReviewPane review={state.review} scrollOffset={reviewScroll} />}
+            </>
+          )}
+        </Box>
+
+        {/* Right: task panel — fixed width, unaffected by left content */}
+        {showTaskPanel && <TaskPanel state={state} submitting={submitting} />}
       </Box>
 
       <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} activeSkill={activeSkill?.name} />

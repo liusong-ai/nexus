@@ -156,11 +156,12 @@ function ToolCard({ entry, maxIntent = 55, maxSummary = 110 }: ToolCardProps): R
 type Props = {
   state: AppState;
   maxMessages?: number;
+  reservedRight?: number;
 };
 
-export function MessagesPane({ state, maxMessages = 8 }: Props): React.JSX.Element {
+export function MessagesPane({ state, maxMessages = 8, reservedRight = 0 }: Props): React.JSX.Element {
   const { stdout } = useStdout();
-  const termWidth = stdout.columns ?? 80;
+  const termWidth = (stdout.columns ?? 80) - reservedRight;
   const toolCalls = state.toolCalls;
   const hasTools = toolCalls.length > 0;
 

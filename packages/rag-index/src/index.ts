@@ -44,6 +44,37 @@ const SKIP_DIRS = new Set([
   "venv", ".tox", "target", ".gradle", "vendor", ".yarn",
 ]);
 
+// Unix/macOS top-level system directories that must never be indexed
+const UNIX_SYSTEM_ROOTS = new Set([
+  "/", "/System", "/Library", "/usr", "/bin", "/sbin", "/lib", "/lib64",
+  "/etc", "/private", "/var", "/tmp", "/dev", "/proc", "/sys", "/run",
+  "/Applications", "/Volumes", "/opt", "/srv", "/media", "/mnt",
+  "/boot", "/snap", "/home", "/root",
+]);
+
+// Windows: regex matching drive roots (C:\) and system directories
+const WIN_SYSTEM_RE = /^[A-Za-z]:[/\\]?(Windows|Program Files|Program Files \(x86\)|ProgramData|Users[/\\]Public|System Volume Information|Recovery|PerfLogs)($|[/\\])/i;
+
+function isSystemRoot(resolved: string): boolean {
+  if (process.platform === "win32") {
+    // Block bare drive roots: "C:", "C:\", "C:/"
+    if (/^[A-Za-z]:[/\\]?$/.test(resolved)) return true;
+    if (WIN_SYSTEM_RE.test(resolved)) return true;
+  } else {
+    if (UNIX_SYSTEM_ROOTS.has(resolved)) return true;
+  }
+  return false;
+}
+
+// A directory must contain at least one of these to be considered a project
+const PROJECT_MARKERS = [
+  ".git", "package.json", "pyproject.toml", "Cargo.toml",
+  "go.mod", "pom.xml", "build.gradle", "CMakeLists.txt",
+  "Makefile", "composer.json", ".nexus.json", "nexus.md",
+];
+
+const MAX_DEPTH = 8;
+
 const CODE_EXTENSIONS = new Set([
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
   ".py", ".rs", ".go", ".java", ".kt", ".swift",
@@ -85,10 +116,32 @@ function tokenize(text: string): string[] {
 
 // ── File Collection ───────────────────────────────────────────────────────────
 
+async function isProjectDir(dir: string): Promise<boolean> {
+  for (const marker of PROJECT_MARKERS) {
+    try {
+      await fs.access(path.join(dir, marker));
+      return true;
+    } catch { /* not found */ }
+  }
+  return false;
+}
+
 async function collectFiles(root: string): Promise<string[]> {
+  const resolved = path.resolve(root);
+
+  // Block system-level roots
+  if (isSystemRoot(resolved)) return [];
+
+  // Block home directory itself
+  const home = process.env["HOME"] ?? process.env["USERPROFILE"];
+  if (home && resolved === path.resolve(home)) return [];
+
+  // Require at least one project marker in the root
+  if (!(await isProjectDir(resolved))) return [];
+
   const files: string[] = [];
-  async function walk(dir: string): Promise<void> {
-    if (files.length >= MAX_FILES) return;
+  async function walk(dir: string, depth: number): Promise<void> {
+    if (files.length >= MAX_FILES || depth > MAX_DEPTH) return;
     let entries: import("node:fs").Dirent[];
     try { entries = await fs.readdir(dir, { withFileTypes: true }); }
     catch { return; }
@@ -96,13 +149,13 @@ async function collectFiles(root: string): Promise<string[]> {
       if (e.name.startsWith(".")) continue;
       const abs = path.join(dir, e.name);
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name)) await walk(abs);
+        if (!SKIP_DIRS.has(e.name)) await walk(abs, depth + 1);
       } else if (e.isFile() && CODE_EXTENSIONS.has(path.extname(e.name))) {
         files.push(abs);
       }
     }
   }
-  await walk(root);
+  await walk(resolved, 0);
   return files;
 }
 

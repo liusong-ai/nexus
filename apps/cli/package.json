@@ -1,6 +1,6 @@
 {
   "name": "@liusong-ai/nexus",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Local AI coding agent — LM Studio / Ollama / MLX, terminal UI, RAG, multi-agent",
   "type": "module",
   "bin": {

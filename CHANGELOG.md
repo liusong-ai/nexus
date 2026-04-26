@@ -7,6 +7,52 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.1] - 2026-04-26
+
+### Fixed
+
+#### TaskPanel 固定右侧面板（不再被左侧内容高度影响）
+
+- `App.tsx` 主内容区从纯垂直布局改为 `flexDirection="row"` 双栏：
+  - 左列 `flexGrow=1`：消息区 + ActivityStrip
+  - 右列固定 28 字符：`TaskPanel`（任务 lifecycle、子 Agent 状态）
+- 无论左侧消息多长，右侧 Task 面板始终可见，不再被推出屏幕
+- 移除独立的 `SubtaskStrip`（功能已由 TaskPanel 承载）
+- `MessagesPane` 新增 `reservedRight` prop，有 TaskPanel 时文字截断宽度同步缩减，防止文本溢出右侧面板
+
+#### `/skill` 子菜单名称列宽自适应
+
+- `Prompt.tsx` 命令列宽从固定 `width={18}` 改为动态计算：`max(所有候选命令长度) + 1`
+- 修复 `/skill security-review`（22 字符）、`/skill design-review`（20 字符）等长命令在补全列表中换行的问题
+
+#### Skill 二进制安装路径修复
+
+- `install-local` 脚本将 skills 目录从 repo 根（`.`）改为正确目标 `~/.local/bin/`
+- 修复已安装 binary（`~/.local/bin/nexus`）找不到 `skills/builtin/` 导致 `/skill` 子菜单为空的问题
+- `reinstall` 脚本同步清理 `~/.local/bin/skills/`
+
+#### RAG 索引安全防护（跨平台）
+
+修复在系统根目录或非项目目录运行 nexus 时 RAG 会扫描整个文件系统的严重 bug。
+
+新增三道防线：
+
+- **系统路径拦截**（平台感知）：
+  - macOS / Linux：拦截 `/`、`/System`、`/Library`、`/Applications`、`/usr`、`/opt`、`/home`、`/root`、`/media`、`/mnt`、`/boot`、`/snap` 等系统级目录
+  - Windows：拦截裸盘符（`C:\`、`D:`）及 `Windows\`、`Program Files\`、`Program Files (x86)\`、`ProgramData\`、`Users\Public\` 等系统目录
+- **家目录保护**：`$HOME`（Unix）/ `%USERPROFILE%`（Windows）本身被阻断，防止索引整个用户目录
+- **项目标记检测**：目录内必须存在至少一个项目标记文件（`.git` / `package.json` / `pyproject.toml` / `Cargo.toml` / `go.mod` / `pom.xml` / `Makefile` 等）才允许建立 RAG 索引；否则静默跳过，以无 RAG 模式启动
+- **最大深度限制**：递归深度上限 8 层（`MAX_DEPTH = 8`），作为最后一道防线
+
+#### CI 构建管线
+
+- 定位并修复 bun 1.2.12 的 `--linker hoisted` 模式下 `node_modules/` 文件 0 字节问题（native linker 使用虚拟 FS 存根，bundler 无法读取 `package.json`）
+- 升级 CI bun 镜像至 `oven/bun:latest`（与本地 1.3.13 匹配），修复 workspace 包解析和 `ink` 模块解析
+- 修复 CI 缓存策略：改为缓存 bun 全局包缓存 `~/.bun/install/cache/`，避免跨 linker 模式的存根污染
+- 首次完整跑通 GitLab Release + npm publish 全流程，`@liusong-ai/nexus@1.9.0` 已发布
+
+---
+
 ## [1.9.0] - 2026-04-25
 
 ### Added

@@ -1,7 +1,7 @@
 {
   "name": "nexus",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.9.1",
   "type": "module",
   "packageManager": "bun@1.2.12",
   "workspaces": [
@@ -21,8 +21,8 @@
     "tui": "tsc -b && bun run copy-assets && bun apps/cli/dist/index.js tui",
     "serve": "tsc -b && bun apps/api/dist/index.js",
     "bundle": "tsc -b && bun run copy-assets && bun build --compile apps/cli/dist/index.js --outfile bin/nexus",
-    "install-local": "bun run bundle && cp -r apps/cli/src/skills . && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'",
-    "reinstall": "bun run clean && rm -f ~/.local/bin/nexus && bun run install-local && echo 'nexus reinstalled (clean build)'"
+    "install-local": "bun run bundle && cp -r apps/cli/src/skills ~/.local/bin/ && cp bin/nexus ~/.local/bin/nexus && echo 'nexus installed to ~/.local/bin/nexus'",
+    "reinstall": "bun run clean && rm -f ~/.local/bin/nexus && rm -rf ~/.local/bin/skills && bun run install-local && echo 'nexus reinstalled (clean build)'"
   },
   "devDependencies": {
     "@types/node": "^24.12.2",
