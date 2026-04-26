@@ -26,6 +26,7 @@ build-binaries:
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
+    - bun install --frozen-lockfile --cwd apps/cli
     - mkdir -p dist-release
     - bun build --compile --target=bun-linux-x64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
     - bun build --compile --target=bun-linux-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
@@ -46,6 +47,7 @@ build-npm-bundle:
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
+    - bun install --frozen-lockfile --cwd apps/cli
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
