@@ -40,8 +40,7 @@ export function TopBar({ state, modelId, version = "1.0.0", mode }: Props): Reac
           <Text color={theme.fgMuted}>{glyphs.branch} main</Text>
         </Box>
         <Box gap={2}>
-          {mode && <Text color={theme.accent}>[{mode}]</Text>}
-          {modelId && <Text color={theme.fgMuted}>model {modelId.split("/").pop()}</Text>}
+          {modelId && <Text><Text color={theme.fgDim}>model </Text><Text color={theme.accent}>{modelId.split("/").pop()}</Text></Text>}
           {taskStatus && <Text color={statusColor}>{taskStatus}</Text>}
           <Text color={theme.fgDim}>{sessionLabel}</Text>
         </Box>

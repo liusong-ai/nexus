@@ -5,13 +5,13 @@ import type { PermissionScope } from "@nexus-v1/permission-pipeline";
 import { setTheme, currentThemeName, THEME_NAMES, type ThemeName } from "@nexus-v1/design-system";
 import { TopBar } from "./ui/TopBar.js";
 import { BottomBar, type RagStatus } from "./ui/BottomBar.js";
-import { Prompt } from "./ui/Prompt.js";
+import { Prompt, SuggestionList } from "./ui/Prompt.js";
 import { IdleScreen } from "./ui/IdleScreen.js";
 import { MessagesPane } from "./ui/MessagesPane.js";
 import { PermissionGate } from "./ui/PermissionGate.js";
 import { ReviewPane } from "./ui/ReviewPane.js";
 import { ActivityStrip } from "./ui/ActivityStrip.js";
-import { TaskPanel } from "./ui/TaskPanel.js";
+
 import { HelpPane } from "./ui/HelpPane.js";
 import { ModelPicker, type ModelOption } from "./ui/ModelPicker.js";
 import type { Skill } from "./skills.js";
@@ -311,12 +311,10 @@ export function App({
 
   const showIdle = !hasMessages && !submitting && !pendingApproval && !activeReview;
   const showPermission = Boolean(pendingApproval);
-  const showTaskPanel = !showIdle && !showModelPicker && !showHelp
-    && (submitting || state.subtasks.length > 0 || state.task.lifecycle !== null);
 
   return (
     <Box flexDirection="column">
-      <TopBar state={state} mode={mode} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
+      <TopBar state={state} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
 
       <Box flexDirection="row" flexGrow={1}>
         {/* Left: main content column */}
@@ -340,7 +338,7 @@ export function App({
             <>
               {showIdle && <IdleScreen {...(runtimeLabel !== undefined ? { runtimeLabel } : {})} />}
               {!showIdle && !showPermission && (
-                <MessagesPane state={state} reservedRight={showTaskPanel ? 30 : 0} />
+                <MessagesPane state={state} />
               )}
               {!showIdle && !showPermission && state.activityLog.length > 0 && (
                 <ActivityStrip entries={state.activityLog} submitting={submitting} />
@@ -351,11 +349,10 @@ export function App({
           )}
         </Box>
 
-        {/* Right: task panel — fixed width, unaffected by left content */}
-        {showTaskPanel && <TaskPanel state={state} submitting={submitting} />}
       </Box>
 
-      <Prompt input={input} submitting={submitting} suggestions={suggestions} suggestionCursor={suggestionCursor} activeSkill={activeSkill?.name} />
+      <SuggestionList suggestions={suggestions} cursor={suggestionCursor} input={input} />
+      <Prompt input={input} submitting={submitting} activeSkill={activeSkill?.name} mode={mode} />
       <BottomBar state={state} submitting={submitting} messageCount={state.messages.length} {...(contextLengthTokens !== undefined ? { contextLengthTokens } : {})} {...(ragStatus !== undefined ? { ragStatus } : {})} {...(ragProgress !== undefined ? { ragProgress } : {})} />
     </Box>
   );

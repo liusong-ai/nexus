@@ -14,10 +14,10 @@ function deriveMode(state: AppState, submitting: boolean): Mode {
 
 function KeyHint({ k, desc }: { k: string; desc: string }): React.JSX.Element {
   return (
-    <Text>
-      <Text color={theme.accent}>[{k}]</Text>
-      <Text color={theme.fgMuted}> {desc}</Text>
-    </Text>
+    <Box gap={1}>
+      <Text color={theme.accent} bold>{k}</Text>
+      <Text color={theme.fgMuted}>{desc}</Text>
+    </Box>
   );
 }
 
@@ -55,10 +55,12 @@ function ApprovalKeys(): React.JSX.Element {
 function ReviewKeys(): React.JSX.Element {
   return (
     <Box gap={2}>
+      <KeyHint k="a" desc="apply" />
+      <KeyHint k="r" desc="reject" />
+      <KeyHint k="A" desc="apply all" />
+      <KeyHint k="R" desc="revert all" />
       <KeyHint k="j/k" desc="scroll" />
       <KeyHint k="[/]" desc="file" />
-      <KeyHint k="a/r" desc="selected" />
-      <KeyHint k="A/R" desc="all" />
     </Box>
   );
 }

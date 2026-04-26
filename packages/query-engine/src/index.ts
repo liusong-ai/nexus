@@ -125,12 +125,34 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
 
   if (!toolName) return null;
 
+  const afterTool = lines.slice(toolLineIdx + 1);
+
+  // str_replace heredoc: <<<FIND ... FIND>>> <<<REPLACE ... REPLACE>>>
+  // Avoids JSON-escaping multiline find/replace content.
+  if (toolName === "file.str_replace") {
+    const findOpen = afterTool.findIndex((l) => l.trim() === "<<<FIND");
+    const findClose = afterTool.findIndex((l, i) => i > findOpen && l.trim() === "FIND>>>");
+    const replOpen = afterTool.findIndex((l) => l.trim() === "<<<REPLACE");
+    const replClose = afterTool.findIndex((l, i) => i > replOpen && l.trim() === "REPLACE>>>");
+    if (findOpen >= 0 && findClose > findOpen && replOpen >= 0 && replClose > replOpen) {
+      const findContent = afterTool.slice(findOpen + 1, findClose).join("\n");
+      const replContent = afterTool.slice(replOpen + 1, replClose).join("\n");
+      let base: Record<string, unknown> = {};
+      if (argStr.startsWith("{")) {
+        try { base = JSON.parse(argStr) as Record<string, unknown>; } catch { /* use empty */ }
+      }
+      base.find = findContent;
+      base.replace = replContent;
+      const filePath = typeof base.path === "string" ? base.path : "";
+      return { toolName, input: base, summary: `${toolName}: ${filePath}` };
+    }
+  }
+
   // Heredoc format — avoids JSON escaping for large file content:
   //   /tool file.write {"path": "out.html"}
   //   <<<NEXUS
   //   ...raw content, no escaping needed...
   //   NEXUS>>>
-  const afterTool = lines.slice(toolLineIdx + 1);
   const hdOpenIdx = afterTool.findIndex((l) => l.trim() === HEREDOC_OPEN);
   if (hdOpenIdx >= 0) {
     const hdCloseIdx = afterTool.findIndex((l, i) => i > hdOpenIdx && l.trim() === HEREDOC_CLOSE);
@@ -184,7 +206,7 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
 
 function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@nexus-v1/tool-runtime").ToolRegistry | undefined, roundsLeft?: number, projectContext?: string, workspaceMap?: string, ragContext?: string): string {
   const toolLines = tools
-    ? tools.list().map((t) => `  /tool ${t.name} {...}  — ${t.description}`).join("\n")
+    ? tools.list().map((t) => `  /tool ${t.name}  — ${t.description}`).join("\n")
     : "  (no tools registered)";
 
   const modeHint =
@@ -203,17 +225,26 @@ CRITICAL RULES — follow these exactly:
 1. After EVERY [tool-result], decide: do you need one more tool to complete the task, or can you answer now? Act accordingly — never stop in the middle of a multi-step task.
 2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT.
 3. For file editing tasks: you MUST read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
+   file.str_replace fields: "path" (required), "find" = exact text to replace, "replace" = new text. For multi-line use the <<<FIND/REPLACE heredoc format above. The find text must match EXACTLY (whitespace, indentation). If it appears multiple times, add more surrounding lines to make it unique.
 4. One tool call per response. The /tool line must be the first line of the tool block, not inside code blocks.
 5. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
 
 To call a tool (small args):
   /tool <toolname> {"param": "value"}
 
-For file.write with any multi-line content, ALWAYS use heredoc format (avoids JSON escaping errors):
+For file.write or file.str_replace with any multi-line content, ALWAYS use heredoc format (avoids JSON escaping errors):
   /tool file.write {"path": "out.html"}
   <<<NEXUS
   ...raw file content here, no escaping needed...
   NEXUS>>>
+
+  /tool file.str_replace {"path": "src/index.ts"}
+  <<<FIND
+  const old = 1;
+  FIND>>>
+  <<<REPLACE
+  const old = 2;
+  REPLACE>>>
 
 Examples:
   /tool workspace.list {"path": "."}
@@ -225,6 +256,13 @@ Examples:
   <<<NEXUS
   hello world
   NEXUS>>>
+  /tool file.str_replace {"path": "src/app.ts"}
+  <<<FIND
+  return null;
+  FIND>>>
+  <<<REPLACE
+  return undefined;
+  REPLACE>>>
 
 Available tools:
 ${toolLines}${workspaceMap ? `\n\n---\n# Workspace File Map\n${workspaceMap}` : ""}${ragContext ? `\n\n---\n# Relevant Code (semantic search)\n${ragContext}` : ""}${projectContext ? `\n\n---\n# Project Context (nexus.md)\n${projectContext}` : ""}`;

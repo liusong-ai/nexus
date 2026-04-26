@@ -563,10 +563,19 @@ toolRegistry.register(
       const root = context.workspaceRoot ?? process.cwd();
       const relativePath =
         typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : "";
+      const inp = typeof input === "object" && input ? input as Record<string, unknown> : {};
       const find =
-        typeof input === "object" && input && "find" in input && typeof input.find === "string" ? input.find : "";
+        typeof inp.find === "string" ? inp.find :
+        typeof inp.old === "string" ? inp.old :
+        typeof inp.old_string === "string" ? inp.old_string :
+        typeof inp.old_text === "string" ? inp.old_text :
+        typeof inp.search === "string" ? inp.search : "";
       const replace =
-        typeof input === "object" && input && "replace" in input && typeof input.replace === "string" ? input.replace : "";
+        typeof inp.replace === "string" ? inp.replace :
+        typeof inp.new === "string" ? inp.new :
+        typeof inp.new_string === "string" ? inp.new_string :
+        typeof inp.new_text === "string" ? inp.new_text :
+        typeof inp.replacement === "string" ? inp.replacement : "";
 
       if (!relativePath) {
         return {
@@ -578,7 +587,7 @@ toolRegistry.register(
       if (!find) {
         return {
           status: "failed",
-          summary: "file.str_replace requires a non-empty find string."
+          summary: "file.str_replace: find string is empty. Use field name 'find' (or 'old'/'old_string'/'old_text'). For multi-line content use the <<<FIND / FIND>>> heredoc format."
         };
       }
 
@@ -588,11 +597,19 @@ toolRegistry.register(
       if (index === -1) {
         return {
           status: "failed",
-          summary: `Could not find '${find}' in ${relativePath}.`
+          summary: `Could not find the exact text in ${relativePath}. Make sure the whitespace and indentation match exactly.`
         };
       }
 
-      const afterText = beforeText.replace(find, replace);
+      if (beforeText.indexOf(find) !== beforeText.lastIndexOf(find)) {
+        return {
+          status: "failed",
+          summary: `The find string matches multiple locations in ${relativePath}. Add more surrounding context to make it unique.`
+        };
+      }
+
+      // Slice-based replacement avoids String.replace() interpreting $& $1 etc. in replacement
+      const afterText = beforeText.slice(0, index) + replace + beforeText.slice(index + find.length);
       await fs.writeFile(resolved, afterText, "utf8");
 
       return {
@@ -1767,8 +1784,14 @@ async function main(): Promise<void> {
       ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
     });
 
-    const { rerender } = render(createElement(App, buildAppProps()));
+    const { rerender, clear } = render(createElement(App, buildAppProps()));
     rerenderApp = () => rerender(createElement(App, buildAppProps()));
+
+    // Clear and redraw on terminal resize to avoid stale rendering artifacts
+    process.stdout.on("resize", () => {
+      clear();
+      rerender(createElement(App, buildAppProps()));
+    });
     return;
   }
 

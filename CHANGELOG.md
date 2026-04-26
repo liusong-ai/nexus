@@ -7,6 +7,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.2] - 2026-04-26
+
+### Fixed
+
+#### `file.str_replace` 工具健壮性修复
+
+- **字段名兼容**：除 `find`/`replace` 外，额外接受模型常用别名 `old`、`old_string`、`old_text`、`search`（查找）和 `new`、`new_string`、`new_text`、`replacement`（替换），减少因字段名猜测错误导致的 "non-empty" 失败
+- **`$` 注入修复**：将 `String.prototype.replace(find, replace)` 改为 slice 拼接，消除替换内容含 `$&`、`$1` 等特殊字符时静默错误替换的 bug
+- **多处匹配保护**：`find` 字符串在文件中出现多次时，返回明确错误（"匹配多处，请添加更多上下文"），不再静默替换第一处
+- **错误信息优化**：`find` 为空或文本未找到时，错误提示包含 heredoc 用法引导，降低重试成本
+
+#### 系统提示词强化
+
+- `file.str_replace` heredoc 示例（`<<<FIND … FIND>>> <<<REPLACE … REPLACE>>>`）写入系统提示的工具调用格式说明，模型默认使用 heredoc 避免 JSON 多行转义失败
+- 规则 3 明确列出 `find`/`replace` 字段名，并说明必须精确匹配（含空白缩进）
+- 工具列表去除无意义的 `{...}` 占位，保持说明简洁
+
+#### 移除 TaskPanel 右侧面板
+
+- `TaskPanel` 内容暂未完善，移除以避免布局干扰
+- `MessagesPane` 消息区现在占满全宽，不再预留右侧空间
+
+---
+
 ## [1.9.1] - 2026-04-26
 
 ### Fixed

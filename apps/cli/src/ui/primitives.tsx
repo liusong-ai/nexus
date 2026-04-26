@@ -9,14 +9,14 @@ export function HRule({ color, label }: { color?: string; label?: string }): Rea
   if (!label) {
     return <Text color={c}>{"─".repeat(width)}</Text>;
   }
-  const side = Math.max(2, Math.floor((width - label.length - 4) / 2));
-  const left = "─".repeat(side);
-  const right = "─".repeat(width - side - label.length - 4);
+  // Left-aligned: "─── LABEL ──────────────────"
+  const prefix = "─── ";
+  const suffix = " ─".repeat(Math.max(1, Math.floor((width - prefix.length - label.length - 1) / 2)));
   return (
     <Text color={c}>
-      {left}
-      <Text color={theme.fgDim}>{` ${label} `}</Text>
-      {right}
+      {prefix}
+      <Text color={theme.fgMuted}>{label}</Text>
+      {suffix}
     </Text>
   );
 }
