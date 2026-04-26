@@ -3,18 +3,8 @@ stages:
   - build
   - release
 
-variables:
-  BUN_INSTALL: "$CI_PROJECT_DIR/.bun"
-
 default:
   interruptible: true
-  cache:
-    key:
-      files:
-        - bun.lock
-    paths:
-      - .bun/install/cache/
-    policy: pull-push
 
 .tag-only:
   rules:
