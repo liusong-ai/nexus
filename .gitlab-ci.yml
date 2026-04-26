@@ -27,7 +27,7 @@ type-check:
   script:
     - rm -rf node_modules apps/cli/node_modules
     - bun install --frozen-lockfile
-    - bun run check
+    - bun ./node_modules/typescript/bin/tsc -b --pretty false
 
 build-binaries:
   stage: build
