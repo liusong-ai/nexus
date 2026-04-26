@@ -1172,11 +1172,8 @@ async function main(): Promise<void> {
   }
 
   if (loaded.source === "in-memory-default" && command !== "init") {
-    console.log("No runtime config found. Run `nexus init` to set up your model connection.");
-    console.log(`(Looked for: ~/.config/nexus-v1/runtime.json, V1/config/runtime.json, config/runtime.json)\n`);
-    if (command === "tui") {
-      console.log("Starting TUI with mock gateway. Type `nexus init` first for real model access.\n");
-    }
+    process.stderr.write("No runtime config found. Run `nexus init` to set up your model connection.\n");
+    process.stderr.write(`(Looked for: ~/.config/nexus-v1/runtime.json, V1/config/runtime.json, config/runtime.json)\n\n`);
   }
 
   if (command === "tui" || command === "init") {
@@ -1200,8 +1197,6 @@ async function main(): Promise<void> {
           })
         );
       });
-      // \x1b[3J clears scrollback; \x1b[2J clears visible screen; \x1b[H resets cursor.
-      process.stdout.write("\x1b[3J\x1b[2J\x1b[H");
     }
 
     // ── nexus.md project context ──────────────────────────────────────────
@@ -1784,14 +1779,11 @@ async function main(): Promise<void> {
       ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
     });
 
-    const { rerender, clear } = render(createElement(App, buildAppProps()));
-    rerenderApp = () => rerender(createElement(App, buildAppProps()));
-
-    // Clear and redraw on terminal resize to avoid stale rendering artifacts
-    process.stdout.on("resize", () => {
-      clear();
-      rerender(createElement(App, buildAppProps()));
+    const { rerender } = render(createElement(App, buildAppProps()), {
+      alternateScreen: true,
+      patchConsole: true,
     });
+    rerenderApp = () => rerender(createElement(App, buildAppProps()));
     return;
   }
 

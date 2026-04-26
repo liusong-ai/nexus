@@ -7,6 +7,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.3] - 2026-04-26
+
+### Fixed
+
+#### 全屏 TUI 模式（Alternate Screen）
+
+- `render()` 启用 `alternateScreen: true`：进入独立屏幕缓冲区（与 vim / htop / less 相同机制），退出时自动恢复原始终端内容，不再污染 scrollback history
+- Ink 内置光标隐藏/恢复，无需手动写 `\x1b[?25l` / `\x1b[?25h`
+- 移除手动 `process.stdout.on("resize", ...)` handler：Ink interactive 模式已内置 resize 监听，不再双重触发重渲染
+- 移除 TrustGate 结束后手动写 `\x1b[3J\x1b[2J\x1b[H` 清屏序列：进入 alternate screen 自然获得干净画布
+- `patchConsole: true` 显式声明（原为默认值），确保 TUI 运行期间任何 `console.log` 都通过 Ink 路由，不会破坏渲染
+
+#### 全屏布局自适应
+
+- App 根 `<Box>` 加 `height={stdout.rows}`：布局精确占满终端行数，resize 时 Ink 触发重渲染，`stdout.rows` 即为当前值，自动适应
+- 内容区（TopBar 与底栏之间）设 `flexGrow={1}`，确保中间消息区填满剩余高度
+- 内容列加 `overflow="hidden"`，防止超长内容撑破 yoga 布局高度约束
+
+#### 杂项
+
+- TUI 启动前的配置缺失警告改为写 `stderr`，不在进入 alternate screen 前向 stdout 打印残留文字
+
+---
+
 ## [1.9.2] - 2026-04-26
 
 ### Fixed
