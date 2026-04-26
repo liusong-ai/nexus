@@ -13,18 +13,20 @@ default:
 type-check:
   stage: check
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: node:20
   script:
-    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
+    - npm install -g bun@1.2.12
+    - rm -rf node_modules apps/cli/node_modules
     - npm install
     - bun run check
 
 build-binaries:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: node:20
   script:
-    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
+    - npm install -g bun@1.2.12
+    - rm -rf node_modules apps/cli/node_modules
     - npm install
     - ls -lh node_modules/ink/package.json
     - cat node_modules/ink/package.json | head
@@ -44,9 +46,10 @@ build-binaries:
 build-npm-bundle:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: node:20
   script:
-    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
+    - npm install -g bun@1.2.12
+    - rm -rf node_modules apps/cli/node_modules
     - npm install
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
@@ -130,7 +133,7 @@ gitlab-release:
 npm-publish:
   stage: release
   extends: .tag-only
-  image: node:lts-alpine
+  image: node:20
   needs:
     - build-npm-bundle
   script:
