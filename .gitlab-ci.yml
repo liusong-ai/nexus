@@ -16,7 +16,7 @@ type-check:
   image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
-    - bun install --frozen-lockfile --linker=hoisted
+    - npm install
     - bun run check
 
 build-binaries:
@@ -25,7 +25,7 @@ build-binaries:
   image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
-    - bun install --frozen-lockfile --linker=hoisted
+    - npm install
     - ls -lh node_modules/ink/package.json
     - cat node_modules/ink/package.json | head
     - mkdir -p dist-release
@@ -47,7 +47,7 @@ build-npm-bundle:
   image: oven/bun:1.2.12
   script:
     - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
-    - bun install --frozen-lockfile --linker=hoisted
+    - npm install
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
