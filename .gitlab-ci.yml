@@ -13,14 +13,9 @@ default:
 type-check:
   stage: check
   extends: .tag-only
-  image: oven/bun:1.2.12-alpine
-  cache:
-    key:
-      files:
-        - bun.lock
-    paths:
-      - /root/.bun/install/cache/
+  image: oven/bun:1.2.12
   script:
+    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
     - bun install --frozen-lockfile --linker=hoisted
     - bun run check
 
@@ -28,17 +23,11 @@ build-binaries:
   stage: build
   extends: .tag-only
   image: oven/bun:1.2.12
-  cache:
-    key:
-      files:
-        - bun.lock
-    paths:
-      - /root/.bun/install/cache/
   script:
+    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
     - bun install --frozen-lockfile --linker=hoisted
-    - ls -la node_modules/ink || true
-    - ls -la apps/cli/node_modules/ink || true
-    - bun pm ls | grep ink || true
+    - ls -lh node_modules/ink/package.json
+    - cat node_modules/ink/package.json | head
     - mkdir -p dist-release
     - bun build --compile --target=bun-linux-x64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
     - bun build --compile --target=bun-linux-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
@@ -56,13 +45,8 @@ build-npm-bundle:
   stage: build
   extends: .tag-only
   image: oven/bun:1.2.12
-  cache:
-    key:
-      files:
-        - bun.lock
-    paths:
-      - /root/.bun/install/cache/
   script:
+    - rm -rf node_modules apps/cli/node_modules /root/.bun/install/cache
     - bun install --frozen-lockfile --linker=hoisted
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
