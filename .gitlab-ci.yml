@@ -27,22 +27,30 @@ build-binaries:
     - rm -rf node_modules apps/cli/node_modules packages/*/node_modules
     - bun install --frozen-lockfile --linker hoisted
     - mkdir -p dist-release release-artifacts
+
     - (cd apps/cli && bun build --compile --target=bun-linux-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-x64)
     - (cd apps/cli && bun build --compile --target=bun-linux-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-arm64)
     - (cd apps/cli && bun build --compile --target=bun-darwin-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-arm64)
     - (cd apps/cli && bun build --compile --target=bun-darwin-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-x64)
     - (cd apps/cli && bun build --compile --target=bun-windows-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-windows-x64.exe)
+
     - tar -czf release-artifacts/nexus-linux-x64.tar.gz -C dist-release nexus-linux-x64
     - tar -czf release-artifacts/nexus-linux-arm64.tar.gz -C dist-release nexus-linux-arm64
     - tar -czf release-artifacts/nexus-darwin-arm64.tar.gz -C dist-release nexus-darwin-arm64
     - tar -czf release-artifacts/nexus-darwin-x64.tar.gz -C dist-release nexus-darwin-x64
     - tar -czf release-artifacts/nexus-windows-x64.tar.gz -C dist-release nexus-windows-x64.exe
+
     - ls -lh release-artifacts/
-  artifacts:
-    name: "nexus-binaries-${CI_COMMIT_TAG}"
-    paths:
-      - release-artifacts/
-    expire_in: 30 days
+
+    - |
+      for file in release-artifacts/*; do
+        name=$(basename "$file")
+        curl --silent --fail \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "$file" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/nexus/${CI_COMMIT_TAG}/${name}"
+        echo "Uploaded: $name"
+      done
 
 build-npm-bundle:
   stage: build
@@ -53,7 +61,7 @@ build-npm-bundle:
     - bun install --frozen-lockfile --linker hoisted
     - mkdir -p apps/cli/dist
     - (cd apps/cli && bun build src/index.ts --target=bun --external react-devtools-core --outfile dist/nexus.js)
-    - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
+    - printf '#!/usr/bin/env bun\n' | cat apps/cli/dist/nexus.js > /tmp/nexus.tmp
     - mv /tmp/nexus.tmp apps/cli/dist/nexus.js
     - chmod +x apps/cli/dist/nexus.js
     - cp -r apps/cli/src/skills apps/cli/dist/
@@ -70,24 +78,8 @@ gitlab-release:
   image: registry.gitlab.com/gitlab-org/release-cli:latest
   needs:
     - build-binaries
-  before_script:
-    - apk add --no-cache curl
   script:
-    - |
-      for file in \
-        release-artifacts/nexus-linux-x64.tar.gz \
-        release-artifacts/nexus-linux-arm64.tar.gz \
-        release-artifacts/nexus-darwin-arm64.tar.gz \
-        release-artifacts/nexus-darwin-x64.tar.gz \
-        release-artifacts/nexus-windows-x64.tar.gz; do
-        [ -f "$file" ] || continue
-        name=$(basename "$file")
-        curl --silent --fail \
-          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "$file" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/nexus/${CI_COMMIT_TAG}/${name}"
-        echo "Uploaded: $name"
-      done
+    - echo "Creating GitLab release for ${CI_COMMIT_TAG}"
   release:
     tag_name: $CI_COMMIT_TAG
     name: "Nexus $CI_COMMIT_TAG"
@@ -109,23 +101,31 @@ gitlab-release:
       npm install -g @liusong-ai/nexus
       ```
 
-      > ⚠️ macOS 用户首次运行可能需要：`xattr -d com.apple.quarantine ~/.local/bin/nexus`
+      > ⚠️ macOS 用户首次运行可能需要：
+      ```sh
+      xattr -d com.apple.quarantine ~/.local/bin/nexus
+      ```
 
       查看 [CHANGELOG.md]($CI_PROJECT_URL/-/blob/main/CHANGELOG.md) 了解本版本变更。
+
     assets:
       links:
         - name: nexus-linux-x64.tar.gz
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-x64.tar.gz"
           link_type: package
+
         - name: nexus-linux-arm64.tar.gz
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-arm64.tar.gz"
           link_type: package
+
         - name: nexus-darwin-arm64.tar.gz
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-arm64.tar.gz"
           link_type: package
+
         - name: nexus-darwin-x64.tar.gz
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-x64.tar.gz"
           link_type: package
+
         - name: nexus-windows-x64.tar.gz
           url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-windows-x64.tar.gz"
           link_type: package
