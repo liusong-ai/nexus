@@ -1,4 +1,4 @@
-import { Box, useApp, useInput, useStdout } from "ink";
+import { Box, useApp, useInput } from "ink";
 import { useEffect, useState } from "react";
 import type { AppState, Store } from "@nexus-v1/state-store";
 import type { PermissionScope } from "@nexus-v1/permission-pipeline";
@@ -88,7 +88,6 @@ export function App({
   onRevertReview,
 }: AppProps): React.JSX.Element {
   const { exit } = useApp();
-  const { stdout } = useStdout();
   const [state, setState] = useState<AppState>(() => store.getState());
   const [input, setInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -314,12 +313,12 @@ export function App({
   const showPermission = Boolean(pendingApproval);
 
   return (
-    <Box flexDirection="column" height={stdout.rows}>
+    <Box flexDirection="column">
       <TopBar state={state} {...(activeModelId !== undefined ? { modelId: activeModelId } : {})} {...(version !== undefined ? { version } : {})} />
 
       <Box flexDirection="row" flexGrow={1}>
         {/* Left: main content column */}
-        <Box flexDirection="column" flexGrow={1} overflow="hidden">
+        <Box flexDirection="column" flexGrow={1}>
           {showModelPicker ? (
             <ModelPicker
               options={availableModels}

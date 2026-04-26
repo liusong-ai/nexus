@@ -7,6 +7,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.4] - 2026-04-26
+
+### Fixed
+
+#### 分隔线溢出 & TopBar 重复渲染
+
+**根因**：`height={stdout.rows}` 令 yoga 在计算 column flex 子元素宽度时出错，导致 root Box 被赋予异常宽度（数百列），进而引发：
+- `justifyContent="space-between"` 把右侧内容推到终端可见区外，换行后出现
+- `"─".repeat(stdout.columns)` 拿到错误列数后生成超长字符串，绕行多次
+
+**修复**：
+- 移除 App.tsx root Box 的 `height={stdout.rows}` 和内容列的 `overflow="hidden"`；alternateScreen 提供干净画布，不需要额外高度约束
+- TopBar / BottomBar / HRule 分隔线全部改为 `wrap="truncate"` + 超长重复字符串（500/200个）；Ink 的 yoga 引擎按容器实际宽度截断，不再依赖手动计算 `stdout.columns`
+- 移除 TopBar、BottomBar、primitives.tsx 中已不需要的 `useStdout` 调用
+
+---
+
 ## [1.9.3] - 2026-04-26
 
 ### Fixed

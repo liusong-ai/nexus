@@ -1,22 +1,18 @@
-import { Box, Text, useStdout } from "ink";
+import { Box, Text } from "ink";
 import React from "react";
 import { theme } from "@nexus-v1/design-system";
 
 export function HRule({ color, label }: { color?: string; label?: string }): React.JSX.Element {
-  const { stdout } = useStdout();
-  const width = stdout.columns ?? 80;
   const c = color ?? theme.border;
   if (!label) {
-    return <Text color={c}>{"─".repeat(width)}</Text>;
+    return <Text color={c} wrap="truncate">{"─".repeat(500)}</Text>;
   }
-  // Left-aligned: "─── LABEL ──────────────────"
-  const prefix = "─── ";
-  const suffix = " ─".repeat(Math.max(1, Math.floor((width - prefix.length - label.length - 1) / 2)));
+  // Left-aligned: "─── LABEL ─ ─ ─ ─ ─ ..."  truncated at parent width
   return (
-    <Text color={c}>
-      {prefix}
+    <Text color={c} wrap="truncate">
+      {"─── "}
       <Text color={theme.fgMuted}>{label}</Text>
-      {suffix}
+      {" ─".repeat(200)}
     </Text>
   );
 }

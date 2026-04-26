@@ -1,4 +1,4 @@
-import { Box, Text, useStdout } from "ink";
+import { Box, Text } from "ink";
 import React from "react";
 import { glyphs, theme } from "@nexus-v1/design-system";
 import type { AppState } from "@nexus-v1/state-store";
@@ -11,9 +11,6 @@ type Props = {
 };
 
 export function TopBar({ state, modelId, version = "1.0.0", mode }: Props): React.JSX.Element {
-  const { stdout } = useStdout();
-  const width = stdout.columns ?? 80;
-
   const projectLabel = state.session.workspaceRoot
     ? `~/${state.session.workspaceRoot.split("/").slice(-2).join("/")}`
     : "~/nexus";
@@ -45,7 +42,7 @@ export function TopBar({ state, modelId, version = "1.0.0", mode }: Props): Reac
           <Text color={theme.fgDim}>{sessionLabel}</Text>
         </Box>
       </Box>
-      <Text color={theme.border}>{"─".repeat(width)}</Text>
+      <Text color={theme.border} wrap="truncate">{"─".repeat(500)}</Text>
     </Box>
   );
 }

@@ -1,4 +1,4 @@
-import { Box, Text, useStdout } from "ink";
+import { Box, Text } from "ink";
 import React from "react";
 import { theme } from "@nexus-v1/design-system";
 import type { AppState } from "@nexus-v1/state-store";
@@ -120,8 +120,6 @@ function RagBadge({ status, progress }: { status: RagStatus; progress?: { done: 
 }
 
 export function BottomBar({ state, submitting, messageCount, contextLengthTokens, ragStatus, ragProgress }: Props): React.JSX.Element {
-  const { stdout } = useStdout();
-  const width = stdout.columns ?? 80;
   const mode = deriveMode(state, submitting);
 
   const ctxTokens = contextLengthTokens ?? DEFAULT_CTX_TOKENS;
@@ -131,7 +129,7 @@ export function BottomBar({ state, submitting, messageCount, contextLengthTokens
 
   return (
     <Box flexDirection="column">
-      <Text color={theme.border}>{"─".repeat(width)}</Text>
+      <Text color={theme.border} wrap="truncate">{"─".repeat(500)}</Text>
       <Box paddingX={1} justifyContent="space-between">
         <Box>
           {mode === "idle" && <IdleKeys />}
