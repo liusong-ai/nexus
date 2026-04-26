@@ -17,7 +17,7 @@ type-check:
   script:
     - npm install -g bun@1.2.12
     - rm -rf node_modules apps/cli/node_modules
-    - npm install
+    - npm install --legacy-peer-deps
     - bun run check
 
 build-binaries:
@@ -27,7 +27,7 @@ build-binaries:
   script:
     - npm install -g bun@1.2.12
     - rm -rf node_modules apps/cli/node_modules
-    - npm install
+    - npm install --legacy-peer-deps
     - ls -lh node_modules/ink/package.json
     - cat node_modules/ink/package.json | head
     - mkdir -p dist-release
@@ -50,7 +50,7 @@ build-npm-bundle:
   script:
     - npm install -g bun@1.2.12
     - rm -rf node_modules apps/cli/node_modules
-    - npm install
+    - npm install --legacy-peer-deps
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
