@@ -26,17 +26,22 @@ build-binaries:
   script:
     - rm -rf node_modules apps/cli/node_modules packages/*/node_modules
     - bun install --frozen-lockfile --linker hoisted
-    - mkdir -p dist-release
+    - mkdir -p dist-release release-artifacts
     - (cd apps/cli && bun build --compile --target=bun-linux-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-x64)
     - (cd apps/cli && bun build --compile --target=bun-linux-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-linux-arm64)
     - (cd apps/cli && bun build --compile --target=bun-darwin-arm64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-arm64)
     - (cd apps/cli && bun build --compile --target=bun-darwin-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-darwin-x64)
     - (cd apps/cli && bun build --compile --target=bun-windows-x64 src/index.ts --external react-devtools-core --outfile ../../dist-release/nexus-windows-x64.exe)
-    - ls -lh dist-release/
+    - tar -czf release-artifacts/nexus-linux-x64.tar.gz -C dist-release nexus-linux-x64
+    - tar -czf release-artifacts/nexus-linux-arm64.tar.gz -C dist-release nexus-linux-arm64
+    - tar -czf release-artifacts/nexus-darwin-arm64.tar.gz -C dist-release nexus-darwin-arm64
+    - tar -czf release-artifacts/nexus-darwin-x64.tar.gz -C dist-release nexus-darwin-x64
+    - tar -czf release-artifacts/nexus-windows-x64.tar.gz -C dist-release nexus-windows-x64.exe
+    - ls -lh release-artifacts/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
     paths:
-      - dist-release/
+      - release-artifacts/
     expire_in: 30 days
 
 build-npm-bundle:
@@ -69,17 +74,17 @@ gitlab-release:
     - apk add --no-cache curl
   script:
     - |
-      for binary in \
-        dist-release/nexus-linux-x64 \
-        dist-release/nexus-linux-arm64 \
-        dist-release/nexus-darwin-arm64 \
-        dist-release/nexus-darwin-x64 \
-        dist-release/nexus-windows-x64.exe; do
-        [ -f "$binary" ] || continue
-        name=$(basename "$binary")
+      for file in \
+        release-artifacts/nexus-linux-x64.tar.gz \
+        release-artifacts/nexus-linux-arm64.tar.gz \
+        release-artifacts/nexus-darwin-arm64.tar.gz \
+        release-artifacts/nexus-darwin-x64.tar.gz \
+        release-artifacts/nexus-windows-x64.tar.gz; do
+        [ -f "$file" ] || continue
+        name=$(basename "$file")
         curl --silent --fail \
           --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "$binary" \
+          --upload-file "$file" \
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/nexus/${CI_COMMIT_TAG}/${name}"
         echo "Uploaded: $name"
       done
@@ -109,20 +114,20 @@ gitlab-release:
       查看 [CHANGELOG.md]($CI_PROJECT_URL/-/blob/main/CHANGELOG.md) 了解本版本变更。
     assets:
       links:
-        - name: nexus-linux-x64
-          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-x64"
+        - name: nexus-linux-x64.tar.gz
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-x64.tar.gz"
           link_type: package
-        - name: nexus-linux-arm64
-          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-arm64"
+        - name: nexus-linux-arm64.tar.gz
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-linux-arm64.tar.gz"
           link_type: package
-        - name: nexus-darwin-arm64
-          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-arm64"
+        - name: nexus-darwin-arm64.tar.gz
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-arm64.tar.gz"
           link_type: package
-        - name: nexus-darwin-x64
-          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-x64"
+        - name: nexus-darwin-x64.tar.gz
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-darwin-x64.tar.gz"
           link_type: package
-        - name: nexus-windows-x64.exe
-          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-windows-x64.exe"
+        - name: nexus-windows-x64.tar.gz
+          url: "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/nexus/$CI_COMMIT_TAG/nexus-windows-x64.tar.gz"
           link_type: package
 
 npm-publish:
