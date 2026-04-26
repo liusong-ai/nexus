@@ -13,23 +13,19 @@ default:
 type-check:
   stage: check
   extends: .tag-only
-  image: node:20
+  image: oven/bun:1.2.12
   script:
-    - npm install -g bun@1.2.12
-    - rm -rf node_modules apps/cli/node_modules
-    - npm install --legacy-peer-deps
+    - bun install --frozen-lockfile --linker=hoisted
     - bun run check
 
 build-binaries:
   stage: build
   extends: .tag-only
-  image: node:20
+  image: oven/bun:1.2.12
   script:
-    - npm install -g bun@1.2.12
-    - rm -rf node_modules apps/cli/node_modules
-    - npm install --legacy-peer-deps
+    - bun install --frozen-lockfile --linker=hoisted
     - ls -lh node_modules/ink/package.json
-    - cat node_modules/ink/package.json | head
+    - cat node_modules/ink/package.json | head -5
     - mkdir -p dist-release
     - bun build --compile --target=bun-linux-x64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
     - bun build --compile --target=bun-linux-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
@@ -46,11 +42,9 @@ build-binaries:
 build-npm-bundle:
   stage: build
   extends: .tag-only
-  image: node:20
+  image: oven/bun:1.2.12
   script:
-    - npm install -g bun@1.2.12
-    - rm -rf node_modules apps/cli/node_modules
-    - npm install --legacy-peer-deps
+    - bun install --frozen-lockfile --linker=hoisted
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
@@ -133,7 +127,7 @@ gitlab-release:
 npm-publish:
   stage: release
   extends: .tag-only
-  image: node:20
+  image: node:lts-alpine
   needs:
     - build-npm-bundle
   script:
