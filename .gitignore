@@ -7,6 +7,7 @@ bun.lockb
 # Build output
 bin/nexus
 /nexus
+dist-release/
 
 # OS
 .DS_Store
