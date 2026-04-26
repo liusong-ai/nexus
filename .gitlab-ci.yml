@@ -44,6 +44,7 @@ build-binaries:
     - bun install --frozen-lockfile
     - mkdir -p node_modules/@nexus-v1
     - for d in packages/*/; do ln -sfn "$(pwd)/${d%/}" "node_modules/@nexus-v1/${d#packages/}"; done
+    - ln -sfn "$(pwd)/node_modules" apps/cli/node_modules
     - mkdir -p dist-release
     - bun build --compile --target=bun-linux-x64    apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
     - bun build --compile --target=bun-linux-arm64  apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
@@ -72,6 +73,7 @@ build-npm-bundle:
     - bun install --frozen-lockfile
     - mkdir -p node_modules/@nexus-v1
     - for d in packages/*/; do ln -sfn "$(pwd)/${d%/}" "node_modules/@nexus-v1/${d#packages/}"; done
+    - ln -sfn "$(pwd)/node_modules" apps/cli/node_modules
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
