@@ -10,28 +10,28 @@ default:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
 
+# ── Stage 1: 类型检查 ────────────────────────────────────────────
 type-check:
   stage: check
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: oven/bun:latest
   script:
-    - bun install --frozen-lockfile --linker=hoisted
+    - bun install --frozen-lockfile
     - bun run check
 
+# ── Stage 2: 构建 ────────────────────────────────────────────────
 build-binaries:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: oven/bun:latest
   script:
-    - bun install --frozen-lockfile --linker=hoisted
-    - ls -lh node_modules/ink/package.json
-    - cat node_modules/ink/package.json | head -5
+    - bun install --frozen-lockfile
     - mkdir -p dist-release
-    - bun build --compile --target=bun-linux-x64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
-    - bun build --compile --target=bun-linux-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
+    - bun build --compile --target=bun-linux-x64    apps/cli/src/index.ts --outfile dist-release/nexus-linux-x64
+    - bun build --compile --target=bun-linux-arm64  apps/cli/src/index.ts --outfile dist-release/nexus-linux-arm64
     - bun build --compile --target=bun-darwin-arm64 apps/cli/src/index.ts --outfile dist-release/nexus-darwin-arm64
-    - bun build --compile --target=bun-darwin-x64 apps/cli/src/index.ts --outfile dist-release/nexus-darwin-x64
-    - bun build --compile --target=bun-windows-x64 apps/cli/src/index.ts --outfile dist-release/nexus-windows-x64.exe
+    - bun build --compile --target=bun-darwin-x64   apps/cli/src/index.ts --outfile dist-release/nexus-darwin-x64
+    - bun build --compile --target=bun-windows-x64  apps/cli/src/index.ts --outfile dist-release/nexus-windows-x64.exe
     - ls -lh dist-release/
   artifacts:
     name: "nexus-binaries-${CI_COMMIT_TAG}"
@@ -42,9 +42,9 @@ build-binaries:
 build-npm-bundle:
   stage: build
   extends: .tag-only
-  image: oven/bun:1.2.12
+  image: oven/bun:latest
   script:
-    - bun install --frozen-lockfile --linker=hoisted
+    - bun install --frozen-lockfile
     - mkdir -p apps/cli/dist
     - bun build apps/cli/src/index.ts --target=bun --outfile apps/cli/dist/nexus.js
     - printf '#!/usr/bin/env bun\n' | cat - apps/cli/dist/nexus.js > /tmp/nexus.tmp
@@ -58,6 +58,7 @@ build-npm-bundle:
       - apps/cli/dist/skills/
     expire_in: 7 days
 
+# ── Stage 3: 发布 ────────────────────────────────────────────────
 gitlab-release:
   stage: release
   extends: .tag-only
