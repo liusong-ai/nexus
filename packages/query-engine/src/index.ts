@@ -108,6 +108,27 @@ const emitState = (
 const HEREDOC_OPEN = "<<<NEXUS";
 const HEREDOC_CLOSE = "NEXUS>>>";
 
+// Detects responses where the model describes a next action but omits the /tool call.
+// Used in agent mode to inject a continuation nudge instead of ending the task.
+const PENDING_WORK_PATTERNS = [
+  // Chinese planning phrases
+  /现在我(?:将|要|需要|会)\s*(?:检查|查看|读取|创建|修改|安装|运行|执行|生成|写入|分析)/,
+  /接下来(?:我|将|需要|要)/,
+  /首先(?:我|需要|要)(?:将|检查|读取|查看)/,
+  /然后(?:我|需要|要)(?:将|检查|读取|查看)/,
+  /下一步(?:我|需要|是)/,
+  /我将(?:按照|继续|开始|进行|执行)/,
+  // English planning phrases
+  /\b(?:now\s+i(?:'ll|\s+will)|i(?:'ll|\s+will)\s+now|next\s+i(?:'ll|\s+will)|let\s+me\s+now)\b/i,
+  /\bi\s+need\s+to\s+(?:check|read|create|install|run|execute|write)\b/i,
+];
+
+function looksLikePendingWork(text: string): boolean {
+  // Must not already contain a tool call (already handled upstream).
+  if (text.includes("/tool ")) return false;
+  return PENDING_WORK_PATTERNS.some((re) => re.test(text));
+}
+
 // Returns the names of additional /tool calls found after the first one.
 // Used to warn the model that it sent multiple tool calls in one response.
 function extraToolNames(text: string): string[] {
@@ -788,6 +809,8 @@ export function createQueryEngine(
       const toolCallHistory = new Map<string, number>();
       let loopInjections = 0;
       const MAX_LOOP_INJECTIONS = 3;
+      let continuationNudges = 0;
+      const MAX_CONTINUATION_NUDGES = 3;
       // Hard cap on total tool executions per task to prevent runaway loops.
       let totalToolCalls = 0;
       const MAX_TOTAL_TOOL_CALLS = 80;
@@ -958,6 +981,17 @@ export function createQueryEngine(
 
         const generatedToolInvocation = context.tools ? parseToolInvocation(finalText) : null;
         if (!generatedToolInvocation) {
+          // In agent mode, detect "planning without action": the model describes what it
+          // WILL do next but doesn't include a /tool call. Inject a nudge instead of ending.
+          if (input.mode === "agent" && looksLikePendingWork(finalText) && continuationNudges < MAX_CONTINUATION_NUDGES) {
+            continuationNudges += 1;
+            conversation.push({
+              role: "user",
+              content: "[action-expected] You described your next step but did not call a tool. Stop explaining and call the tool NOW using /tool syntax."
+            });
+            continue;
+          }
+
           yield emitState(meta, now, next, lastState, "completed", "Response stream completed");
           lastState = "completed";
           yield createEvent(
