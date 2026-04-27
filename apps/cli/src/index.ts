@@ -593,23 +593,44 @@ toolRegistry.register(
 
       const resolved = assertWorkspacePath(root, relativePath);
       const beforeText = await fs.readFile(resolved, "utf8");
-      const index = beforeText.indexOf(find);
+
+      let index = beforeText.indexOf(find);
+      let afterText: string;
+
       if (index === -1) {
-        return {
-          status: "failed",
-          summary: `Could not find the exact text in ${relativePath}. Make sure the whitespace and indentation match exactly.`
-        };
+        // Fuzzy fallback: match line-by-line ignoring leading whitespace differences.
+        const textLines = beforeText.split("\n");
+        const findLines = find.split("\n");
+        let fuzzyStart = -1;
+        outer: for (let i = 0; i <= textLines.length - findLines.length; i++) {
+          for (let j = 0; j < findLines.length; j++) {
+            if ((textLines[i + j] ?? "").trimStart() !== (findLines[j] ?? "").trimStart()) {
+              continue outer;
+            }
+          }
+          fuzzyStart = i;
+          break;
+        }
+        if (fuzzyStart === -1) {
+          return {
+            status: "failed",
+            summary: `Could not find the text in ${relativePath}. Make sure the content matches exactly (check whitespace and indentation). Tip: re-read the file first to get the current content.`
+          };
+        }
+        const replLines = replace.split("\n");
+        const newLines = [...textLines.slice(0, fuzzyStart), ...replLines, ...textLines.slice(fuzzyStart + findLines.length)];
+        afterText = newLines.join("\n");
+        index = 0; // for review metadata
+      } else {
+        if (beforeText.lastIndexOf(find) !== index) {
+          return {
+            status: "failed",
+            summary: `The find string matches multiple locations in ${relativePath}. Add more surrounding context to make it unique.`
+          };
+        }
+        // Slice-based replacement avoids String.replace() interpreting $& $1 etc.
+        afterText = beforeText.slice(0, index) + replace + beforeText.slice(index + find.length);
       }
-
-      if (beforeText.indexOf(find) !== beforeText.lastIndexOf(find)) {
-        return {
-          status: "failed",
-          summary: `The find string matches multiple locations in ${relativePath}. Add more surrounding context to make it unique.`
-        };
-      }
-
-      // Slice-based replacement avoids String.replace() interpreting $& $1 etc. in replacement
-      const afterText = beforeText.slice(0, index) + replace + beforeText.slice(index + find.length);
       await fs.writeFile(resolved, afterText, "utf8");
 
       return {
@@ -651,15 +672,24 @@ toolRegistry.register(
     producesReview: true,
     handler: async (input, context) => {
       const root = context.workspaceRoot ?? process.cwd();
-      const relativePath =
-        typeof input === "object" && input && "path" in input && typeof input.path === "string" ? input.path : "";
+      const inp = typeof input === "object" && input ? input as Record<string, unknown> : {};
+      const relativePath = typeof inp.path === "string" ? inp.path : "";
       const nextText =
-        typeof input === "object" && input && "text" in input && typeof input.text === "string" ? input.text : "";
+        typeof inp.text === "string" ? inp.text :
+        typeof inp.content === "string" ? inp.content :
+        typeof inp.body === "string" ? inp.body : "";
 
       if (!relativePath) {
         return {
           status: "failed",
-          summary: "file.write requires a relative path."
+          summary: "file.write requires a 'path' field."
+        };
+      }
+
+      if (nextText === "" && !relativePath.endsWith("/")) {
+        return {
+          status: "failed",
+          summary: `file.write: 'text' content is empty for ${relativePath}. Use field "text" (or heredoc <<<NEXUS) to provide file content.`
         };
       }
 
@@ -1183,19 +1213,22 @@ async function main(): Promise<void> {
     if (!await isTrusted(cwd)) {
       await new Promise<void>((resolve) => {
         const { unmount, clear } = render(
-          createElement(TrustGate, {
-            cwd,
-            onDecision: async (choice) => {
-              // clear() erases Ink's rendered output before unmounting,
-              // so TrustGate disappears cleanly without leaving residue.
-              clear();
-              unmount();
-              if (choice === "exit") { process.exit(0); }
-              if (choice === "permanent") { await trustDir(cwd); }
-              resolve();
+            createElement(TrustGate, {
+              cwd,
+              onDecision: async (choice) => {
+                clear();
+                unmount();
+                if (choice === "exit") { process.exit(0); }
+                if (choice === "permanent") { await trustDir(cwd); }
+                resolve();
+              }
+            }),
+            {
+              alternateScreen: true,
+              exitOnCtrlC: true,
+              patchConsole: false,
             }
-          })
-        );
+          );
       });
     }
 
@@ -1524,7 +1557,24 @@ async function main(): Promise<void> {
             kernel,
             routing: delegateRouting,
             tools: childToolRegistry,
-            policyMode: "auto"
+            policyMode: "auto",
+            ...(projectContext !== undefined ? { projectContext } : {}),
+            ...(workspaceMap !== undefined ? { workspaceMap } : {}),
+            // Auto-approve workspace-scoped operations so the sub-agent can read/write files
+            // without requiring interactive user input (which it cannot provide).
+            resolvePermission: async (request, initial) => {
+              if (initial.decision === "ask" && request.workspaceRoot === kernel.request.cwd) {
+                return createPermissionResolution("allow", request, {
+                  resolvedBy: "system",
+                  reason: "Auto-approved: sub-agent operating within parent workspace scope.",
+                  scope: "task" as import("@nexus-v1/permission-pipeline").PermissionScope
+                });
+              }
+              return createPermissionResolution("deny", request, {
+                resolvedBy: "system",
+                reason: "Sub-agent cannot request interactive permissions outside the workspace."
+              });
+            }
           });
 
           let finalText = "";
@@ -1759,6 +1809,7 @@ async function main(): Promise<void> {
 
     const buildAppProps = () => ({
       store,
+      cwd,
       onSubmit,
       onInterrupt,
       onClear,
@@ -1779,11 +1830,42 @@ async function main(): Promise<void> {
       ...(kernel.container.config.contextLengthTokens !== undefined ? { contextLengthTokens: kernel.container.config.contextLengthTokens } : {})
     });
 
-    const { rerender } = render(createElement(App, buildAppProps()), {
+    const ink = render(createElement(App, buildAppProps()), {
       alternateScreen: true,
-      patchConsole: true,
+      exitOnCtrlC: true,
+      patchConsole: false,
     });
-    rerenderApp = () => rerender(createElement(App, buildAppProps()));
+
+    const { rerender, clear, unmount } = ink;
+
+    const forceRedraw = () => {
+      clear();
+      process.stdout.write("\x1b[2J\x1b[H");
+      rerender(createElement(App, buildAppProps()));
+    };
+
+    process.stdout.on("resize", forceRedraw);
+
+    const cleanupTui = () => {
+      process.stdout.off("resize", forceRedraw);
+      clear();
+      unmount();
+    };
+
+    process.once("SIGINT", () => {
+      cleanupTui();
+      process.exit(0);
+    });
+
+    process.once("SIGTERM", () => {
+      cleanupTui();
+      process.exit(0);
+    });
+
+    rerenderApp = () => {
+      rerender(createElement(App, buildAppProps()));
+    };
+
     return;
   }
 

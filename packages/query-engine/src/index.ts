@@ -108,6 +108,18 @@ const emitState = (
 const HEREDOC_OPEN = "<<<NEXUS";
 const HEREDOC_CLOSE = "NEXUS>>>";
 
+// Returns the names of additional /tool calls found after the first one.
+// Used to warn the model that it sent multiple tool calls in one response.
+function extraToolNames(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const toolLines = lines.filter((l) => l.trimStart().startsWith("/tool "));
+  return toolLines.slice(1).map((l) => {
+    const rest = l.trim().slice("/tool ".length).trim();
+    const wsIdx = rest.search(/\s/);
+    return wsIdx >= 0 ? rest.slice(0, wsIdx) : rest;
+  }).filter(Boolean);
+}
+
 function parseToolInvocation(text: string): ParsedToolInvocation | null {
   const trimmed = text.trim();
   const lines = trimmed.split(/\r?\n/).map((l) => l.trimEnd());
@@ -224,9 +236,10 @@ ${modeHint}${roundsHint}
 CRITICAL RULES — follow these exactly:
 1. After EVERY [tool-result], decide: do you need one more tool to complete the task, or can you answer now? Act accordingly — never stop in the middle of a multi-step task.
 2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT.
-3. For file editing tasks: you MUST read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
-   file.str_replace fields: "path" (required), "find" = exact text to replace, "replace" = new text. For multi-line use the <<<FIND/REPLACE heredoc format above. The find text must match EXACTLY (whitespace, indentation). If it appears multiple times, add more surrounding lines to make it unique.
-4. One tool call per response. The /tool line must be the first line of the tool block, not inside code blocks.
+3. For file editing tasks: read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
+   file.write fields: "path" (required), "text" = full file content. Use heredoc (<<<NEXUS) for multi-line content — never JSON-escape newlines.
+   file.str_replace fields: "path" (required), "find" = exact text to replace, "replace" = new text. Use <<<FIND/REPLACE heredoc for multi-line. The find text must match EXACTLY (whitespace, indentation). If it appears multiple times, include more surrounding lines to make it unique.
+4. One tool call per response — never bundle multiple /tool blocks in one reply. For creating multiple files, do them one per round.
 5. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
 
 To call a tool (small args):
@@ -462,8 +475,15 @@ export function createQueryEngine(
           const FILE_OP_TOOLS = new Set(["file.write", "file.str_replace"]);
           let finalExecution = execution;
           if (FILE_OP_TOOLS.has(toolInvocation.toolName)) {
-            await new Promise((r) => setTimeout(r, 1_000));
-            const retry = await executeTool(
+            // await new Promise((r) => setTimeout(r, 1_000));
+            await new Promise<void>((resolve) => {
+              const timers = globalThis as unknown as {
+                setTimeout: (callback: () => void, ms: number) => unknown;
+              };
+
+              timers.setTimeout(resolve, 1000);
+            });
+                        const retry = await executeTool(
               { registry: context.tools, permissionEvaluator: () => finalPermission },
               {
                 requestId: toolRequestId,
@@ -921,14 +941,12 @@ export function createQueryEngine(
         toolCallHistory.set(fp, prevCount + 1);
 
         if (prevCount >= 1) {
-          // Same tool + same args called again. Inject a hard stop and force a text answer.
-          // Do NOT count this as a used round (round-- before continue) so the model
-          // gets a genuine chance to respond. Cap injections to avoid infinite loops.
           loopInjections += 1;
-          conversation.push({
-            role: "user",
-            content: `[loop-detected] You already called "${generatedToolInvocation.toolName}" with these exact arguments and received the result. Do NOT call it again. You have all the information you need. Write your final answer to the user NOW — do not call any more tools.`
-          });
+          const filePath = typeof generatedToolInvocation.input.path === "string" ? generatedToolInvocation.input.path : "";
+          const loopMsg = generatedToolInvocation.toolName === "file.read" && filePath
+            ? `[loop-detected] You already read "${filePath}" — its full content is in the conversation above (search for [tool-result: file.read]). Do NOT read it again. Use the content you already have.`
+            : `[loop-detected] You already called "${generatedToolInvocation.toolName}" with the same arguments and received the result. Do NOT call it again. Write your final answer to the user NOW.`;
+          conversation.push({ role: "user", content: loopMsg });
           if (loopInjections < MAX_LOOP_INJECTIONS) round -= 1;
           continue;
         }
@@ -948,6 +966,9 @@ export function createQueryEngine(
           return;
         }
 
+        // Detect multi-tool response before executing — warn model afterwards.
+        const extraTools = extraToolNames(finalText);
+
         const toolRun = yield* runToolInvocation(generatedToolInvocation);
         if (!toolRun.ok) {
           const errorContext = toolRun.errorMessage ?? `Tool "${generatedToolInvocation.toolName}" could not be executed.`;
@@ -963,6 +984,14 @@ export function createQueryEngine(
           role: "user",
           content: `[tool-result: ${generatedToolInvocation.toolName}]\n${truncatedOutput}`
         });
+
+        // If the model bundled multiple tool calls, inject a reminder to call the rest one-by-one.
+        if (extraTools.length > 0) {
+          conversation.push({
+            role: "user",
+            content: `[multi-tool] Your response contained ${extraTools.length + 1} tool calls. Only the first was executed (${generatedToolInvocation.toolName}). Call the remaining tools ONE AT A TIME in subsequent responses. Next pending: ${extraTools.join(", ")}.`
+          });
+        }
       }
 
       yield createEvent(

@@ -7,6 +7,35 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.5] - 2026-04-26
+
+### Fixed
+
+#### 文件操作可靠性全面修复
+
+**重复读取文件（Issue 1）**
+- loop-detected 消息针对 `file.read` 特化：明确告知模型"该文件内容已在对话历史中，搜索 [tool-result: file.read] 即可找到，不要再次读取"
+- 系统提示新增 `file.write` 字段说明，减少模型猜测字段名
+
+**file.write 无法写入内容（Issue 2）**
+- 新增字段别名：除 `text` 外，同时接受 `content`、`body` 字段（模型常用 `content`）
+- 当 `text`/`content`/`body` 均为空时返回明确错误，提示使用 heredoc 格式
+
+**多文件创建只成功第一个（Issue 3）**
+- 新增 `extraToolNames()` 函数检测模型在单次 response 中发出多个 `/tool` 调用
+- 执行第一个工具后，将剩余工具名注入对话：`[multi-tool] Only the first was executed. Call the remaining tools ONE AT A TIME: file.write, file.write, ...`
+- 系统提示规则 4 明确：多文件创建必须每轮一个
+
+**str_replace 频繁失败（Issue 4）**
+- 新增行级空白归一化 fuzzy fallback：精确匹配失败时，逐行比对（忽略行首空白差异），成功则使用原文件真实行替换，避免缩进不一致导致的误判
+- 错误信息引导模型重新读取文件再尝试
+
+**Sub-agent 调用异常（Issue 5）**
+- child engine 补充 `resolvePermission` 回调：workspace 内的文件读写操作自动 allow（scope: task），无需用户交互；workspace 外的操作 deny
+- child engine 继承父任务的 `projectContext` 和 `workspaceMap`，子 agent 拥有完整项目上下文
+
+---
+
 ## [1.9.4] - 2026-04-26
 
 ### Fixed
