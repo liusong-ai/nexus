@@ -73,7 +73,13 @@ export function Prompt({ input, submitting, activeSkill, mode }: Props): React.J
         >
           <Box width="100%" paddingX={1} backgroundColor={PROMPT_BG} overflow="hidden">
             <Text color={theme.fgDim}>◌ </Text>
-            {mode && <Text color={theme.accentDim}>[{mode}]</Text>}
+            {mode && (
+              <Text color={
+                mode === "agent" ? theme.danger :
+                mode === "plan"  ? theme.warn   :
+                theme.accentDim
+              }>[{mode}]</Text>
+            )}
             <Text color={theme.fgDim} italic wrap="truncate">
               {" waiting…"}
             </Text>
@@ -91,7 +97,13 @@ export function Prompt({ input, submitting, activeSkill, mode }: Props): React.J
         >
           <Box width="100%" paddingX={1} backgroundColor={PROMPT_BG} overflow="hidden">
             <Text color={theme.accent} bold>❯ </Text>
-            {mode && <Text color={theme.accent}>[{mode}]</Text>}
+            {mode && (
+              <Text color={
+                mode === "agent" ? theme.danger :
+                mode === "plan"  ? theme.warn   :
+                theme.accent
+              }>[{mode}]</Text>
+            )}
             {activeSkill && <Text color={theme.warn}>[{activeSkill}]</Text>}
             <Text> </Text>
 

@@ -70,7 +70,15 @@ export function TopBar({
           <Text color={theme.fgDim}>v{version}</Text>
           <Text color={theme.fgMuted} wrap="truncate">{projectLabel}</Text>
           <Text color={theme.fgMuted}>{glyphs.branch} main</Text>
-          {mode && <Text color={theme.accentDim}>{mode}</Text>}
+          {mode && (
+            <Text color={
+              mode === "agent" ? theme.danger :
+              mode === "plan"  ? theme.warn   :
+              theme.accentDim
+            }>
+              {mode}
+            </Text>
+          )}
         </Box>
 
         <Box gap={2} flexShrink={0}>
