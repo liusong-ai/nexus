@@ -587,7 +587,7 @@ toolRegistry.register(
       if (!find) {
         return {
           status: "failed",
-          summary: "file.str_replace: find string is empty. Use field name 'find' (or 'old'/'old_string'/'old_text'). For multi-line content use the <<<FIND / FIND>>> heredoc format."
+          summary: `file.str_replace: find string is empty for ${relativePath || "(no path)"}. You MUST use the heredoc format for multi-line edits — do NOT use JSON. Correct format:\n/tool file.str_replace {"path": "${relativePath || "path/to/file"}"}\n<<<FIND\n[exact original text]\nFIND>>>\n<<<REPLACE\n[new text]\nREPLACE>>>`
         };
       }
 

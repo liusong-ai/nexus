@@ -158,24 +158,48 @@ function parseToolInvocation(text: string): ParsedToolInvocation | null {
 
   const afterTool = lines.slice(toolLineIdx + 1);
 
-  // str_replace heredoc: <<<FIND ... FIND>>> <<<REPLACE ... REPLACE>>>
-  // Avoids JSON-escaping multiline find/replace content.
+  // str_replace heredoc — supports multiple delimiter variants models commonly produce:
+  //   Strict:       <<<FIND ... FIND>>>  <<<REPLACE ... REPLACE>>>
+  //   Loose:        <<<FIND ... FIND     REPLACE ... REPLACE
+  //   Git-conflict: <<<FIND ... =======  [replace] REPLACE>>>
   if (toolName === "file.str_replace") {
     const findOpen = afterTool.findIndex((l) => l.trim() === "<<<FIND");
-    const findClose = afterTool.findIndex((l, i) => i > findOpen && l.trim() === "FIND>>>");
-    const replOpen = afterTool.findIndex((l) => l.trim() === "<<<REPLACE");
-    const replClose = afterTool.findIndex((l, i) => i > replOpen && l.trim() === "REPLACE>>>");
-    if (findOpen >= 0 && findClose > findOpen && replOpen >= 0 && replClose > replOpen) {
-      const findContent = afterTool.slice(findOpen + 1, findClose).join("\n");
-      const replContent = afterTool.slice(replOpen + 1, replClose).join("\n");
-      let base: Record<string, unknown> = {};
-      if (argStr.startsWith("{")) {
-        try { base = JSON.parse(argStr) as Record<string, unknown>; } catch { /* use empty */ }
+    if (findOpen >= 0) {
+      // Locate end of FIND block — accept any of these as the closing delimiter.
+      const FIND_CLOSE = new Set(["FIND>>>", "FIND", "======="]);
+      const findClose = afterTool.findIndex((l, i) => i > findOpen && FIND_CLOSE.has(l.trim()));
+
+      if (findClose > findOpen) {
+        const findContent = afterTool.slice(findOpen + 1, findClose).join("\n");
+        const closingDelim = afterTool[findClose]?.trim() ?? "";
+
+        let replContent = "";
+        if (closingDelim === "=======") {
+          // Git-conflict style: replace content follows ======= until REPLACE>>>/REPLACE/end.
+          const REPL_CLOSE = new Set(["REPLACE>>>", "REPLACE", ">>>>>>>"]);
+          const replClose = afterTool.findIndex((l, i) => i > findClose && REPL_CLOSE.has(l.trim()));
+          const replEnd = replClose > findClose ? replClose : afterTool.length;
+          replContent = afterTool.slice(findClose + 1, replEnd).join("\n");
+        } else {
+          // Standard style: look for <<<REPLACE or bare REPLACE as the open delimiter.
+          const REPL_OPEN = new Set(["<<<REPLACE", "REPLACE"]);
+          const replOpen = afterTool.findIndex((l, i) => i > findClose && REPL_OPEN.has(l.trim()));
+          if (replOpen > findClose) {
+            const replClose = afterTool.findIndex((l, i) => i > replOpen && l.trim() === "REPLACE>>>");
+            const replEnd = replClose > replOpen ? replClose : afterTool.length;
+            replContent = afterTool.slice(replOpen + 1, replEnd).join("\n");
+          }
+        }
+
+        let base: Record<string, unknown> = {};
+        if (argStr.startsWith("{")) {
+          try { base = JSON.parse(argStr) as Record<string, unknown>; } catch { /* use empty */ }
+        }
+        base.find = findContent;
+        base.replace = replContent;
+        const filePath = typeof base.path === "string" ? base.path : "";
+        return { toolName, input: base, summary: `${toolName}: ${filePath}` };
       }
-      base.find = findContent;
-      base.replace = replContent;
-      const filePath = typeof base.path === "string" ? base.path : "";
-      return { toolName, input: base, summary: `${toolName}: ${filePath}` };
     }
   }
 
