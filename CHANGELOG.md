@@ -7,6 +7,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.8] - 2026-04-27
+
+### Added
+
+#### 并行 Sub-Agent（agent.delegate）
+
+- 模型现在可以在一次回复中发出多个 `/tool agent.delegate` 块，Nexus 会用 `Promise.all` 并发启动所有子引擎，充分利用 LM Studio 的并发推理能力
+- 新增 `extractAllDelegates(text)` 函数：从模型回复中提取所有 `agent.delegate` 调用及其完整 JSON 参数
+- 并发执行路径：为每个 delegate 预分配请求 ID（避免计数器竞态），独立走权限评估，并发调用 `executeTool`
+- 结果合并：多个子 agent 的输出按 `[sub-agent N: task]` 格式拼接，作为单条 `[tool-result: agent.delegate (N parallel)]` 注入对话
+- 系统提示规则 #4 更新：明确允许在一次回复中发出多个 `agent.delegate` 块，其余工具仍串行
+- 单个 `agent.delegate` 调用仍走原有 `runToolInvocation` 路径，行为不变
+
+---
+
 ## [1.9.7] - 2026-04-27
 
 ### Fixed

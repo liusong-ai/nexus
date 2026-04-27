@@ -120,6 +120,25 @@ function extraToolNames(text: string): string[] {
   }).filter(Boolean);
 }
 
+// Extracts ALL agent.delegate invocations from a response (for parallel execution).
+// Only parses JSON-arg format since agent.delegate never uses heredoc.
+function extractAllDelegates(text: string): ParsedToolInvocation[] {
+  const lines = text.split(/\r?\n/);
+  const result: ParsedToolInvocation[] = [];
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    if (!trimmed.startsWith("/tool agent.delegate")) continue;
+    const argStr = trimmed.slice("/tool agent.delegate".length).trim();
+    if (!argStr.startsWith("{")) continue;
+    try {
+      const input = JSON.parse(argStr) as Record<string, unknown>;
+      const task = typeof input.task === "string" ? input.task : "";
+      result.push({ toolName: "agent.delegate", input, summary: `agent.delegate: ${task.slice(0, 60)}` });
+    } catch { /* skip malformed */ }
+  }
+  return result;
+}
+
 function parseToolInvocation(text: string): ParsedToolInvocation | null {
   const trimmed = text.trim();
   const lines = trimmed.split(/\r?\n/).map((l) => l.trimEnd());
@@ -241,7 +260,7 @@ CRITICAL RULES — follow these exactly:
 3. For file editing tasks: read the file first (file.read), then edit it (file.str_replace or file.write). Exception: when CREATING a brand-new file that doesn't exist yet, skip the read step and go straight to file.write.
    file.write fields: "path" (required), "text" = full file content. Use heredoc (<<<NEXUS) for multi-line content — never JSON-escape newlines.
    file.str_replace fields: "path" (required), "find" = exact text to replace, "replace" = new text. Use <<<FIND/REPLACE heredoc for multi-line. The find text must match EXACTLY (whitespace, indentation). If it appears multiple times, include more surrounding lines to make it unique.
-4. One tool call per response — never bundle multiple /tool blocks in one reply. For creating multiple files, do them one per round.
+4. One tool call per response — with ONE exception: you MAY send multiple agent.delegate blocks in a single reply to run sub-tasks in PARALLEL. All other tools (file.write, shell.run, etc.) must be called one per round.
 5. Only write your final answer to the user when the task is fully complete (all edits done, all questions answered).
 
 To call a tool (small args):
@@ -966,6 +985,86 @@ export function createQueryEngine(
           return;
         }
 
+        // ── Parallel agent.delegate path ───────────────────────────────────────
+        // When the model sends multiple /tool agent.delegate blocks in one reply,
+        // run them all concurrently via Promise.all and merge results.
+        if (generatedToolInvocation.toolName === "agent.delegate") {
+          const allDelegates = extractAllDelegates(finalText);
+          if (allDelegates.length > 1) {
+            const extra = allDelegates.length - 1;
+            totalToolCalls += extra;
+            if (totalToolCalls > MAX_TOTAL_TOOL_CALLS) {
+              yield createEvent(
+                "task.failed",
+                { timestamp: now(), traceId, sessionId, taskId, sequence: next(), source: "query-engine" },
+                { errorCode: "tool-loop-limit", message: `Task aborted: exceeded ${MAX_TOTAL_TOOL_CALLS} total tool calls.`, recoverable: true, suggestedAction: "retry" }
+              );
+              return;
+            }
+
+            yield emitState(meta, now, next, lastState, "acting", `Running ${allDelegates.length} sub-agents in parallel`);
+            lastState = "acting";
+
+            // Pre-assign IDs before concurrent execution to avoid counter races.
+            const delegateRequestIds = allDelegates.map(() =>
+              toRequestId(`${toolRequestBase}_${(++toolCallCounter).toString(36)}`)
+            );
+
+            const delegateTool = context.tools?.get("agent.delegate");
+
+            const execResults = await Promise.all(allDelegates.map(async (inv, i) => {
+              const toolRequestId = delegateRequestIds[i]!;
+              if (!delegateTool || !context.tools) {
+                return { inv, output: "[error: agent.delegate not registered]" };
+              }
+              const permReq = createPermissionRequest(delegateTool, {
+                requestId: toolRequestId,
+                taskId,
+                toolName: "agent.delegate",
+                input: inv.input,
+                summary: inv.summary,
+                policyMode: context.policyMode ?? "interactive",
+                workspaceRoot: kernel.request.cwd,
+                timeoutMs: 120_000
+              });
+              let permission = defaultPermissionEvaluator(permReq);
+              if (permission.decision === "ask" && context.resolvePermission) {
+                permission = await context.resolvePermission(permReq, permission);
+              }
+              const execution = await executeTool(
+                { registry: context.tools, permissionEvaluator: () => permission },
+                {
+                  requestId: toolRequestId,
+                  toolName: "agent.delegate",
+                  input: inv.input,
+                  summary: inv.summary,
+                  policyMode: context.policyMode ?? "interactive",
+                  workspaceRoot: kernel.request.cwd
+                }
+              );
+              return {
+                inv,
+                output: execution.result?.output ?? execution.result?.summary ?? "[sub-agent produced no output]"
+              };
+            }));
+
+            const combined = execResults.map(({ inv, output }, i) => {
+              const task = typeof inv.input.task === "string" ? inv.input.task.slice(0, 80) : `task-${i + 1}`;
+              const truncated = output.length > MAX_TOOL_OUTPUT_CHARS
+                ? output.slice(0, MAX_TOOL_OUTPUT_CHARS) + "\n[... truncated]"
+                : output;
+              return `[sub-agent ${i + 1}: ${task}]\n${truncated}`;
+            }).join("\n\n---\n\n");
+
+            conversation.push({
+              role: "user",
+              content: `[tool-result: agent.delegate (${allDelegates.length} parallel)]\n${combined}`
+            });
+            continue;
+          }
+        }
+
+        // ── Single-tool path (default) ─────────────────────────────────────────
         // Detect multi-tool response before executing — warn model afterwards.
         const extraTools = extraToolNames(finalText);
 
@@ -985,7 +1084,7 @@ export function createQueryEngine(
           content: `[tool-result: ${generatedToolInvocation.toolName}]\n${truncatedOutput}`
         });
 
-        // If the model bundled multiple tool calls, inject a reminder to call the rest one-by-one.
+        // If the model bundled multiple non-delegate tool calls, inject a reminder.
         if (extraTools.length > 0) {
           conversation.push({
             role: "user",
