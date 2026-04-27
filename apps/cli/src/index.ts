@@ -1744,9 +1744,26 @@ async function main(): Promise<void> {
         kernel,
         routing: activeRouting,
         tools: toolRegistry,
-        policyMode: "interactive",
+        policyMode: mode === "agent" ? "auto" : "interactive",
         permissionOverrides: approvalController.listOverrides(),
-        resolvePermission: (request, initial) => approvalController.request(request, initial),
+        resolvePermission: (request, initial) => {
+          // In agent mode: auto-approve workspace-bound, non-critical, non-network ops.
+          // High-risk shell commands and network access still require user approval.
+          if (
+            mode === "agent" &&
+            request.workspaceBound &&
+            request.riskLevel !== "critical" &&
+            !request.networkAccess &&
+            !request.processAccess
+          ) {
+            return createPermissionResolution("allow", request, {
+              resolvedBy: "system",
+              reason: "Auto-approved: agent mode, workspace-scoped file operation.",
+              scope: "task" as PermissionScope
+            });
+          }
+          return approvalController.request(request, initial);
+        },
         ...(projectContext !== undefined ? { projectContext } : {}),
         ...(workspaceMap !== undefined ? { workspaceMap } : {}),
         ...(ragContext !== undefined ? { ragContext } : {}),

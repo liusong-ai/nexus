@@ -228,7 +228,9 @@ function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@
       ? "You are in AGENT mode. Use tools autonomously to complete the task. After each tool result, decide: do you need another tool, or can you answer now?"
       : "You are in CHAT mode. Answer questions directly. Use tools only when the answer cannot be known without them.";
 
-  const roundsHint = roundsLeft !== undefined ? `\nRounds remaining: ${roundsLeft}. If this is low, skip further tool calls and write your final answer NOW.` : "";
+  const roundsHint = (roundsLeft !== undefined && roundsLeft <= 3)
+    ? `\nWARNING: Only ${roundsLeft} round(s) remaining. Finish remaining tool calls immediately, then write your final answer.`
+    : "";
 
   return `You are Nexus, a local AI coding agent. Workspace: ${workspaceRoot}
 ${modeHint}${roundsHint}
@@ -236,7 +238,7 @@ ${modeHint}${roundsHint}
 CRITICAL RULES — follow these exactly:
 1. After EVERY [tool-result], decide: do you need one more tool to complete the task, or can you answer now? Act accordingly — never stop in the middle of a multi-step task.
 2. NEVER call the same tool with the same arguments twice. If you already have the result, USE IT.
-3. For file editing tasks: read the file first (file.read), then edit it (file.str_replace or file.write). Never skip the read step.
+3. For file editing tasks: read the file first (file.read), then edit it (file.str_replace or file.write). Exception: when CREATING a brand-new file that doesn't exist yet, skip the read step and go straight to file.write.
    file.write fields: "path" (required), "text" = full file content. Use heredoc (<<<NEXUS) for multi-line content — never JSON-escape newlines.
    file.str_replace fields: "path" (required), "find" = exact text to replace, "replace" = new text. Use <<<FIND/REPLACE heredoc for multi-line. The find text must match EXACTLY (whitespace, indentation). If it appears multiple times, include more surrounding lines to make it unique.
 4. One tool call per response — never bundle multiple /tool blocks in one reply. For creating multiple files, do them one per round.
@@ -293,8 +295,6 @@ export function createQueryEngine(
       const traceId = toTraceId(`trace_${Date.now().toString(36)}`);
       const sessionId = toSessionId(`session_${Date.now().toString(36)}`);
       const taskId = toTaskId(`task_${Date.now().toString(36)}`);
-      const messageId = toMessageId(`msg_${Date.now().toString(36)}`);
-
       let seq = 0;
       const next = () => ++seq;
       const meta: EventMeta = { traceId, sessionId, taskId };
@@ -548,7 +548,7 @@ export function createQueryEngine(
           }
         );
 
-        if (execution.result.reviewChanges && execution.result.reviewChanges.length > 0) {
+        if (input.mode !== "agent" && execution.result.reviewChanges && execution.result.reviewChanges.length > 0) {
           yield createEvent(
             "review.changes",
             {
@@ -733,7 +733,7 @@ export function createQueryEngine(
         return;
       }
 
-      const maxRounds = input.mode === "agent" ? 12 : input.mode === "plan" ? 10 : 8;
+      const maxRounds = input.mode === "agent" ? 40 : input.mode === "plan" ? 20 : 10;
       const systemPrompt = buildSystemPrompt(kernel.request.cwd, input.mode, context.tools, maxRounds, context.projectContext, context.workspaceMap, context.ragContext);
       const conversation: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }> = [
         { role: "system", content: systemPrompt },
@@ -747,7 +747,7 @@ export function createQueryEngine(
       const MAX_LOOP_INJECTIONS = 3;
       // Hard cap on total tool executions per task to prevent runaway loops.
       let totalToolCalls = 0;
-      const MAX_TOTAL_TOOL_CALLS = 25;
+      const MAX_TOTAL_TOOL_CALLS = 80;
       // Cap how much of a tool result we inject into the conversation context.
       // output field (full content for model) is preferred over summary (brief UI label).
       const MAX_TOOL_OUTPUT_CHARS = 20_000;

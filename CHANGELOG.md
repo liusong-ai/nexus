@@ -7,6 +7,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.7] - 2026-04-27
+
+### Fixed
+
+#### Agent 模式权限与 review 自动化
+
+**权限提示（Agent 模式）**
+- Agent 模式下，工作区范围内的文件操作（`file.write`、`file.str_replace`、`file.read` 等）自动批准，不再弹出权限确认框
+- 仅保留对高风险操作的人工确认：`shell.run`（`processAccess: true`）、网络访问（`networkAccess: true`）、`critical` 级别操作
+
+**Review 弹窗（Agent 模式）**
+- Agent 模式下不再触发 `review.changes` 事件，不显示 diff 确认界面，文件直接写入
+- Chat / Plan 模式行为不变，仍会弹出 diff review
+
+**项目创建轮次限制修复**
+- Agent 模式最大轮次：12 → 40，工具调用上限：25 → 80
+- 轮次警告仅在剩余 ≤ 3 轮时才出现（原来每轮都显示），避免模型过早放弃
+- 系统提示规则 #3：新建文件跳过 `file.read` 步骤，每文件节省一轮
+
+---
+
 ## [1.9.6] - 2026-04-26
 
 ### Fixed
