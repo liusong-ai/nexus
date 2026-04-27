@@ -1,4 +1,4 @@
-import { Box, Text } from "ink";
+import { Box, Text, useStdout } from "ink";
 import React from "react";
 import { glyphs, theme } from "@nexus-v1/design-system";
 import type { PermissionRequestPayload } from "@nexus-v1/event-protocol";
@@ -14,55 +14,119 @@ function riskColor(level: string): string {
 }
 
 function riskLabel(level: string): string {
-  if (level === "high") return "elevated";
   if (level === "critical") return "critical";
+  if (level === "high") return "elevated";
   if (level === "medium") return "moderate";
   return "low";
 }
 
+function truncate(text: string, maxLen: number): string {
+  const safe = Math.max(12, maxLen);
+  if (text.length <= safe) return text;
+  return text.slice(0, safe - 1) + "…";
+}
+
+function RiskNotes({ request }: { request: PermissionRequestPayload }): React.JSX.Element {
+  const targets = request.scope.targets ?? [];
+
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      <Box gap={2}>
+        <Text color={theme.fgDim}>tool</Text>
+        <Text color={theme.accent}>{request.toolName}</Text>
+      </Box>
+
+      {targets.length > 0 && (
+        <Box gap={2}>
+          <Text color={theme.fgDim}>targets</Text>
+          <Text color={theme.fgMuted} wrap="truncate">
+            {targets.slice(0, 3).join(", ")}
+            {targets.length > 3 ? `, +${targets.length - 3} more` : ""}
+          </Text>
+        </Box>
+      )}
+
+      <Box gap={2}>
+        <Text color={theme.fgDim}>reverse</Text>
+        <Text color={theme.warn}>review required before applying changes</Text>
+      </Box>
+    </Box>
+  );
+}
+
 export function PermissionGate({ request }: Props): React.JSX.Element {
+  const { stdout } = useStdout();
+  const cols = stdout.columns ?? 80;
+
   const rc = riskColor(request.riskLevel);
   const rl = riskLabel(request.riskLevel);
 
+  const modalWidth = Math.min(72, Math.max(56, cols - 12));
+  const commandWidth = Math.max(24, modalWidth - 10);
+
   return (
-    <Box flexDirection="column" alignItems="center" paddingY={1} paddingX={2}>
+    <Box
+      width="100%"
+      height="100%"
+      flexDirection="column"
+      justifyContent="center"
+      alignItems="center"
+      overflow="hidden"
+    >
       <Box
+        width={modalWidth}
         flexDirection="column"
         borderStyle="double"
         borderColor={rc}
         paddingX={2}
         paddingY={1}
-        width={62}
+        overflow="hidden"
       >
         <Box justifyContent="space-between" marginBottom={1}>
-          <Text bold color={rc}>
-            {glyphs.warn}  PERMISSION REQUIRED
-          </Text>
+          <Box gap={1}>
+            <Text bold color={rc}>{glyphs.warn}</Text>
+            <Text bold color={rc}>PERMISSION REQUIRED</Text>
+          </Box>
+
           <Text color={theme.fgDim}>risk: {rl}</Text>
         </Box>
 
-        <Box flexDirection="column" marginBottom={1}>
-          <Text color={theme.fgMuted}>{request.toolName}</Text>
-          <Box borderStyle="single" borderColor={theme.borderDim} paddingX={1} marginTop={1}>
-            <Text bold color={theme.accent}>$ </Text>
-            <Text color={theme.fg}>{request.summary}</Text>
-          </Box>
+        <Box marginBottom={1} gap={1}>
+          <Text color={rc}>{glyphs.warn}</Text>
+          <Text bold color={theme.fg}>
+            Nexus wants to run a tool that can modify your workspace.
+          </Text>
         </Box>
 
-        {request.scope.targets && request.scope.targets.length > 0 && (
-          <Box marginBottom={1} gap={2}>
-            <Text color={theme.fgDim}>targets:</Text>
-            <Text color={theme.fgMuted}>{request.scope.targets.slice(0, 3).join(", ")}</Text>
-          </Box>
-        )}
+        <RiskNotes request={request} />
 
-        <Text color={theme.borderDim}>{"─ ".repeat(28)}</Text>
+        <Box
+          marginTop={1}
+          marginBottom={1}
+          borderStyle="single"
+          borderColor={theme.borderDim}
+          paddingX={1}
+          width={commandWidth}
+          overflow="hidden"
+        >
+          <Text bold color={theme.accent}>$ </Text>
+          <Text color={theme.fg} wrap="truncate">
+            {truncate(request.summary, commandWidth - 4)}
+          </Text>
+        </Box>
 
-        <Box gap={2} marginTop={1} flexWrap="wrap">
+        <Text color={theme.borderDim}>
+          {"─".repeat(Math.max(20, modalWidth - 6))}
+        </Text>
+
+        <Box marginTop={1} gap={1} flexWrap="wrap">
           <Text color={theme.success}>[Y] allow once</Text>
-          <Text color={theme.accent}>[T] task</Text>
-          <Text color={theme.fg}>[S] session</Text>
-          <Text color={theme.fg}>[W] workspace</Text>
+          <Text color={theme.accent}>[T] allow task</Text>
+          <Text color={theme.accent}>[S] allow session</Text>
+          <Text color={theme.fgMuted}>[W] workspace</Text>
+        </Box>
+
+        <Box marginTop={1}>
           <Text color={theme.danger}>[N] deny</Text>
         </Box>
       </Box>

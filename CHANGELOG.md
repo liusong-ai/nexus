@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.9.6] - 2026-04-26
+
+### Fixed
+
+#### 流式状态标签上下文化
+
+- `AssistantTurn` 新增 `lifecycle` prop，接收当前 `TaskLifecycleState`
+- 新增 `streamingLabel()` 函数，根据 lifecycle 返回语义准确的状态标签：`classifying` → ANALYZING、`planning` → PLANNING、`editing` → EDITING、`acting` → RUNNING、其他 → THINKING
+- 状态标签仅在尚无输出文本时显示（`!hasText`）；文本已开始流出时光标本身即为指示，不再叠加标签
+- `MessagesPane` 渲染中，仅对最后一条正在流式传输的消息传入 `lifecycle`，历史消息不受影响
+
+---
+
 ## [1.9.5] - 2026-04-26
 
 ### Fixed

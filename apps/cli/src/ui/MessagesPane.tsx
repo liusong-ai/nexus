@@ -1,126 +1,97 @@
 import { Box, Text, useStdout } from "ink";
 import React from "react";
 import { glyphs, theme } from "@nexus-v1/design-system";
-import type { AppState, MessageState, ToolCallEntry } from "@nexus-v1/state-store";
-import { useBlink, useElapsed, useSpinner } from "./hooks.js";
+import type { AppState, MessageState } from "@nexus-v1/state-store";
+import type { TaskLifecycleState } from "@nexus-v1/task-state";
+import { useBlink, useElapsed } from "./hooks.js";
 
-const COLLAPSE_LINES = 10;
-const STREAM_TAIL_LINES = 8;
+const COLLAPSE_LINES = 8;
+const STREAM_TAIL_LINES = 7;
 const FULL_SHOW_RECENT = 2;
 
 function truncLine(line: string, maxCols: number, streaming = false): string {
-  if (line.length <= maxCols) return line;
-  if (streaming) return "…" + line.slice(-(maxCols - 1));
-  return line.slice(0, maxCols - 1) + "…";
+  const safeMax = Math.max(8, maxCols);
+  if (line.length <= safeMax) return line;
+  if (streaming) return "…" + line.slice(-(safeMax - 1));
+  return line.slice(0, safeMax - 1) + "…";
+}
+
+function filterToolProtocol(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("/tool ")) return false;
+      if (trimmed.startsWith("tool.call")) return false;
+      if (trimmed.startsWith("tool.result")) return false;
+      return true;
+    })
+    .join("\n")
+    .trim();
 }
 
 function prepareLines(text: string, maxCols: number, streaming = false): string[] {
-  return text.split("\n").map((l) => truncLine(l, maxCols, streaming));
+  const visibleText = filterToolProtocol(text);
+  if (!visibleText) return [];
+  return visibleText.split("\n").map((l) => truncLine(l, maxCols, streaming));
 }
 
-type UserProps = { message: MessageState; maxCols: number };
+type UserProps = {
+  message: MessageState;
+  maxCols: number;
+};
+
 function UserTurn({ message, maxCols }: UserProps): React.JSX.Element {
-  const lines = prepareLines(message.text, maxCols - 2);
+  const lines = prepareLines(message.text, maxCols - 6);
+
   return (
-    <Box marginBottom={1}>
+    <Box width="100%" marginBottom={1} overflow="hidden">
       <Text color={theme.accent}>│ </Text>
-      <Box flexDirection="column" flexGrow={1}>
+
+      <Box flexDirection="column" flexGrow={1} overflow="hidden">
         <Text bold color={theme.accent}>{glyphs.userPrefix}</Text>
-        <Text color={theme.fg}>{lines.join("\n")}</Text>
+
+        <Text color={theme.fg} wrap="truncate">
+          {lines.join("\n")}
+        </Text>
       </Box>
     </Box>
   );
 }
 
-function formatDuration(startedAt: string, completedAt?: string): string | null {
-  if (!completedAt) return null;
-  const ms = new Date(completedAt).getTime() - new Date(startedAt).getTime();
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function toolIcon(toolName: string): string {
-  const n = toolName.toLowerCase();
-  if (n.includes("read") || n.includes("file")) return glyphs.read;
-  if (n.includes("grep") || n.includes("search") || n.includes("shell") || n.includes("bash") || n.includes("exec")) return glyphs.search;
-  if (n.includes("git") || n.includes("branch")) return glyphs.branch;
-  return glyphs.section;
-}
-
-type ToolCardProps = { entry: ToolCallEntry; maxCols: number };
-function ToolCard({ entry, maxCols }: ToolCardProps): React.JSX.Element {
-  const pending = entry.status === "pending";
-  const spinner = useSpinner(pending);
-  const elapsedMs = useElapsed(pending);
-
-  const statusColor =
-    entry.status === "ok" ? theme.success
-    : entry.status === "failed" ? theme.danger
-    : theme.accent;
-
-  const statusGlyph = pending ? spinner
-    : entry.status === "ok" ? glyphs.ok
-    : glyphs.fail;
-
-  const duration = !pending ? formatDuration(entry.startedAt, entry.completedAt) : null;
-  const icon = toolIcon(entry.toolName);
-  const maxArgs = Math.max(12, maxCols - entry.toolName.length - 20);
-  const maxSummary = Math.max(20, maxCols - 6);
-
-  return (
-    <Box marginBottom={1}>
-      {/* Left border in status color — matches design's borderLeft style */}
-      <Text color={statusColor}>│ </Text>
-      <Box flexDirection="column" flexGrow={1}>
-        <Box gap={1}>
-          <Text color={statusColor}>{statusGlyph}</Text>
-          <Text color={theme.fgMuted}>{icon}</Text>
-          <Text bold color={theme.fg}>{entry.toolName}</Text>
-          {entry.intent && (
-            <Text color={theme.fgMuted}>({entry.intent.slice(0, maxArgs)})</Text>
-          )}
-          {(duration ?? pending) && (
-            <Text color={theme.fgDim}>
-              {pending ? `${(elapsedMs / 1000).toFixed(1)}s` : (duration ?? "")}
-            </Text>
-          )}
-        </Box>
-        {entry.summary && (
-          <Box paddingLeft={3}>
-            <Text color={theme.fgMuted}>{entry.summary.slice(0, maxSummary)}</Text>
-          </Box>
-        )}
-      </Box>
-    </Box>
-  );
-}
-
-function ToolSummary({ toolCalls }: { toolCalls: readonly ToolCallEntry[] }): React.JSX.Element {
-  const ok = toolCalls.filter((t) => t.status === "ok").length;
-  const running = toolCalls.filter((t) => t.status === "pending").length;
-  const failed = toolCalls.filter((t) => t.status === "failed").length;
-  return (
-    <Box gap={3} paddingLeft={2} marginBottom={1}>
-      <Text color={theme.fgMuted}>calls <Text color={theme.fg}>{toolCalls.length}</Text></Text>
-      {ok > 0 && <Text color={theme.fgMuted}>ok <Text color={theme.success}>{ok}</Text></Text>}
-      {running > 0 && <Text color={theme.fgMuted}>running <Text color={theme.accent}>{running}</Text></Text>}
-      {failed > 0 && <Text color={theme.fgMuted}>failed <Text color={theme.danger}>{failed}</Text></Text>}
-    </Box>
-  );
+function streamingLabel(lifecycle: TaskLifecycleState | null | undefined, hasText: boolean): string | null {
+  if (!hasText) {
+    // No output yet — show what the model is actually doing
+    switch (lifecycle) {
+      case "classifying": return "ANALYZING";
+      case "planning":    return "PLANNING";
+      case "editing":     return "EDITING";
+      case "acting":      return "RUNNING";
+      default:            return "THINKING";
+    }
+  }
+  // Text is already flowing — status bar not needed, cursor at end of text is enough
+  return null;
 }
 
 type AssistantProps = {
   message: MessageState;
   collapse?: boolean;
   maxCols: number;
-  toolCalls?: readonly ToolCallEntry[];
+  lifecycle?: TaskLifecycleState | null;
 };
-function AssistantTurn({ message, collapse = false, maxCols, toolCalls = [] as readonly ToolCallEntry[] }: AssistantProps): React.JSX.Element {
+
+function AssistantTurn({
+  message,
+  collapse = false,
+  maxCols,
+  lifecycle,
+}: AssistantProps): React.JSX.Element {
   const streaming = !message.completed;
   const cursorVisible = useBlink(streaming);
   const elapsedMs = useElapsed(streaming);
 
-  const allLines = prepareLines(message.text, maxCols - 2, streaming);
+  const allLines = prepareLines(message.text, maxCols - 6, streaming);
   const elapsedSec = (elapsedMs / 1000).toFixed(1);
 
   let displayLines: string[];
@@ -141,37 +112,39 @@ function AssistantTurn({ message, collapse = false, maxCols, toolCalls = [] as r
     displayLines = allLines;
   }
 
+  const hasText = displayLines.length > 0;
+  const label = streaming ? streamingLabel(lifecycle, hasText) : null;
+
   return (
-    <Box marginBottom={1}>
+    <Box width="100%" marginBottom={1} overflow="hidden">
       <Text color={theme.accentDim}>{glyphs.assistant} </Text>
-      <Box flexDirection="column" flexGrow={1}>
+
+      <Box flexDirection="column" flexGrow={1} overflow="hidden">
         {hiddenAbove > 0 && (
           <Text color={theme.borderDim}>↑ {hiddenAbove} lines…</Text>
         )}
-        <Text color={streaming ? theme.fgMuted : theme.fg}>
-          {displayLines.join("\n")}
-          {streaming && (
-            <Text color={theme.accent}>{cursorVisible ? glyphs.cursor : " "}</Text>
-          )}
-        </Text>
+
+        {hasText ? (
+          <Text color={streaming ? theme.fgMuted : theme.fg} wrap="truncate">
+            {displayLines.join("\n")}
+            {streaming && (
+              <Text color={theme.accent}>{cursorVisible ? glyphs.cursor : " "}</Text>
+            )}
+          </Text>
+        ) : streaming ? (
+          <Text color={theme.fgDim}>
+            {cursorVisible ? `${label}…` : `${label} `}
+          </Text>
+        ) : null}
+
         {hiddenBelow > 0 && (
           <Text color={theme.borderDim}>··· {hiddenBelow} more lines ···</Text>
         )}
 
-        {/* Tool calls rendered inline, above the THINKING indicator */}
-        {toolCalls.length > 0 && (
-          <Box flexDirection="column" marginTop={0}>
-            {toolCalls.map((tc) => (
-              <ToolCard key={tc.callId} entry={tc} maxCols={maxCols} />
-            ))}
-            <ToolSummary toolCalls={toolCalls} />
-          </Box>
-        )}
-
-        {/* THINKING indicator at the bottom of the streaming turn */}
-        {streaming && (
+        {/* Status bar: only shown when no text yet, so the label is not redundant */}
+        {streaming && !hasText && label && (
           <Box gap={1}>
-            <Text color={theme.fgDim}>◌ THINKING</Text>
+            <Text color={theme.fgDim}>◌ {label}</Text>
             <Text color={theme.borderDim}>—</Text>
             <Text color={theme.fgMuted}>{elapsedSec}s</Text>
           </Box>
@@ -181,12 +154,21 @@ function AssistantTurn({ message, collapse = false, maxCols, toolCalls = [] as r
   );
 }
 
-type SystemProps = { message: MessageState; maxCols: number };
+type SystemProps = {
+  message: MessageState;
+  maxCols: number;
+};
+
 function SystemMessage({ message, maxCols }: SystemProps): React.JSX.Element {
-  const lines = prepareLines(message.text, maxCols - 2);
+  const lines = prepareLines(message.text, maxCols - 6);
+
+  if (lines.length === 0) return <></>;
+
   return (
-    <Box marginBottom={1} paddingLeft={2}>
-      <Text color={theme.fgDim} italic>{lines.join("\n")}</Text>
+    <Box width="100%" marginBottom={1} paddingLeft={2} overflow="hidden">
+      <Text color={theme.fgDim} italic wrap="truncate">
+        {lines.join("\n")}
+      </Text>
     </Box>
   );
 }
@@ -196,45 +178,71 @@ type Props = {
   maxMessages?: number;
 };
 
-export function MessagesPane({ state, maxMessages = 8 }: Props): React.JSX.Element {
+export function MessagesPane({ state, maxMessages = 5 }: Props): React.JSX.Element {
   const { stdout } = useStdout();
-  const maxCols = (stdout.columns ?? 80) - 2;
-  const toolCalls = state.toolCalls;
+  const maxCols = Math.max(40, (stdout.columns ?? 80) - 4);
 
   const messages = state.messages.slice(-maxMessages);
+  const totalVisible = messages.length;
 
-  if (messages.length === 0 && toolCalls.length === 0) {
+  if (messages.length === 0) {
     return (
-      <Box paddingX={1} paddingY={1}>
+      <Box
+        width="100%"
+        height="100%"
+        flexGrow={1}
+        paddingX={1}
+        paddingY={1}
+        overflow="hidden"
+      >
         <Text color={theme.fgDim}>No messages yet. Send a prompt to begin.</Text>
       </Box>
     );
   }
 
-  const totalVisible = messages.length;
-
   return (
-    <Box flexDirection="column" paddingX={1} paddingY={1}>
+    <Box
+      width="100%"
+      height="100%"
+      flexGrow={1}
+      flexDirection="column"
+      paddingX={1}
+      paddingY={1}
+      overflow="hidden"
+    >
       {messages.map((message, idx) => {
         const isRecent = idx >= totalVisible - FULL_SHOW_RECENT;
-        const isLastMessage = idx === messages.length - 1;
-        const isStreaming = !message.completed;
 
         if (message.role === "user") {
-          return <UserTurn key={message.id} message={message} maxCols={maxCols} />;
+          return (
+            <UserTurn
+              key={message.id}
+              message={message}
+              maxCols={maxCols}
+            />
+          );
         }
+
         if (message.role === "assistant") {
+          const isLastStreaming = idx === messages.length - 1 && !message.completed;
           return (
             <AssistantTurn
               key={message.id}
               message={message}
               collapse={!isRecent}
               maxCols={maxCols}
-              toolCalls={isLastMessage && isStreaming ? toolCalls : []}
+              {...(isLastStreaming ? { lifecycle: state.task.lifecycle } : {})}
             />
           );
         }
-        return <SystemMessage key={message.id} message={message} maxCols={maxCols} />;
+
+        return (
+          <SystemMessage
+            key={message.id}
+            message={message}
+            maxCols={maxCols}
+          />
+        );
       })}
     </Box>
   );
