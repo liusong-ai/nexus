@@ -1747,18 +1747,12 @@ async function main(): Promise<void> {
         policyMode: mode === "agent" ? "auto" : "interactive",
         permissionOverrides: approvalController.listOverrides(),
         resolvePermission: (request, initial) => {
-          // In agent mode: auto-approve workspace-bound, non-critical, non-network ops.
-          // High-risk shell commands and network access still require user approval.
-          if (
-            mode === "agent" &&
-            request.workspaceBound &&
-            request.riskLevel !== "critical" &&
-            !request.networkAccess &&
-            !request.processAccess
-          ) {
+          // In agent mode: auto-approve all workspace-bound, non-critical operations.
+          // shell.run's own BLOCKED_PATTERNS list still prevents rm -rf, sudo, etc.
+          if (mode === "agent" && request.workspaceBound && request.riskLevel !== "critical") {
             return createPermissionResolution("allow", request, {
               resolvedBy: "system",
-              reason: "Auto-approved: agent mode, workspace-scoped file operation.",
+              reason: "Auto-approved: agent mode.",
               scope: "task" as PermissionScope
             });
           }

@@ -244,7 +244,7 @@ function buildSystemPrompt(workspaceRoot: string, mode: string, tools: import("@
     mode === "plan"
       ? "You are in PLAN mode. Think step-by-step. Use tools to gather information, then write a clear plan or answer."
       : mode === "agent"
-      ? "You are in AGENT mode. Use tools autonomously to complete the task. After each tool result, decide: do you need another tool, or can you answer now?"
+      ? "You are in AGENT mode. Use tools autonomously to complete the task end-to-end — including running shell commands to install dependencies, build, and verify the project. Do NOT stop and tell the user to run commands manually; run them yourself with shell.run."
       : "You are in CHAT mode. Answer questions directly. Use tools only when the answer cannot be known without them.";
 
   const roundsHint = (roundsLeft !== undefined && roundsLeft <= 3)
